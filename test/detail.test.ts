@@ -164,7 +164,7 @@ describe('renderDocument with detail ranges', () => {
 
   it('translates the bar, and leaves out the lines for an export', () => {
     const t = (message: string, ...args: (string | number)[]): string =>
-      ({ Details: '詳細', '1 line': '1 行', '{0} lines': `${args[0]} 行` })[message] ?? message;
+      ({ Details: '詳細', '1 line': '1 行', '{0} lines': `${args[0]} 行` } as Record<string, string>)[message] ?? message;
     const html = renderDocument(md, doc('<!-- detail -->', 'a', '', 'b', '<!-- detail:end -->'), { t, forExport: true });
     expect(html).toContain('<details class="seqnotes-detail"><summary><span class="seqnotes-detail-label">詳細</span><span class="seqnotes-detail-size">2 行</span></summary>');
   });

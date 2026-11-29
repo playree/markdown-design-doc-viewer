@@ -1251,7 +1251,8 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   function scrollToLine(line: number): void {
     const message = messageAt(line);
-    if (message && isSideBySide(message)) {
+    // Not an arrow in a folded range (of a diagram not beside its steps): the bar of the range stands for it, as below.
+    if (message && isSideBySide(message) && !isHiddenByDetails(message)) {
       scrollColumnTo(message, false, scroll);
       return;
     }

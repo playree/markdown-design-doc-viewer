@@ -9,35 +9,81 @@ function detailsOf(root: ParentNode): HTMLDetailsElement[] {
   return Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR));
 }
 
-/**
- * The ranges of `root` with a key that stays the same while the document is edited around them: the text of their bar,
- * and how many ranges before them have the same.
- */
-function keyedDetails(root: ParentNode): { details: HTMLDetailsElement; key: string }[] {
-  const seen = new Map<string, number>();
-  return detailsOf(root).map((details) => {
-    const label = details.querySelector(':scope > summary > .seqnotes-detail-label')?.textContent ?? '';
-    const n = seen.get(label) ?? 0;
-    seen.set(label, n + 1);
-    return { details, key: `${n}:${label}` };
+/** Whether a range was open, and what tells it from the others (`detailStates`). */
+export interface DetailState {
+  /** The text of its bar. */
+  label: string;
+  /** Its text, but not that of its diagrams, which is not the same while they are rendered. */
+  content: string;
+  open: boolean;
+}
+
+/** Skips the bar and the diagrams (rendered or not) of a range, for `contentOf`. */
+const SKIPPED = ':scope > summary, svg, .seqnotes-mermaid-src';
+
+function contentOf(details: HTMLDetailsElement): string {
+  const walker = document.createTreeWalker(details, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode: (node) =>
+      node instanceof Element ? (node !== details && node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,
   });
+  let text = '';
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    text += node.nodeValue;
+  }
+  return text;
+}
+
+function stateOf(details: HTMLDetailsElement): DetailState {
+  const label = details.querySelector(':scope > summary > .seqnotes-detail-label')?.textContent ?? '';
+  return { label, content: contentOf(details), open: details.open };
 }
 
 /** Whether each range of `root` is open, to open them so again after its content is replaced (`restoreDetails`). */
-export function detailStates(root: ParentNode): Map<string, boolean> {
-  return new Map(keyedDetails(root).map(({ details, key }) => [key, details.open]));
+export function detailStates(root: ParentNode): DetailState[] {
+  return detailsOf(root).map(stateOf);
 }
 
-/** Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says. */
-export function restoreDetails(root: ParentNode, states: Map<string, boolean> | undefined, open: boolean): void {
-  for (const { details, key } of keyedDetails(root)) {
-    details.open = states?.get(key) ?? open;
+/**
+ * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
+ * A range is the one before with the same bar and text, else (its text edited) the next one before with the same bar, in
+ * order: a range added before one with the same bar does not take its state.
+ */
+export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
+  const ranges = detailsOf(root).map((details) => ({ details, state: stateOf(details) }));
+  const matched = new Map<HTMLDetailsElement, boolean>();
+  if (states) {
+    const used = new Set<number>();
+    const take = (same: (state: DetailState) => boolean): boolean | undefined => {
+      const i = states.findIndex((state, i) => !used.has(i) && same(state));
+      if (i < 0) {
+        return undefined;
+      }
+      used.add(i);
+      return states[i].open;
+    };
+    for (const { details, state } of ranges) {
+      const was = take((s) => s.label === state.label && s.content === state.content);
+      if (was !== undefined) {
+        matched.set(details, was);
+      }
+    }
+    for (const { details, state } of ranges) {
+      if (!matched.has(details)) {
+        const was = take((s) => s.label === state.label);
+        if (was !== undefined) {
+          matched.set(details, was);
+        }
+      }
+    }
+  }
+  for (const { details } of ranges) {
+    details.open = matched.get(details) ?? open;
   }
 }
 
 /** Opens or folds all the ranges of `root`. */
 export function setDetailsOpen(root: ParentNode, open: boolean): void {
-  restoreDetails(root, undefined, open);
+  detailsOf(root).forEach((details) => (details.open = open));
 }
 
 /** true when `root` has ranges of the detailed design. */

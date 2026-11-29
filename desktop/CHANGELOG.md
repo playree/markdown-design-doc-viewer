@@ -5,7 +5,7 @@ The desktop app has its own version, apart from the extension and the command li
 ## Unreleased
 
 - The ranges of the detailed design are folded into bars, so that a design document that also holds parts of the detailed design for its implementation reads at the level of the basic design: `<!-- detail -->` … `<!-- detail:end -->`, or `<!-- detail -->` right before a heading for its section. Click a bar to open its range; **View** > **Show Details** (also in the settings) opens or folds them all. An exported file has a button that opens and folds them all, and prints them all. See [Folding the detailed design](../README.md#folding-the-detailed-design).
-- In the step descriptions beside a diagram, a step after a `<details>` that holds the heading of another step no longer takes it into its highlighted section.
+- In the step descriptions beside a diagram, the highlighted section of a step ends before a `<details>` that holds the heading of another step, instead of taking it in.
 
 ## 0.4.4
 

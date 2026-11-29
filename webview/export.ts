@@ -2,7 +2,7 @@
  * Script of an exported HTML file: the side-by-side layout and the arrow ⇔ step highlighting of the preview,
  * without the parts that talk to VS Code.
  */
-import { detailStates, DETAIL_SELECTOR, hasDetails, restoreDetails, setDetailsOpen } from './details';
+import { detailStates, DETAIL_SELECTOR, hasDetails, restoreDetails, setDetailsOpen, type DetailState } from './details';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -23,7 +23,7 @@ const splitMinWidth = Number.isFinite(width) ? width : 1000;
 let pinned: Active | undefined;
 let printing = false;
 /** Whether each range of the detailed design was open before printing, which opens them all. */
-let detailsBeforePrint: Map<string, boolean> | undefined;
+let detailsBeforePrint: DetailState[] | undefined;
 
 trackPresses();
 
@@ -65,7 +65,7 @@ if (hasDetails(root)) {
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'seqnotes-details-toggle';
-  const allOpen = (): boolean => [...detailStates(root).values()].every((open) => open);
+  const allOpen = (): boolean => Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR)).every((details) => details.open);
   const showState = (): void => {
     const open = allOpen();
     button.textContent = (open ? titles.seqnotesDetailsHideTitle : titles.seqnotesDetailsShowTitle) ?? '';
@@ -75,12 +75,18 @@ if (hasDetails(root)) {
     setDetailsOpen(root, !allOpen());
     showState();
   });
-  // Also when one of them is opened or folded by itself (`toggle` does not bubble).
+  // Also when one of them is opened or folded by itself (`toggle` does not bubble): once a frame, as all of them fire it
+  // when they are opened or folded all at once.
+  let stateQueued = false;
   root.addEventListener(
     'toggle',
     (e) => {
-      if ((e.target as Element).matches(DETAIL_SELECTOR) && !printing) {
-        showState();
+      if ((e.target as Element).matches(DETAIL_SELECTOR) && !printing && !stateQueued) {
+        stateQueued = true;
+        requestAnimationFrame(() => {
+          stateQueued = false;
+          showState();
+        });
       }
     },
     true,
