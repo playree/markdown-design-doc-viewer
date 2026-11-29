@@ -49,6 +49,8 @@ const isEnd = (token: Token): boolean => token.type === 'html_block' && !isRende
 export const isDetailStart = (token: Token): boolean =>
   token.type === 'html_block' && !isRendered(token) && !DETAIL_END_RE.test(token.content) && DETAIL_START_RE.test(token.content);
 
+const isTopLevelHtml = (token: Token): boolean => token.type === 'html_block' && token.level === 0 && !isRendered(token);
+
 // A raw HTML block can contain an opening tag while a different block contains its closing tag. Markdown-it does not
 // reflect those containers in its token levels. Ignore comments, text-only elements, and tags whose end can be omitted.
 const TAG_ATTRIBUTES = `(?:[^>"']|"[^"]*"|'[^']*')*`;
@@ -62,14 +64,14 @@ const WITHOUT_REQUIRED_END = new Set([
 ]);
 
 /** Token boundaries inside a raw HTML container. Complete HTML elements inside a detail range are allowed. */
-function htmlInterior(tokens: Token[], warn: (line: number) => void): Set<number> {
+function htmlInterior(tokens: Token[], warn?: (line: number) => void): Set<number> {
   const inside = new Set<number>();
   const open: string[] = [];
   for (const [i, token] of tokens.entries()) {
     if (open.length > 0) {
       inside.add(i);
     }
-    const block = token.type === 'html_block' && token.level === 0 && !isRendered(token);
+    const block = isTopLevelHtml(token);
     // A closing tag written after Markdown text (e.g. "Text.</div>") is an inline token. It can close a raw block,
     // while tags opened only inside the paragraph do not by themselves establish a new raw block boundary.
     const html = block
@@ -87,7 +89,7 @@ function htmlInterior(tokens: Token[], warn: (line: number) => void): Set<number
     let carried = open.length;
     for (const match of html.matchAll(HTML_TAG_RE)) {
       const [text, , closing, tag, attrs] = match;
-      if (block && !standalone && open.length > 0 && (DETAIL_START_RE.test(text) || DETAIL_END_RE.test(text))) {
+      if (warn && block && !standalone && open.length > 0 && (DETAIL_START_RE.test(text) || DETAIL_END_RE.test(text))) {
         // Markdown-it can put a marker on its own line in the same token as the surrounding raw HTML.
         const offset = match.index;
         while (nextLine >= 0 && nextLine < offset) {
@@ -123,6 +125,12 @@ function htmlInterior(tokens: Token[], warn: (line: number) => void): Set<number
     inside.add(tokens.length);
   }
   return inside;
+}
+
+/** Whether an HTML comment starting on `line` can be a detail marker, even while it is being typed. */
+export function canPlaceDetailMarker(tokens: Token[], line: number): boolean {
+  const index = tokens.findIndex((token) => isTopLevelHtml(token) && token.map?.[0] === line);
+  return index >= 0 && !htmlInterior(tokens.slice(0, index)).has(index);
 }
 
 /**

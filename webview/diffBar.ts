@@ -113,8 +113,8 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
         return [];
       }
       const at = shownAt(el);
-      // Not by its boxes in a closed `<details>`, which Chromium may give it there (as display: none would not).
-      const displayed = at === el ? el.getClientRects().length > 0 : displayedIn(el, at.closest('details')!);
+      // In a closed `<details>`, check the summary's boxes. Chromium may still give the hidden target its own boxes.
+      const displayed = at.getClientRects().length > 0 && (at === el || displayedIn(el, at.closest('details')!));
       return displayed ? [{ el, at }] : [];
     });
 

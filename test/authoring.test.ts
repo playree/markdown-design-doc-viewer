@@ -229,12 +229,32 @@ describe('detailMarkerCompletions', () => {
     expect(at(doc('<!-- d>'), 0, 6)).toMatchObject({ start: 5, end: 7 });
   });
 
+  it.each([
+    ['<!-- detail: SQL -->', 12, '<!-- detail -->'],
+    ['<!-- detail: SQL', 12, '<!-- detail -->'],
+    ['<!-- d-->', 6, '<!-- detail -->'],
+    ['<!-- d --!>', 6, '<!-- detail -->'],
+  ])('completes %s to a standalone Markdown marker', (source, cursor, expected) => {
+    const completion = at(source, 0, cursor);
+
+    expect(completion).toBeDefined();
+    const { start, end, items } = completion!;
+    expect(source.slice(0, start) + items[0].snippet + source.slice(end)).toBe(expected);
+  });
+
+  it('uses the renderer’s HTML boundaries to allow only top-level comments', () => {
+    expect(at(doc('<div>', '', '<!-- d -->', '', '</div>'), 2, 6)).toBeUndefined();
+    expect(at(doc('<div>', '', '<!-- d'), 2, 6)).toBeUndefined();
+    expect(at(doc('<div>', '', 'Text.</div>', '', '<!-- d'), 4, 6)?.items).toHaveLength(3);
+  });
+
   it('completes nothing elsewhere', () => {
     expect(at(doc('text <!-- d'), 0, 11)).toBeUndefined();
     expect(at(doc('- item', '  <!-- d'), 1, 8)).toBeUndefined();
     expect(at(doc('> <!-- d'), 0, 8)).toBeUndefined();
     expect(at(doc('```', '<!-- d', '```'), 1, 6)).toBeUndefined();
     expect(at(doc('<!-- detail -->'), 0, 15)).toBeUndefined();
+    expect(at(doc('<!-- d --> visible text'), 0, 6)).toBeUndefined();
     expect(at(doc('text'), 0, 4)).toBeUndefined();
   });
 });
