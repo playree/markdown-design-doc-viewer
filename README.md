@@ -369,7 +369,7 @@ SELECT user_id, password_hash FROM users WHERE login_id = $1;
 - A range is opened when you go to what it holds: by clicking a linked arrow, a heading of the table of contents or a link to a heading.
 - In the step descriptions beside a diagram, a range may fold a part of a step, or whole steps (their headings stay linked to the arrows). It must end in its column: before `<!-- link-headings:end -->` or the next diagram with `%% @link-headings`.
 - In exported HTML, a button at the bottom right of the page opens and folds them all; the ranges are folded when the page opens, unless `mdDesignDoc.showDetails` is on (`--details` on the command line). Printing prints them all.
-- A range that is not closed, a range inside another one, an end marker without its start, a range across the end of its column, and a marker in a list or blockquote are reported as warnings, and their content is shown as it is.
+- A range that is not closed, a range inside another one, an end marker without its start, a range across the end of its column, and a marker in a list, blockquote, or raw HTML element are reported as warnings, and their content is shown as it is. Keep each raw HTML element wholly inside or outside the detail range.
 - On GitHub and in other viewers, the markers are comments, and the whole text is shown.
 
 ## Tables of items

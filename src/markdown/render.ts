@@ -403,7 +403,13 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
  * heading of its section) and size.
  */
 function detailOpen(range: DetailRange, tokens: Token[], env: RenderEnv, t: Translate): string {
-  const lines = env.forExport ? '' : ` data-line="${range.line}"`;
+  let boundary = range.end;
+  while (tokens[boundary]?.meta?.[RENDERED_HTML] === true) {
+    boundary++;
+  }
+  const boundaryLine = tokens[boundary]?.map?.[0];
+  const lastLine = boundaryLine === undefined ? range.endLine : Math.max(range.endLine, boundaryLine - (range.explicit ? 0 : 1));
+  const lines = env.forExport ? '' : ` data-line="${range.line}" data-seqnotes-end-line="${lastLine}"`;
   const heading = range.heading === undefined ? '' : headingText(tokens[range.heading + 1]).trim();
   const label = range.label ?? (heading || t('Details'));
   const size = range.lines === 1 ? t('1 line') : t('{0} lines', range.lines);

@@ -4,7 +4,8 @@
  */
 import { diffArrays } from 'diff';
 import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
-import { isMermaidFence } from '../markdown/linker';
+import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart } from '../markdown/detail';
+import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
 import { similarity, wordSegmenter } from './textDiff';
 
@@ -186,6 +187,8 @@ function align(before: Unit[], after: Unit[], alike: (a: Unit, b: Unit, compareT
 
 export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: string, env: RenderEnv = {}): DiffRender {
   const segmenter = wordSegmenter();
+  const alike = (a: Unit, b: Unit, compareText: boolean): boolean =>
+    a.kind === b.kind && (CONTAINERS.has(a.kind) || a.kind === 'mermaid' || (compareText && similarity(a.key, b.key, segmenter) >= SIMILAR));
   // Without source lines (`forExport`), so that the revision's blocks do not take part in the editor sync, and with
   // other ids for its footnotes (`docId`), which would be taken for those of the document.
   // The wireframes are those of the document: their files are not compared.
@@ -209,6 +212,32 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   }
   const beforeLines = beforeSource.split(/\r\n?|\n/);
   const afterLines = afterSource.split(/\r\n?|\n/);
+  const afterBlocks = unitsOf(afterTokens, afterLines, 0, afterTokens.length, 0, env);
+  const blocks = align(
+    unitsOf(beforeTokens, beforeLines, 0, beforeTokens.length, 0, beforeEnv),
+    afterBlocks,
+    alike,
+  );
+  const detailOwners = new Map<number, Token>();
+  if (blocks.some((op) => op.type === 'deleted') && beforeTokens.some(isDetailStart) && afterTokens.some(isDetailStart)) {
+    const surviving = new Map<number, Token>();
+    for (const op of blocks) {
+      if (op.type === 'equal' || op.type === 'changed') {
+        surviving.set(op.before.start, afterTokens[op.after.start]);
+      }
+    }
+    const { diagrams } = linkDiagrams(beforeTokens);
+    for (const range of findDetailRanges(beforeTokens, columnBoundaries(diagrams)).ranges) {
+      // The heading is more specific than the marker when several ranges have the same label.
+      const heading = range.heading === undefined ? undefined : surviving.get(range.heading);
+      const owner = heading ?? surviving.get(range.start);
+      if (owner) {
+        for (let i = range.start + 1; i < range.end; i++) {
+          detailOwners.set(i, owner);
+        }
+      }
+    }
+  }
 
   const old: string[] = [];
   const stats: DiffStats = { added: 0, changed: 0, deleted: 0 };
@@ -243,9 +272,6 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
     }
   };
 
-  const alike = (a: Unit, b: Unit, compareText: boolean): boolean =>
-    a.kind === b.kind && (CONTAINERS.has(a.kind) || a.kind === 'mermaid' || (compareText && similarity(a.key, b.key, segmenter) >= SIMILAR));
-
   /** Numbers the items of an ordered list, so that a deleted item put among them does not number them again. */
   const numberItems = (tokens: Token[], list: Unit, items: Unit[]): void => {
     const start = Number(tokens[list.start].attrGet('start') ?? 1);
@@ -253,8 +279,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
 
   /** Marks the blocks of `after` against those of `before`, which are at `level` of their tokens. */
-  const compare = (before: Unit[], after: Unit[], level: number): void => {
-    const ops = align(before, after, alike);
+  const compare = (ops: Op[], end: number, level: number): void => {
     // A deleted block goes before the block after it, or after the last block.
     let deleted: Unit[] = [];
     const flushDeleted = (index: number): void => {
@@ -267,7 +292,12 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
           token.attrSet('data-seqnotes-diff', 'deleted');
           html = renderBefore(unit);
         }
-        insert(index, htmlToken(html, level));
+        const rendered = htmlToken(html, level);
+        const detailOwner = detailOwners.get(unit.start);
+        if (detailOwner) {
+          rendered.meta = { ...rendered.meta, [DELETED_DETAIL_OWNER]: detailOwner };
+        }
+        insert(index, rendered);
         stats.deleted++;
       }
       deleted = [];
@@ -297,7 +327,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
             numberItems(beforeTokens, op.before, beforeItems);
             numberItems(afterTokens, op.after, afterItems);
           }
-          compare(beforeItems, afterItems, level + depth);
+          compare(align(beforeItems, afterItems, alike), afterItems.at(-1)?.end ?? 0, level + depth);
         } else {
           old.push(renderBefore(op.before));
           mark(op.after, 'changed', old.length - 1);
@@ -305,10 +335,10 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
         }
       }
     }
-    flushDeleted(after.length > 0 ? after[after.length - 1].end : 0);
+    flushDeleted(end);
   };
 
-  compare(unitsOf(beforeTokens, beforeLines, 0, beforeTokens.length, 0, beforeEnv), unitsOf(afterTokens, afterLines, 0, afterTokens.length, 0, env), 0);
+  compare(blocks, afterBlocks.at(-1)?.end ?? 0, 0);
 
   const tokens: Token[] = [];
   for (let i = 0; i <= afterTokens.length; i++) {

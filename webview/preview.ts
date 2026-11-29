@@ -555,7 +555,6 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     restoreFolded(root, folded);
     restorePlain(root, plain);
-    restoreDetails(root, details, showDetails);
     // A list of documents: its search and order are kept with the state, also when the list is shown again.
     const index = root.querySelector<HTMLElement>('.seqnotes-index');
     const input = index ? setUpIndexList(index, ctx.getState()?.indexList, (indexList) => ctx.setState({ ...ctx.getState()!, indexList })) : undefined;
@@ -570,6 +569,8 @@ export function createPreview(ctx: ViewerContext): Preview {
         addSplitter(pair, titles.seqnotesSplitterTitle ?? '', setSplit, signal);
       }
     });
+    // Compare the range text after wrapping the steps, as in the previous preview.
+    restoreDetails(root, details, showDetails);
     setUpWarnings();
     // With the label it was given meanwhile (relabelDiff), if any.
     diffBar.show(lastDiff);
@@ -1275,7 +1276,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     const offset = scroll.top() - scroll.viewport().top;
     const top = (element: Element): number => (element === elements[0] ? 0 : element.getBoundingClientRect().top + offset);
     let y = top(prev);
-    if (next && lineOf(next) > lineOf(prev)) {
+    const folded = prev instanceof HTMLDetailsElement && !prev.open && line <= Number(prev.dataset.seqnotesEndLine);
+    if (!folded && next && lineOf(next) > lineOf(prev)) {
       y += ((line - lineOf(prev)) / (lineOf(next) - lineOf(prev))) * (top(next) - top(prev));
     }
     scroll.scrollTo(y);

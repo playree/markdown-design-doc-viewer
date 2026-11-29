@@ -120,6 +120,60 @@ describe('findDetailRanges', () => {
     expect(warnings.map((w) => w.line)).toEqual([2, 4]);
   });
 
+  it('warns about a section marker inside raw HTML without moving the following text into it', () => {
+    const source = doc('<details>', '<summary>History</summary>', '', '<!-- detail -->', '### Internals', '', 'Old design', '', '</details>', '', 'Basic design', '', '## Next');
+    const html = renderDocument(md, source);
+
+    expect(collectIssues(md, source)).toEqual([{ line: 3, message: expect.stringContaining('outside raw HTML elements'), severity: 'warning' }]);
+    expect(html).not.toContain('class="seqnotes-detail"');
+    expect(html).toMatch(/<\/details>\s*<p data-line="10">Basic design<\/p>/);
+  });
+
+  it('warns if a range ends before a raw HTML container closes', () => {
+    const explicit = doc('<!-- detail -->', '<div>', '', 'Text', '', '<!-- detail:end -->', '', '</div>');
+    const shorthand = doc('<!-- detail -->', '## Internals', '', '<div>', '', 'Text', '', '## Next', '', '</div>');
+
+    for (const source of [explicit, shorthand]) {
+      const { ranges, warnings } = detailsOf(source);
+      expect(ranges).toEqual([]);
+      expect(warnings).toEqual([expect.objectContaining({ message: expect.stringContaining('outside raw HTML elements') })]);
+    }
+  });
+
+  it('warns about the marker lines in a single raw HTML block', () => {
+    const source = doc('<div>', '<!-- detail -->', 'Text', '<!-- detail:end -->', '</div>');
+    const { ranges, warnings } = detailsOf(source);
+
+    expect(ranges).toEqual([]);
+    expect(warnings.map((warning) => warning.line)).toEqual([1, 3]);
+    expect(warnings.every((warning) => warning.message.includes('outside raw HTML elements'))).toBe(true);
+  });
+
+  it('allows complete raw HTML containers inside an explicit range', () => {
+    const source = doc('<!-- detail -->', '<div title="x > y">', '', '<!-- <span> -->', '<img src="pic.png">', '', '</div>', '', '<!-- detail:end -->');
+    const { ranges, warnings } = detailsOf(source);
+
+    expect(ranges).toHaveLength(1);
+    expect(warnings).toEqual([]);
+    expect(renderDocument(md, source)).toMatch(/<\/div>\s*<\/details>/);
+  });
+
+  it('allows a detail marker after a raw HTML container closed in a paragraph', () => {
+    const source = doc('<div>', '', 'Text.</div>', '', '<!-- detail -->', '## Internals', '', 'Details.');
+    const { ranges, warnings } = detailsOf(source);
+
+    expect(ranges).toHaveLength(1);
+    expect(warnings).toEqual([]);
+  });
+
+  it('allows a detail marker after a complete SVG with a self-closing title', () => {
+    const source = doc('<svg>', '<title/>', '<circle r="10"/>', '</svg>', '', '<!-- detail -->', '## Internals', '', 'Details.');
+    const { ranges, warnings } = detailsOf(source);
+
+    expect(ranges).toHaveLength(1);
+    expect(warnings).toEqual([]);
+  });
+
   it('does not take other comments for markers', () => {
     const { ranges, warnings } = detailsOf(doc('<!-- details -->', '## A', '<!-- detailed -->', '<!-- link-headings:end -->'));
     expect(ranges).toEqual([]);
@@ -140,8 +194,9 @@ describe('renderDocument with detail ranges', () => {
     const html = renderDocument(md, PAIRED);
     expect(folded(html)).toEqual(['詳細の説明', '応答 応答の詳細']);
     expect(html).toContain(
-      '<details class="seqnotes-detail" data-line="11"><summary><span class="seqnotes-detail-label">Details</span><span class="seqnotes-detail-size">1 line</span></summary>',
+      '<details class="seqnotes-detail" data-line="11" data-seqnotes-end-line="13"><summary><span class="seqnotes-detail-label">Details</span><span class="seqnotes-detail-size">1 line</span></summary>',
     );
+    expect(html).toContain('<details class="seqnotes-detail" data-line="15" data-seqnotes-end-line="19">');
     expect(html).toContain('<span class="seqnotes-detail-label">エラー</span><span class="seqnotes-detail-size">2 lines</span>');
     // In the column of the steps, and without the markers.
     const overview = html.slice(html.indexOf('seqnotes-overview-col'), html.indexOf('後書き'));
@@ -191,6 +246,17 @@ describe('renderDocument with detail ranges', () => {
     expect(detail).toContain('added');
     expect(detail.match(/<div/g)?.length ?? 0).toBe(detail.match(/<\/div>/g)?.length ?? 0);
     expect(html.slice(html.indexOf('</details>'))).toContain('B2');
+  });
+
+  it('keeps only deletions from the old section inside its folded range', () => {
+    const before = doc('<!-- detail -->', '## A', '', 'Keep this paragraph.', '', 'Old detail.', '', '## Old heading', '', 'Old basic design.', '', '## B', '', 'Keep this too.');
+    const after = doc('<!-- detail -->', '## A', '', 'Keep this paragraph.', '', '## B', '', 'Keep this too.');
+    const { html, stats } = renderDiff(md, before, after, {});
+
+    expect(stats.deleted).toBe(3);
+    expect(folded(html)).toEqual(['A Keep this paragraph. Old detail.']);
+    expect(html).toContain('data-line="0" data-seqnotes-end-line="4"');
+    expect(html).toMatch(/<\/details>\s*<h2[^>]*>Old heading<\/h2>\s*<p[^>]*>Old basic design\.<\/p>/);
   });
 });
 

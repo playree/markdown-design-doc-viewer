@@ -21,13 +21,14 @@ export interface DetailState {
   open: boolean;
 }
 
-/** Skips the bar of a range and the styles in it, for `contentOf`. */
-const SKIPPED = ':scope > summary, style, script';
+/** Generated step numbers can change between renders, like the ids in the diagrams' styles. */
+const SKIPPED = '.seqnotes-step, style, script';
 
 function contentOf(details: HTMLDetailsElement): string {
+  const summary = details.querySelector(':scope > summary');
   const walker = document.createTreeWalker(details, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
-      node instanceof Element ? (node !== details && node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,
+      node instanceof Element ? (node === summary || node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,
   });
   let text = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {

@@ -5,12 +5,15 @@
  */
 import type { Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
-import { RENDERED_HTML } from './htmlTags';
+import { RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import type { DiagramInfo, LinkWarning } from './linker';
 
 /** The start of a range, with the text of its bar after a colon (`<!-- detail: SQL -->`). Not `detail:end`. */
 export const DETAIL_START_RE = /^\s*<!--\s*detail(?:\s*:\s*([\s\S]*?))?\s*-->\s*$/;
 export const DETAIL_END_RE = /^\s*<!--\s*detail:end\s*-->\s*$/;
+
+/** On a deleted diff token, the surviving detail marker or heading that owned the block in the old version. */
+export const DELETED_DETAIL_OWNER = 'seqnotesDeletedDetailOwner';
 
 export interface DetailRange {
   /** The index of the token of its start marker. */
@@ -43,7 +46,84 @@ const isRendered = (token: Token): boolean => (token.meta as Record<string, unkn
 
 const isEnd = (token: Token): boolean => token.type === 'html_block' && !isRendered(token) && DETAIL_END_RE.test(token.content);
 
-const isStart = (token: Token): boolean => token.type === 'html_block' && !isRendered(token) && !DETAIL_END_RE.test(token.content) && DETAIL_START_RE.test(token.content);
+export const isDetailStart = (token: Token): boolean =>
+  token.type === 'html_block' && !isRendered(token) && !DETAIL_END_RE.test(token.content) && DETAIL_START_RE.test(token.content);
+
+// A raw HTML block can contain an opening tag while a different block contains its closing tag. Markdown-it does not
+// reflect those containers in its token levels. Ignore comments, text-only elements, and tags whose end can be omitted.
+const TAG_ATTRIBUTES = `(?:[^>"']|"[^"]*"|'[^']*')*`;
+const HTML_TAG_RE = new RegExp(
+  `<!--[\\s\\S]*?(?:-->|$)|<!\\[CDATA\\[[\\s\\S]*?(?:\\]\\]>|$)|<(${RAW_TEXT})(?=[\\s/>])(?!${TAG_ATTRIBUTES}/>)${TAG_ATTRIBUTES}>[\\s\\S]*?(?:</\\1\\s*>|$)|<(/?)([a-z][\\w.:-]*)(?=[\\s/>])(${TAG_ATTRIBUTES})>`,
+  'gi',
+);
+const WITHOUT_REQUIRED_END = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'param', 'source', 'track', 'wbr',
+  'html', 'head', 'body', 'li', 'dt', 'dd', 'p', 'rt', 'rp', 'optgroup', 'option', 'colgroup', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th',
+]);
+
+/** Token boundaries inside a raw HTML container. Complete HTML elements inside a detail range are allowed. */
+function htmlInterior(tokens: Token[], warn: (line: number) => void): Set<number> {
+  const inside = new Set<number>();
+  const open: string[] = [];
+  for (const [i, token] of tokens.entries()) {
+    if (open.length > 0) {
+      inside.add(i);
+    }
+    const block = token.type === 'html_block' && token.level === 0 && !isRendered(token);
+    // A closing tag written after Markdown text (e.g. "Text.</div>") is an inline token. It can close a raw block,
+    // while tags opened only inside the paragraph do not by themselves establish a new raw block boundary.
+    const html = block
+      ? token.content
+      : token.type === 'inline' && token.level === 1 && open.length > 0
+        ? token.children?.filter((child) => child.type === 'html_inline').map((child) => child.content).join('\n')
+        : undefined;
+    if (!html) {
+      continue;
+    }
+    const standalone = block && (isDetailStart(token) || isEnd(token));
+    let line = token.map?.[0] ?? 0;
+    let lineStart = 0;
+    let nextLine = html.indexOf('\n');
+    let carried = open.length;
+    for (const match of html.matchAll(HTML_TAG_RE)) {
+      const [text, , closing, tag, attrs] = match;
+      if (block && !standalone && open.length > 0 && (DETAIL_START_RE.test(text) || DETAIL_END_RE.test(text))) {
+        // Markdown-it can put a marker on its own line in the same token as the surrounding raw HTML.
+        const offset = match.index;
+        while (nextLine >= 0 && nextLine < offset) {
+          lineStart = nextLine + 1;
+          nextLine = html.indexOf('\n', lineStart);
+          line++;
+        }
+        const end = offset + text.length;
+        const newline = html.indexOf('\n', end);
+        if (html.slice(lineStart, offset).trim() === '' && html.slice(end, newline < 0 ? html.length : newline).trim() === '') {
+          warn(line);
+        }
+      }
+      const name = tag?.toLowerCase();
+      if (!name || WITHOUT_REQUIRED_END.has(name)) {
+        continue;
+      }
+      if (closing) {
+        const last = open.lastIndexOf(name);
+        if (last >= 0) {
+          open.length = last;
+          carried = Math.min(carried, last);
+        }
+      } else if (!attrs.endsWith('/') || (name !== 'svg' && name !== 'math' && !open.includes('svg') && !open.includes('math'))) {
+        open.push(name);
+      }
+    }
+    if (!block) {
+      open.length = carried;
+    }
+  }
+  if (open.length > 0) {
+    inside.add(tokens.length);
+  }
+  return inside;
+}
 
 /**
  * The indexes where the columns of the diagrams shown beside their steps start and end (`renderTokens` slices the
@@ -67,20 +147,31 @@ export function columnBoundaries(diagrams: DiagramInfo[]): Set<number> {
 export function findDetailRanges(tokens: Token[], boundaries: ReadonlySet<number>, t: Translate = formatMessage): DetailResult {
   const ranges: DetailRange[] = [];
   const warnings: LinkWarning[] = [];
+  if (!tokens.some((token) => token.type === 'html_block' && !isRendered(token) && token.content.includes('detail'))) {
+    return { ranges, warnings };
+  }
   /** The end markers of the ranges found. */
   const ends = new Set<number>();
   const lineOf = (token: Token): number => token.map?.[0] ?? 0;
   const stops = (index: number): boolean => boundaries.has(index) || tokens[index].type === 'footnote_block_open';
+  const htmlWarning = (line: number): void => {
+    warnings.push({ line, message: t('Write the detail markers outside raw HTML elements, and keep each HTML element wholly inside or outside the detail range.') });
+  };
+  const insideHtml = htmlInterior(tokens, htmlWarning);
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i];
-    const start = isStart(token);
+    const start = isDetailStart(token);
     const end = isEnd(token);
     if (!start && !end) {
       continue;
     }
     if (token.level > 0) {
       warnings.push({ line: lineOf(token), message: t('A detail marker inside a list or blockquote is ignored. Write it at the top level.') });
+      continue;
+    }
+    if (insideHtml.has(i)) {
+      htmlWarning(lineOf(token));
       continue;
     }
     if (end) {
@@ -99,7 +190,7 @@ export function findDetailRanges(tokens: Token[], boundaries: ReadonlySet<number
         break;
       }
       const next = tokens[j];
-      if (next.level === 0 && isStart(next)) {
+      if (next.level === 0 && !insideHtml.has(j) && isDetailStart(next)) {
         reason = 'nested';
         break;
       }
@@ -110,7 +201,9 @@ export function findDetailRanges(tokens: Token[], boundaries: ReadonlySet<number
     }
     if (close !== undefined) {
       ends.add(close);
-      ranges.push(range(tokens, i, close, true, label));
+      if (!insideHtml.has(close)) {
+        ranges.push(range(tokens, i, close, true, label));
+      }
       continue;
     }
 
@@ -125,15 +218,24 @@ export function findDetailRanges(tokens: Token[], boundaries: ReadonlySet<number
       let sectionEnd = heading + 1;
       while (sectionEnd < tokens.length) {
         const next = tokens[sectionEnd];
-        if (stops(sectionEnd) || (next.level === 0 && (isStart(next) || isEnd(next) || (next.type === 'heading_open' && Number(next.tag.slice(1)) <= level)))) {
+        if (stops(sectionEnd) || (next.level === 0 && (isDetailStart(next) || isEnd(next) || (next.type === 'heading_open' && Number(next.tag.slice(1)) <= level)))) {
           break;
         }
         sectionEnd++;
       }
-      // The blocks `renderDiff` adds before the end belong after it: a deleted block, or the start of the box of a changed
-      // one, which is ended after it (but not the end of the box of a block of the section).
-      while (sectionEnd - 1 > heading && isRendered(tokens[sectionEnd - 1]) && tokens[sectionEnd - 1].content !== '</div>\n') {
+      // Before the next block, the diff can insert deletions or open its wrapper. Keep only the preceding wrapper's
+      // closing tag and deletions of blocks that were part of this detail in the old document.
+      while (sectionEnd - 1 > heading) {
+        const previous = tokens[sectionEnd - 1];
+        const owner = previous.meta?.[DELETED_DETAIL_OWNER];
+        if (!isRendered(previous) || previous.content === '</div>\n' || owner === token || owner === headingToken) {
+          break;
+        }
         sectionEnd--;
+      }
+      if (insideHtml.has(sectionEnd)) {
+        htmlWarning(lineOf(token));
+        continue;
       }
       ranges.push({ ...range(tokens, i, sectionEnd, false, label), heading });
       continue;
@@ -149,7 +251,7 @@ export function findDetailRanges(tokens: Token[], boundaries: ReadonlySet<number
             : t('"<!-- detail -->" is not closed. Write "<!-- detail:end -->" after the details, or put a heading right after it to fold its section.'),
     });
   }
-  return { ranges, warnings };
+  return { ranges, warnings: warnings.sort((a, b) => a.line - b.line) };
 }
 
 function range(tokens: Token[], start: number, end: number, explicit: boolean, label: string | undefined): DetailRange {

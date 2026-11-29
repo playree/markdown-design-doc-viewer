@@ -276,6 +276,7 @@
   "Show Details": "詳細を表示",
   "Opens the ranges of the detailed design (<!-- detail -->), else folded into bars.": "詳細設計の範囲（<!-- detail -->）を開いて表示します。オフのときは 1 行のバーに畳みます。",
   "A detail marker inside a list or blockquote is ignored. Write it at the top level.": "リストや引用の中の詳細設計のマーカーは無視されます。トップレベルに書いてください。",
+  "Write the detail markers outside raw HTML elements, and keep each HTML element wholly inside or outside the detail range.": "詳細設計のマーカーは HTML 要素の外に書いてください。HTML 要素は範囲の内側か外側のどちらかに収めてください。",
   "\"<!-- detail:end -->\" has no \"<!-- detail -->\" before it.": "\"<!-- detail:end -->\" の前に対応する \"<!-- detail -->\" がありません。",
   "A detail range cannot contain another one. Write \"<!-- detail:end -->\" before the next \"<!-- detail -->\".": "詳細設計の範囲は入れ子にできません。次の \"<!-- detail -->\" の前に \"<!-- detail:end -->\" を書いてください。",
   "A detail range must end in its column: write \"<!-- detail:end -->\" before \"<!-- link-headings:end -->\" or the next diagram with %% @link-headings.": "詳細設計の範囲は同じカラムの中で終える必要があります。\"<!-- link-headings:end -->\" または次の %% @link-headings のある図の前に \"<!-- detail:end -->\" を書いてください。",
