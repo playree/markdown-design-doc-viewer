@@ -8,6 +8,7 @@ The desktop app has its own version, apart from the extension and the command li
 - In the step descriptions beside a diagram, the highlighted section of a step ends before a `<details>` that holds the heading of another step, instead of taking it in.
 - Detail markers inside raw HTML or ranges that split a raw HTML element produce a warning. The affected text is shown as written.
 - While comparing with Git history, the bar of a folded range of the detailed design shows the numbers of the blocks added, changed and deleted in it, and the buttons that go to the next and previous changes open the range of the change they go to (also in exported files).
+- Renaming a detail heading or label keeps its open or closed state. Deleted basic design stays visible outside folded ranges in Git comparisons. A labeled marker followed by text on the same line leaves that text in the document.
 
 ## 0.4.4
 

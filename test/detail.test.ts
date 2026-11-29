@@ -180,6 +180,16 @@ describe('findDetailRanges', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('leaves text after the first comment on a labeled marker line in the document', () => {
+    const line = '<!-- detail: SQL --> Keep this text <!-- note -->';
+    const source = doc(line, '', '## Query', '', 'Text.', '', '<!-- detail:end -->');
+    const html = renderDocument(md, source);
+
+    expect(folded(html)).toEqual([]);
+    expect(html).toContain(line);
+    expect(collectIssues(md, source)).toEqual([{ line: 6, message: expect.stringContaining('has no'), severity: 'warning' }]);
+  });
+
   it('ends a section before the end of the footnotes', () => {
     const { ranges } = detailsOf(doc('<!-- detail -->', '## A', '', 'a[^1]', '', '[^1]: note'));
     expect(ranges).toHaveLength(1);
@@ -196,7 +206,7 @@ describe('renderDocument with detail ranges', () => {
     expect(html).toContain(
       '<details class="seqnotes-detail" data-line="11" data-seqnotes-end-line="13"><summary><span class="seqnotes-detail-label">Details</span><span class="seqnotes-detail-size">1 line</span></summary>',
     );
-    expect(html).toContain('<details class="seqnotes-detail" data-line="15" data-seqnotes-end-line="19">');
+    expect(html).toContain('<details class="seqnotes-detail" data-line="15" data-seqnotes-end-line="19" data-seqnotes-detail-heading="sn-応答">');
     expect(html).toContain('<span class="seqnotes-detail-label">エラー</span><span class="seqnotes-detail-size">2 lines</span>');
     // In the column of the steps, and without the markers.
     const overview = html.slice(html.indexOf('seqnotes-overview-col'), html.indexOf('後書き'));
@@ -257,6 +267,57 @@ describe('renderDocument with detail ranges', () => {
     expect(folded(html)).toEqual(['A Keep this paragraph. Old detail.']);
     expect(html).toContain('data-line="0" data-seqnotes-end-line="4"');
     expect(html).toMatch(/<\/details>\s*<h2[^>]*>Old heading<\/h2>\s*<p[^>]*>Old basic design\.<\/p>/);
+  });
+
+  it('keeps a deleted public section outside the next folded section when its heading takes over the marker', () => {
+    const before = doc('## Overview', '', '<!-- detail -->', '### Old implementation', '', 'Old detail.', '', '### Public behavior', '', 'Old basic design.', '', '### Implementation', '', 'Implementation text.');
+    const after = doc('## Overview', '', '<!-- detail -->', '### Implementation', '', 'Implementation text.');
+    const { html, stats } = renderDiff(md, before, after);
+
+    expect(stats.deleted).toBe(4);
+    expect(folded(html)).toEqual(['Old implementation Old detail. Implementation Implementation text.']);
+    expect(html).toMatch(/<h3 data-seqnotes-diff="deleted">Public behavior<\/h3>\s*<p data-seqnotes-diff="deleted">Old basic design\.<\/p>\s*<details/);
+  });
+
+  it('keeps deleted public blocks outside a newly marked explicit range', () => {
+    const before = doc('## Overview', '', 'Keep this.', '', 'Old basic design.', '', 'Keep this too.');
+    const after = doc('## Overview', '', '<!-- detail: Implementation -->', 'Keep this.', '', 'Keep this too.', '<!-- detail:end -->');
+    const { html, stats } = renderDiff(md, before, after);
+
+    expect(stats.deleted).toBe(1);
+    expect(folded(html)).toEqual(['Keep this. Keep this too.']);
+    expect(html).toMatch(/<p data-seqnotes-diff="deleted">Old basic design\.<\/p>\s*<details/);
+  });
+
+  it('moves a deleted public block past the new explicit end marker', () => {
+    const before = doc('Keep this.', '', 'Old basic design.', '', '## After');
+    const after = doc('<!-- detail -->', 'Keep this.', '<!-- detail:end -->', '', '## After');
+    const { html, stats } = renderDiff(md, before, after);
+
+    expect(stats.deleted).toBe(1);
+    expect(folded(html)).toEqual(['Keep this.']);
+    expect(html).toMatch(/<\/details>\s*<p data-seqnotes-diff="deleted">Old basic design\.<\/p>\s*<h2/);
+  });
+
+  it('keeps consecutive deletions outside a folded section in source order', () => {
+    const before = doc('<!-- detail: A -->', '## A', '', 'Kept A.', '', '## Public', '', 'Old basic design.', '', '<!-- detail: B -->', '## B', '', 'Old detail.', '', '## After');
+    const after = doc('<!-- detail: A -->', '## A', '', 'Kept A.', '', '## After');
+    const { html } = renderDiff(md, before, after);
+
+    expect(folded(html)).toEqual(['A Kept A.']);
+    expect(html).toMatch(/<\/details>\s*<h2[^>]*>Public<\/h2>\s*<p[^>]*>Old basic design\.<\/p>\s*<h2[^>]*>B<\/h2>\s*<p[^>]*>Old detail\.<\/p>/);
+  });
+
+  it.each([
+    ['<!-- detail: Notes for synchronization and cache invalidation -->', '<!-- detail: Transactional error recovery and invalid request handling -->', true],
+    ['<!-- detail -->', '<!-- detail -->', false],
+  ])('keeps a deleted detail block when the explicit range changes (%s → %s)', (oldMarker, newMarker, wasExplicit) => {
+    const before = doc(oldMarker, '## Implementation', '', 'Keep this.', '', 'Deleted detail.', '', 'Keep this too.', ...(wasExplicit ? ['<!-- detail:end -->'] : []));
+    const after = doc(newMarker, '## Implementation', '', 'Keep this.', '', 'Keep this too.', '<!-- detail:end -->');
+    const { html, stats } = renderDiff(md, before, after);
+
+    expect(stats.deleted).toBe(1);
+    expect(folded(html)).toEqual(['Implementation Keep this. Deleted detail. Keep this too.']);
   });
 });
 

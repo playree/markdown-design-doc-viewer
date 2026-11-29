@@ -4,7 +4,7 @@
  */
 import { diffArrays } from 'diff';
 import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
-import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart } from '../markdown/detail';
+import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
 import { similarity, wordSegmenter } from './textDiff';
@@ -218,20 +218,29 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
     afterBlocks,
     alike,
   );
-  const detailOwners = new Map<number, Token>();
-  if (blocks.some((op) => op.type === 'deleted') && beforeTokens.some(isDetailStart) && afterTokens.some(isDetailStart)) {
-    const surviving = new Map<number, Token>();
-    for (const op of blocks) {
-      if (op.type === 'equal' || op.type === 'changed') {
-        surviving.set(op.before.start, afterTokens[op.after.start]);
+  // Old detail blocks, with the marker or heading that survived when one could be matched.
+  const detailOwners = new Map<number, Token | undefined>();
+  const detailsAt = new Map<number, DetailRange>();
+  if (blocks.some((op) => op.type === 'deleted' && !op.before.hidden) && afterTokens.some(isDetailStart)) {
+    const { diagrams } = linkDiagrams(afterTokens);
+    for (const range of findDetailRanges(afterTokens, columnBoundaries(diagrams)).ranges) {
+      // Insertions go before the token at the index, including at the end of the range.
+      for (let i = range.start + 1; i <= range.end; i++) {
+        detailsAt.set(i, range);
       }
     }
-    const { diagrams } = linkDiagrams(beforeTokens);
-    for (const range of findDetailRanges(beforeTokens, columnBoundaries(diagrams)).ranges) {
-      // The heading is more specific than the marker when several ranges have the same label.
-      const heading = range.heading === undefined ? undefined : surviving.get(range.heading);
-      const owner = heading ?? surviving.get(range.start);
-      if (owner) {
+    if (detailsAt.size > 0 && beforeTokens.some(isDetailStart)) {
+      const surviving = new Map<number, Token>();
+      for (const op of blocks) {
+        if (op.type === 'equal' || op.type === 'changed') {
+          surviving.set(op.before.start, afterTokens[op.after.start]);
+        }
+      }
+      const { diagrams } = linkDiagrams(beforeTokens);
+      for (const range of findDetailRanges(beforeTokens, columnBoundaries(diagrams)).ranges) {
+        // The heading is more specific than the marker when several ranges have the same label.
+        const heading = range.heading === undefined ? undefined : surviving.get(range.heading);
+        const owner = heading ?? surviving.get(range.start);
         for (let i = range.start + 1; i < range.end; i++) {
           detailOwners.set(i, owner);
         }
@@ -283,6 +292,9 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
     // A deleted block goes before the block after it, or after the last block.
     let deleted: Unit[] = [];
     const flushDeleted = (index: number): void => {
+      const range = level === 0 ? detailsAt.get(index) : undefined;
+      const endHeading = range?.end === index && range.heading !== undefined ? afterTokens[range.heading] : undefined;
+      const outside: Token[] = [];
       for (const unit of deleted) {
         const token = beforeTokens[unit.start];
         let html: string;
@@ -297,8 +309,24 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
         if (detailOwner) {
           rendered.meta = { ...rendered.meta, [DELETED_DETAIL_OWNER]: detailOwner };
         }
-        insert(index, rendered);
+        const inDetail = range && endHeading
+          ? detailOwner === endHeading || detailOwner === afterTokens[range.start]
+          : detailOwners.has(unit.start);
+        if (range && !inDetail) {
+          // Keep basic design visible, and preserve the order of all deletions outside an implicit range's end.
+          if (index === range.end) {
+            outside.push(rendered);
+          } else {
+            insert(range.start, rendered);
+          }
+        } else {
+          insert(index, rendered);
+        }
         stats.deleted++;
+      }
+      // The section parser closes an implicit range before trailing deletions that did not belong to it.
+      for (const token of outside) {
+        insert(range?.explicit ? index + 1 : index, token);
       }
       deleted = [];
     };

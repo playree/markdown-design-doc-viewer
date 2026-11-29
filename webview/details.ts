@@ -18,28 +18,34 @@ export interface DetailState {
    * that of their styles, which holds the ids of a render.
    */
   content: string;
+  /** The text after the heading of a section range. Its heading also supplies the default label. */
+  body?: string;
+  /** The source line of the marker, available in previews. */
+  line?: string;
   open: boolean;
 }
 
 /** Generated step numbers can change between renders, like the ids in the diagrams' styles. */
 const SKIPPED = '.seqnotes-step, style, script';
 
-function contentOf(details: HTMLDetailsElement): string {
+function stateOf(details: HTMLDetailsElement): DetailState {
   const summary = details.querySelector(':scope > summary');
+  const label = summary?.querySelector(':scope > .seqnotes-detail-label')?.textContent ?? '';
+  const headingId = details.dataset.seqnotesDetailHeading;
+  const heading = headingId === undefined ? null : details.querySelector(`#${CSS.escape(headingId)}`);
   const walker = document.createTreeWalker(details, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
       node instanceof Element ? (node === summary || node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,
   });
-  let text = '';
+  let content = '';
+  let body = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    text += node.nodeValue;
+    content += node.nodeValue;
+    if (heading && !heading.contains(node)) {
+      body += node.nodeValue;
+    }
   }
-  return text;
-}
-
-function stateOf(details: HTMLDetailsElement): DetailState {
-  const label = details.querySelector(':scope > summary > .seqnotes-detail-label')?.textContent ?? '';
-  return { label, content: contentOf(details), open: details.open };
+  return { label, content, body: heading ? body : undefined, line: details.dataset.line, open: details.open };
 }
 
 /** Whether each range of `root` is open, to open them so again after its content is replaced (`restoreDetails`). */
@@ -49,38 +55,35 @@ export function detailStates(root: ParentNode): DetailState[] {
 
 /**
  * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
- * A range is the one before with the same bar and text, else (its text edited) the next one before with the same bar, in
- * order: a range added before one with the same bar does not take its state. A copy of a range (the same bar and text)
- * added next to it cannot be told from it, as the document is the same before or after it: the first one takes its state.
+ * Match unchanged ranges first, preferring their original marker line when they share a label and text. Then use text
+ * at the same marker line, or the label in document order. A renamed range can match by text without its heading.
  */
 export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
+  if (!states?.length) {
+    setDetailsOpen(root, open);
+    return;
+  }
   const ranges = detailsOf(root).map((details) => ({ details, state: stateOf(details) }));
   const matched = new Map<HTMLDetailsElement, boolean>();
-  if (states) {
-    const used = new Set<number>();
-    const take = (same: (state: DetailState) => boolean): boolean | undefined => {
-      const i = states.findIndex((state, i) => !used.has(i) && same(state));
-      if (i < 0) {
-        return undefined;
-      }
-      used.add(i);
-      return states[i].open;
-    };
-    for (const { details, state } of ranges) {
-      const was = take((s) => s.label === state.label && s.content === state.content);
-      if (was !== undefined) {
-        matched.set(details, was);
-      }
-    }
+  const used = new Set<number>();
+  const match = (same: (previous: DetailState, next: DetailState) => boolean): void => {
     for (const { details, state } of ranges) {
       if (!matched.has(details)) {
-        const was = take((s) => s.label === state.label);
-        if (was !== undefined) {
-          matched.set(details, was);
+        const i = states.findIndex((previous, i) => !used.has(i) && same(previous, state));
+        if (i >= 0) {
+          used.add(i);
+          matched.set(details, states[i].open);
         }
       }
     }
-  }
+  };
+  const sameLine = (a: DetailState, b: DetailState): boolean => b.line !== undefined && a.line === b.line;
+  const unchanged = (a: DetailState, b: DetailState): boolean => a.label === b.label && a.content === b.content;
+  match((a, b) => sameLine(a, b) && unchanged(a, b));
+  match(unchanged);
+  match((a, b) => sameLine(a, b) && (a.content === b.content || (b.body !== undefined && a.body === b.body)));
+  match((a, b) => a.label === b.label);
+  match((a, b) => (a.content === b.content && /\S/.test(b.content)) || (b.body !== undefined && a.body === b.body && /\S/.test(b.body)));
   for (const { details } of ranges) {
     details.open = matched.get(details) ?? open;
   }
