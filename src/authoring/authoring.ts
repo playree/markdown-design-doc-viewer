@@ -97,6 +97,50 @@ function mermaidDiagrams(tokens: ReturnType<MarkdownIt['parse']>, t?: Translate)
   return linkDiagrams(tokens, t).diagrams.filter((d): d is DiagramInfo & { kind: MermaidKind } => d.kind !== 'wireframe');
 }
 
+/** A completion of a marker comment: its label, the snippet it inserts (`${1:…}` placeholders) and what it does. */
+export interface MarkerCompletion {
+  label: string;
+  snippet: string;
+  documentation: string;
+}
+
+/** `<!--` at the start of a line, then the word being written (after the cursor, up to `-->`, is not part of it). */
+const DETAIL_PREFIX_RE = /^ {0,3}<!--\s*([\w:-]*)$/;
+
+/**
+ * The markers of the ranges of the detailed design (`<!-- detail -->`, src/markdown/detail.ts) to complete at `position`
+ * of `text`, its line in the document (`source`, read only then): in a comment written at the start of a top-level line.
+ * They replace `[start, end)`: the word around the cursor, and a `>` the editor put after `<` that would not close the
+ * comment. Each closes the comment, unless `-->` follows on the line (as the editor may close it).
+ */
+export function detailMarkerCompletions(
+  md: MarkdownIt,
+  text: string,
+  position: Position,
+  source: () => string,
+  t: Translate = formatMessage,
+): { start: number; end: number; items: MarkerCompletion[] } | undefined {
+  const word = DETAIL_PREFIX_RE.exec(text.slice(0, position.character));
+  // Not in a list or a quote, nor in a fence, where it would not be a marker.
+  if (!word || !md.parse(source(), {}).some((token) => token.type === 'html_block' && token.level === 0 && token.map?.[0] === position.line)) {
+    return undefined;
+  }
+  const rest = text.slice(position.character);
+  const tail = /^[\w:-]*/.exec(rest)![0].length;
+  const closed = /^\s*-->/.test(rest.slice(tail));
+  const stray = closed ? 0 : (/^\s*-{0,2}>/.exec(rest.slice(tail))?.[0].length ?? 0);
+  const close = closed ? '' : ' -->';
+  return {
+    start: position.character - word[1].length,
+    end: position.character + tail + stray,
+    items: [
+      { label: 'detail', snippet: `detail${close}`, documentation: t('Fold the detailed design from here to <!-- detail:end -->, or the section of the heading right after.') },
+      { label: 'detail: label', snippet: `detail: \${1:label}${close}`, documentation: t('Fold the detailed design, with the label shown on its bar.') },
+      { label: 'detail:end', snippet: `detail:end${close}`, documentation: t('End the range of the detailed design.') },
+    ],
+  };
+}
+
 const indentOf = (line: string): string => /^\s*/.exec(line)![0];
 
 /** Headings an unlinked arrow can be linked to: the unlinked steps, or any heading when nothing is linked yet. */

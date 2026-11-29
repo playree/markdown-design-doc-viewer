@@ -4,6 +4,7 @@
  * file (export.ts), it hides and shows them.
  */
 import type { DiffView } from '../src/shared/protocol';
+import { revealHidden, shownAt } from './details';
 import type { ScrollHost } from './viewerContext';
 
 /** Where a change is put on the screen when the bar's buttons go to it (also `scroll-margin` in preview.css). */
@@ -11,7 +12,7 @@ const FOCUS_RATIO = 0.25;
 const FOCUS_MS = 1500;
 
 /** Fills in the `{0}` of a text from the viewer's data attributes. */
-const format = (text: string | undefined, value: number): string => (text ?? '{0}').replace('{0}', String(value));
+export const format = (text: string | undefined, value: number): string => (text ?? '{0}').replace('{0}', String(value));
 
 const CHEVRON_UP = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 10l4.5-4.5 4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 const CHEVRON_DOWN = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 6l4.5 4.5 4.5-4.5" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
@@ -101,9 +102,21 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
   // Outside the root, so the arrow / heading handlers on it do not see the clicks.
   container.append(bar);
 
-  /** The changed blocks displayed, in document order. */
-  const targets = (): HTMLElement[] =>
-    Array.from(root.querySelectorAll<HTMLElement>('[data-seqnotes-diff]')).filter((el) => el.getClientRects().length > 0);
+  /**
+   * The changed blocks displayed, in document order, with what shows them: themselves, or the bar of the folded range of
+   * the detailed design (or the summary of a closed `<details>`) they are in, which is opened when one of them is gone to.
+   * Not those of the old version of a diagram, shown with the changed one.
+   */
+  const targets = (): { el: HTMLElement; at: Element }[] =>
+    Array.from(root.querySelectorAll<HTMLElement>('[data-seqnotes-diff]')).flatMap((el) => {
+      if (el.closest('.seqnotes-diff-old-diagram')) {
+        return [];
+      }
+      const at = shownAt(el);
+      // Not by its boxes in a closed `<details>`, which Chromium may give it there (as display: none would not).
+      const displayed = at === el ? el.getClientRects().length > 0 : displayedIn(el, at.closest('details')!);
+      return displayed ? [{ el, at }] : [];
+    });
 
   function go(direction: 1 | -1): void {
     const list = targets();
@@ -112,24 +125,37 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
     }
     const viewport = scroll.viewport();
     const line = viewport.top + viewport.height * FOCUS_RATIO;
-    const index = current ? list.indexOf(current) : -1;
-    let target: HTMLElement | undefined;
+    const index = current ? list.findIndex(({ el }) => el === current) : -1;
+    const top = ({ at }: { at: Element }): number => at.getBoundingClientRect().top;
+    let found: { el: HTMLElement } | undefined;
     // From the one gone to last while the page stays where it went (which may not be at `line` near the end of the
-    // page); else from what is on the screen.
+    // page); else from what is on the screen, where those of a folded range are at its bar.
     if (index >= 0 && currentScroll !== undefined && Math.abs(scroll.top() - currentScroll) < 2) {
-      target = list[(index + direction + list.length) % list.length];
+      found = list[(index + direction + list.length) % list.length];
     } else if (direction > 0) {
-      target = list.find((el) => el.getBoundingClientRect().top > line + 1) ?? list[0];
+      found = list.find((t) => top(t) > line + 1) ?? list[0];
     } else {
-      target = [...list].reverse().find((el) => el.getBoundingClientRect().top < line - 1) ?? list[list.length - 1];
+      found = [...list].reverse().find((t) => top(t) < line - 1) ?? list[list.length - 1];
     }
+    const target = found.el;
     current?.classList.remove('seqnotes-diff-focus');
     current = target;
+    revealHidden(target);
     target.classList.add('seqnotes-diff-focus');
     scroll.reveal(target, 'start');
     currentScroll = scroll.top();
     clearTimeout(focusTimer);
     focusTimer = setTimeout(() => target.classList.remove('seqnotes-diff-focus'), FOCUS_MS);
+  }
+
+  /** true when no element from `el` up to `ancestor` is left out of the layout (display: none). */
+  function displayedIn(el: Element, ancestor: Element): boolean {
+    for (let node: Element | null = el; node && node !== ancestor; node = node.parentElement) {
+      if (getComputedStyle(node).display === 'none') {
+        return false;
+      }
+    }
+    return true;
   }
 
   function setLabel(text: string): void {

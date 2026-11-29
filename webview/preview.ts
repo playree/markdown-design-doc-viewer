@@ -4,7 +4,7 @@ import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shar
 import type { DiagramMeta } from '../src/markdown/render';
 import { compactLabel, normalizeLabel } from '../src/diagrams/sequence';
 import { detailStates, isHiddenByDetails, restoreDetails, revealHidden, setDetailsOpen } from './details';
-import { markChanges } from './diff';
+import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -290,6 +290,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     content.append(sanitizeContent(html));
     if (diff) {
       markChanges(content, diff, sanitizeContent, titles.seqnotesDiffOldDiagram ?? '');
+      markDetailChanges(content, titles);
     }
     renderWireframes(content, restricted);
     const cache = await queueRender(() => renderDiagrams(content, idPrefix, dark, look, isCurrent));

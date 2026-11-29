@@ -280,5 +280,8 @@
   "\"<!-- detail:end -->\" has no \"<!-- detail -->\" before it.": "\"<!-- detail:end -->\" の前に対応する \"<!-- detail -->\" がありません。",
   "A detail range cannot contain another one. Write \"<!-- detail:end -->\" before the next \"<!-- detail -->\".": "詳細設計の範囲は入れ子にできません。次の \"<!-- detail -->\" の前に \"<!-- detail:end -->\" を書いてください。",
   "A detail range must end in its column: write \"<!-- detail:end -->\" before \"<!-- link-headings:end -->\" or the next diagram with %% @link-headings.": "詳細設計の範囲は同じカラムの中で終える必要があります。\"<!-- link-headings:end -->\" または次の %% @link-headings のある図の前に \"<!-- detail:end -->\" を書いてください。",
-  "\"<!-- detail -->\" is not closed. Write \"<!-- detail:end -->\" after the details, or put a heading right after it to fold its section.": "\"<!-- detail -->\" が閉じていません。詳細の後ろに \"<!-- detail:end -->\" を書くか、直後に見出しを置いてその節を畳んでください。"
+  "\"<!-- detail -->\" is not closed. Write \"<!-- detail:end -->\" after the details, or put a heading right after it to fold its section.": "\"<!-- detail -->\" が閉じていません。詳細の後ろに \"<!-- detail:end -->\" を書くか、直後に見出しを置いてその節を畳んでください。",
+  "Fold the detailed design from here to <!-- detail:end -->, or the section of the heading right after.": "ここから <!-- detail:end --> まで、または直後の見出しの節を、詳細設計として畳みます。",
+  "Fold the detailed design, with the label shown on its bar.": "詳細設計を畳み、そのバーにラベルを表示します。",
+  "End the range of the detailed design.": "詳細設計の範囲を終えます。"
 }

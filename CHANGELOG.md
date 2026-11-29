@@ -8,6 +8,8 @@ This changelog covers the extension, the command line and the embeddable viewer 
 - HTML export: the ranges of the detailed design are folded (open with `mdDesignDoc.showDetails`, or `--details` on the command line), with a button at the bottom right of the page that opens and folds them all. Printing prints them all. Embeddable viewer: `showDetails` (also for `exportHtml`).
 - In the step descriptions beside a diagram, the highlighted section of a step ends before a `<details>` that holds the heading of another step, instead of taking it in.
 - Detail markers inside raw HTML or ranges that split a raw HTML element produce a warning. The affected text is shown as written.
+- While comparing with Git history, the bar of a folded range of the detailed design shows the numbers of the blocks added, changed and deleted in it, and the buttons that go to the next and previous changes open the range of the change they go to (also in exported HTML).
+- The editor completes `detail`, `detail: label` and `detail:end` after `<!-- ` at the start of a line.
 
 ## 1.5.7
 
