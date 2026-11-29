@@ -40,9 +40,14 @@ function stateOf(details: HTMLDetailsElement): DetailState {
   let content = '';
   let body = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    content += node.nodeValue;
+    const text = node.nodeValue ?? '';
+    // Wrapping a linked step moves its elements but leaves the newlines between them here.
+    if (node.parentNode === details && !/\S/.test(text)) {
+      continue;
+    }
+    content += text;
     if (heading && !heading.contains(node)) {
-      body += node.nodeValue;
+      body += text;
     }
   }
   return { label, content, body: heading ? body : undefined, line: details.dataset.line, open: details.open };
@@ -55,8 +60,8 @@ export function detailStates(root: ParentNode): DetailState[] {
 
 /**
  * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
- * Match unchanged ranges first, preferring their original marker line when they share a label and text. Then use text
- * at the same marker line, or the label in document order. A renamed range can match by text without its heading.
+ * Match unchanged ranges first, preferring their original marker line when they share a label and text. Then match
+ * labels in document order. A renamed range can match by text without its heading, preferably at the same marker line.
  */
 export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
   if (!states?.length) {
@@ -81,8 +86,8 @@ export function restoreDetails(root: ParentNode, states: DetailState[] | undefin
   const unchanged = (a: DetailState, b: DetailState): boolean => a.label === b.label && a.content === b.content;
   match((a, b) => sameLine(a, b) && unchanged(a, b));
   match(unchanged);
-  match((a, b) => sameLine(a, b) && (a.content === b.content || (b.body !== undefined && a.body === b.body)));
   match((a, b) => a.label === b.label);
+  match((a, b) => sameLine(a, b) && (a.content === b.content || (b.body !== undefined && a.body === b.body)));
   match((a, b) => (a.content === b.content && /\S/.test(b.content)) || (b.body !== undefined && a.body === b.body && /\S/.test(b.body)));
   for (const { details } of ranges) {
     details.open = matched.get(details) ?? open;
