@@ -19,7 +19,7 @@ import ja from '../l10n/bundle.l10n.ja.json';
 import { formatMessage, translatorFor, type Translate } from '../src/shared/l10n';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type WebviewState } from '../src/shared/protocol';
 import { renderDiff } from '../src/diff/diffRender';
-import { documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
+import { detailsTitles, documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
 import { createMarkdown, renderDocument, renderTokens, type RenderEnv } from '../src/markdown/render';
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
 import { createPreview } from '../webview/preview';
@@ -65,6 +65,8 @@ export interface ViewerOptions {
   stickyTableHeader?: boolean;
   /** Highlights the parent and children of a row of a table shown as a tree. true by default. */
   tableTreeHighlight?: boolean;
+  /** Opens the ranges of the detailed design (`<!-- detail -->`), else folded into bars. false by default. */
+  showDetails?: boolean;
   /** Shows the front matter (as the header of a design document, or as a table). true by default. */
   frontMatter?: boolean;
   /** Shows the `autonumber` numbers on the linked headings. true by default. */
@@ -228,7 +230,7 @@ function diffView({ old, stats }: Pick<DiffView, 'old' | 'stats'>, compareLabel:
 /** `documentId` too: the files of the wireframes of another document are read again (`files`), even if their paths are the same. */
 const CONTENT_OPTIONS = ['markdown', 'documentId', 'baseUrl', 'readFile', 'resolveResource', 'frontMatter', 'headingNumbers', 'messageWrapWidth', 'compareWith', 'restrictHtml'] as const;
 /** The options of the preview, sent with the HTML rendered last when only they change. */
-const VIEW_OPTIONS = ['documentId', 'splitMinWidth', 'toc', 'diagramLook', 'limitContentWidth', 'stickyTableHeader', 'tableTreeHighlight'] as const;
+const VIEW_OPTIONS = ['documentId', 'splitMinWidth', 'toc', 'diagramLook', 'limitContentWidth', 'stickyTableHeader', 'tableTreeHighlight', 'showDetails'] as const;
 
 /** What the element of a viewer (`mountViewer`) reads from its options each time. */
 type MountOptions = Pick<ViewerOptions, 'theme' | 'onOpenLink' | 'onRevealLine' | 'onCloseDiff' | 'restrictHtml'>;
@@ -373,6 +375,7 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
       limitContentWidth: current.limitContentWidth ?? true,
       stickyTableHeader: current.stickyTableHeader ?? true,
       tableTreeHighlight: current.tableTreeHighlight ?? true,
+      showDetails: current.showDetails ?? false,
       ...(differences ? { diff: differences } : {}),
     });
     if (seq === shown) {
@@ -549,6 +552,7 @@ export function createDesignDocList(container: HTMLElement, options: DesignDocLi
       limitContentWidth: current.limitContentWidth ?? true,
       stickyTableHeader: false,
       tableTreeHighlight: false,
+      showDetails: false,
     });
     if (seq === shown) {
       resolveReady();
@@ -599,6 +603,7 @@ export interface ExportOptions
     | 'limitContentWidth'
     | 'stickyTableHeader'
     | 'tableTreeHighlight'
+    | 'showDetails'
     | 'frontMatter'
     | 'headingNumbers'
     | 'messageWrapWidth'
@@ -717,11 +722,13 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
       limitContentWidth: options.limitContentWidth ?? true,
       stickyTableHeader: options.stickyTableHeader ?? true,
       tableTreeHighlight: options.tableTreeHighlight ?? true,
+      showDetails: options.showDetails ?? false,
       splitMinWidth: options.splitMinWidth ?? 1000,
       toc: options.toc ?? true,
     },
     tocTitle: t(WEBVIEW_TITLES['toc-title']),
     splitterTitle: t(WEBVIEW_TITLES['splitter-title']),
+    detailsTitles: detailsTitles(t),
     ...(diff ? { diff: exportDiff(diff, t) } : {}),
   });
 }

@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { collectIssues } from '../src/authoring/issues';
+import { columnBoundaries, findDetailRanges } from '../src/markdown/detail';
+import { linkDiagrams } from '../src/markdown/linker';
+import { createMarkdown, renderDocument } from '../src/markdown/render';
+import { renderDiff } from '../src/diff/diffRender';
+
+const md = createMarkdown();
+
+const doc = (...lines: string[]): string => lines.join('\n');
+
+function detailsOf(source: string) {
+  const tokens = md.parse(source, {});
+  const { diagrams } = linkDiagrams(tokens);
+  const { ranges, warnings } = findDetailRanges(tokens, columnBoundaries(diagrams));
+  return { tokens, ranges, warnings };
+}
+
+/** The text of the blocks of `html` between each <details> and its </details>, without the tags. */
+function folded(html: string): string[] {
+  return Array.from(html.matchAll(/<details class="seqnotes-detail"[^>]*>([\s\S]*?)<\/details>/g), ([, inner]) =>
+    inner
+      .replace(/<summary>[\s\S]*?<\/summary>/, '')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim(),
+  );
+}
+
+const PAIRED = doc(
+  '```mermaid',
+  '%% @link-headings',
+  'sequenceDiagram',
+  '    A->>B: 照合',
+  '    B-->>A: 応答',
+  '```',
+  '',
+  '### 照合',
+  '',
+  '基本の説明',
+  '',
+  '<!-- detail -->',
+  '詳細の説明',
+  '<!-- detail:end -->',
+  '',
+  '<!-- detail: エラー -->',
+  '### 応答',
+  '',
+  '応答の詳細',
+  '',
+  '<!-- link-headings:end -->',
+  '',
+  '後書き',
+);
+
+describe('findDetailRanges', () => {
+  it('finds a range up to its end marker, and the section of the heading after a marker', () => {
+    const { ranges, warnings } = detailsOf(PAIRED);
+    expect(warnings).toEqual([]);
+    expect(ranges.map(({ explicit, label, line, endLine, lines }) => ({ explicit, label, line, endLine, lines }))).toEqual([
+      { explicit: true, label: undefined, line: 11, endLine: 12, lines: 1 },
+      { explicit: false, label: 'エラー', line: 15, endLine: 18, lines: 2 },
+    ]);
+  });
+
+  it('prefers the end marker to the section of the heading after the start', () => {
+    const { ranges, warnings } = detailsOf(doc('<!-- detail -->', '## A', '', 'a', '', '## B', '', '<!-- detail:end -->', '', '## C'));
+    expect(warnings).toEqual([]);
+    expect(ranges).toHaveLength(1);
+    expect(ranges[0]).toMatchObject({ explicit: true, line: 0, endLine: 5 });
+  });
+
+  it('takes the heading after blank lines, and ends a section at the next marker or a heading of its level', () => {
+    const { ranges, warnings } = detailsOf(
+      doc('<!-- detail -->', '', '', '## A', '', '### A1', '', 'a', '<!-- detail -->', '## B', '', 'b', '', '# C', '', 'c'),
+    );
+    expect(warnings).toEqual([]);
+    expect(ranges.map((r) => [r.line, r.endLine])).toEqual([
+      [0, 7],
+      [8, 11],
+    ]);
+  });
+
+  it('warns about a start that is neither closed nor before a heading, and does not fold it', () => {
+    const { ranges, warnings } = detailsOf(doc('<!-- detail -->', 'text'));
+    expect(ranges).toEqual([]);
+    expect(warnings).toEqual([{ line: 0, message: expect.stringContaining('is not closed') }]);
+  });
+
+  it('warns about an end marker without a start', () => {
+    const { ranges, warnings } = detailsOf(doc('text', '', '<!-- detail:end -->'));
+    expect(ranges).toEqual([]);
+    expect(warnings).toEqual([{ line: 2, message: expect.stringContaining('has no') }]);
+  });
+
+  it('warns about nested ranges, keeping the inner one', () => {
+    const { ranges, warnings } = detailsOf(doc('<!-- detail -->', 'a', '', '<!-- detail -->', 'b', '<!-- detail:end -->', '', '<!-- detail:end -->'));
+    expect(ranges.map((r) => r.line)).toEqual([3]);
+    expect(warnings.map((w) => w.line)).toEqual([0, 7]);
+    expect(warnings[0].message).toContain('cannot contain another');
+  });
+
+  it('warns about a range across the end of the step descriptions', () => {
+    const { ranges, warnings } = detailsOf(PAIRED.replace('<!-- detail:end -->', '').replace('<!-- link-headings:end -->', '<!-- link-headings:end -->\n\n<!-- detail:end -->'));
+    // The first start reaches the second, which folds the section of its heading up to the end of the column.
+    expect(ranges.map((r) => r.line)).toEqual([15]);
+    expect(warnings.map((w) => w.message)).toEqual([expect.stringContaining('cannot contain another'), expect.stringContaining('has no')]);
+  });
+
+  it('warns about a range that starts before a linked diagram and ends after it', () => {
+    const source = doc('<!-- detail -->', '', 'text', '', PAIRED.replace(/<!-- detail[^>]*-->\n/g, ''), '', '<!-- detail:end -->');
+    const { ranges, warnings } = detailsOf(source);
+    expect(ranges).toEqual([]);
+    expect(warnings.map((w) => w.message)).toEqual([expect.stringContaining('must end in its column'), expect.stringContaining('has no')]);
+  });
+
+  it('ignores markers in a list or blockquote, with a warning', () => {
+    const { ranges, warnings } = detailsOf(doc('- item', '', '  <!-- detail -->', '  text', '  <!-- detail:end -->'));
+    expect(ranges).toEqual([]);
+    expect(warnings.map((w) => w.line)).toEqual([2, 4]);
+  });
+
+  it('does not take other comments for markers', () => {
+    const { ranges, warnings } = detailsOf(doc('<!-- details -->', '## A', '<!-- detailed -->', '<!-- link-headings:end -->'));
+    expect(ranges).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+
+  it('ends a section before the end of the footnotes', () => {
+    const { ranges } = detailsOf(doc('<!-- detail -->', '## A', '', 'a[^1]', '', '[^1]: note'));
+    expect(ranges).toHaveLength(1);
+    const html = renderDocument(md, doc('<!-- detail -->', '## A', '', 'a[^1]', '', '[^1]: note'));
+    expect(folded(html)).toEqual(['A a [1]']);
+    expect(html.indexOf('</details>')).toBeLessThan(html.indexOf('footnotes'));
+  });
+});
+
+describe('renderDocument with detail ranges', () => {
+  it('folds the ranges in the step descriptions, with their lines, text and size', () => {
+    const html = renderDocument(md, PAIRED);
+    expect(folded(html)).toEqual(['詳細の説明', '応答 応答の詳細']);
+    expect(html).toContain(
+      '<details class="seqnotes-detail" data-line="11"><summary><span class="seqnotes-detail-label">Details</span><span class="seqnotes-detail-size">1 line</span></summary>',
+    );
+    expect(html).toContain('<span class="seqnotes-detail-label">エラー</span><span class="seqnotes-detail-size">2 lines</span>');
+    // In the column of the steps, and without the markers.
+    const overview = html.slice(html.indexOf('seqnotes-overview-col'), html.indexOf('後書き'));
+    expect(overview.match(/<details/g)).toHaveLength(2);
+    expect(overview.match(/<\/details>/g)).toHaveLength(2);
+    expect(html).not.toContain('<!-- detail');
+    expect(html).toContain('<!-- link-headings:end -->');
+  });
+
+  it('closes a section folded at the end of the column inside it', () => {
+    const html = renderDocument(md, PAIRED);
+    const end = html.indexOf('</div></div>');
+    expect(html.lastIndexOf('</details>')).toBeLessThan(end);
+  });
+
+  it('shows the text of the heading of a section on its bar', () => {
+    const html = renderDocument(md, doc('<!-- detail -->', '## Retry **policy**', '', 'text'));
+    expect(html).toContain('<span class="seqnotes-detail-label">Retry policy</span><span class="seqnotes-detail-size">2 lines</span>');
+  });
+
+  it('translates the bar, and leaves out the lines for an export', () => {
+    const t = (message: string, ...args: (string | number)[]): string =>
+      ({ Details: '詳細', '1 line': '1 行', '{0} lines': `${args[0]} 行` })[message] ?? message;
+    const html = renderDocument(md, doc('<!-- detail -->', 'a', '', 'b', '<!-- detail:end -->'), { t, forExport: true });
+    expect(html).toContain('<details class="seqnotes-detail"><summary><span class="seqnotes-detail-label">詳細</span><span class="seqnotes-detail-size">2 行</span></summary>');
+  });
+
+  it('shows the content of a range that cannot be folded', () => {
+    const html = renderDocument(md, doc('<!-- detail -->', 'text'));
+    expect(html).not.toContain('<details');
+    expect(html).toContain('<p data-line="1">text</p>');
+    expect(html).toContain('&quot;&lt;!-- detail --&gt;&quot; is not closed');
+  });
+
+  it('folds sections that follow one another', () => {
+    const html = renderDocument(md, doc('<!-- detail -->', '## A', 'a', '<!-- detail -->', '## B', 'b', '', '## C', 'c'));
+    expect(folded(html)).toEqual(['A a', 'B b']);
+    expect(html.match(/<details/g)).toHaveLength(2);
+    expect(html.match(/<\/details>/g)).toHaveLength(2);
+  });
+
+  it('closes the boxes of the differences inside a folded section', () => {
+    const before = doc('<!-- detail -->', '## A', '', 'a', '', '## B', '', 'b');
+    const after = doc('<!-- detail -->', '## A', '', 'a', '', 'added', '', '## B2', '', 'b');
+    const { html } = renderDiff(md, before, after, {});
+    const detail = html.slice(html.indexOf('<details'), html.indexOf('</details>'));
+    expect(detail).toContain('added');
+    expect(detail.match(/<div/g)?.length ?? 0).toBe(detail.match(/<\/div>/g)?.length ?? 0);
+    expect(html.slice(html.indexOf('</details>'))).toContain('B2');
+  });
+});
+
+describe('collectIssues of detail markers', () => {
+  it('reports the problems of the markers', () => {
+    expect(collectIssues(md, doc('<!-- detail -->', 'text', '', '<!-- detail:end -->', '', '<!-- detail:end -->'))).toEqual([
+      { line: 5, message: expect.stringContaining('has no'), severity: 'warning' },
+    ]);
+    expect(collectIssues(md, doc('<!-- detail -->', 'text'))).toEqual([{ line: 0, message: expect.stringContaining('is not closed'), severity: 'warning' }]);
+  });
+});

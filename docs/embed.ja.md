@@ -76,6 +76,7 @@ viewer.destroy();
 | `limitContentWidth` | `true` | 本文の幅を制限します。 |
 | `stickyTableHeader` | `true` | 長い表のヘッダ行をスクロールしても上に固定します。 |
 | `tableTreeHighlight` | `true` | 木構造で表示した表の行の親子をハイライトします。 |
+| `showDetails` | `false` | 詳細設計の範囲（`<!-- detail -->`）を開いて表示します。オフのときは、クリックで開くバーに畳みます。変えると、すべての範囲を開閉します。 |
 | `frontMatter` | `true` | front matter を（設計書のヘッダ、または表として）表示します。 |
 | `headingNumbers` | `true` | 紐付いた見出しに `autonumber` の番号を表示します。 |
 | `messageWrapWidth` | `40` | シーケンス図の矢印のラベルをこの文字数（全角は 2 文字と数える）で改行します。`0` にすると改行しません。 |
@@ -169,7 +170,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `lang` | ブラウザの言語 | `'en'` または `'ja'`: ファイルの文言の言語。 |
 | `restrictHtml` | `false` | ビューアと同じです。書き出したファイルでも設計書の生 HTML を制限します。 |
 | `compareWith`, `compareLabel` | | ビューアと同じです。書き出したファイルは `compareWith` からの差分を表示し、差分バーで隠したり表示したりできます。 |
-| `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | ビューアと同じ | 書き出すファイルについての、ビューアと同じオプション（[オプション](#オプション)）。 |
+| `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | ビューアと同じ | 書き出すファイルについての、ビューアと同じオプション（[オプション](#オプション)）。 |
 
 ## スタイル
 

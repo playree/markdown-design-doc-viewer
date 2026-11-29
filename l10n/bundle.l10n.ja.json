@@ -266,5 +266,18 @@
   "Make the next note (or section of a block) a label that notes can jump to.": "直後のノート（またはブロックの分岐）を、ノートから移動できるラベルにします。",
   "Make the next note jump to a label of this or another sequence diagram of the document.": "直後のノートを、この図または文書のほかのシーケンス図のラベルへ移動するノートにします。",
   "Go to {0}": "{0} へ移動",
-  "Back to the note you jumped from": "移動元のノートに戻る"
+  "Back to the note you jumped from": "移動元のノートに戻る",
+  "Details": "詳細",
+  "1 line": "1 行",
+  "{0} lines": "{0} 行",
+  "Show details": "詳細を表示",
+  "Hide details": "詳細を隠す",
+  "Show &Details": "詳細を表示(&D)",
+  "Show Details": "詳細を表示",
+  "Opens the ranges of the detailed design (<!-- detail -->), else folded into bars.": "詳細設計の範囲（<!-- detail -->）を開いて表示します。オフのときは 1 行のバーに畳みます。",
+  "A detail marker inside a list or blockquote is ignored. Write it at the top level.": "リストや引用の中の詳細設計のマーカーは無視されます。トップレベルに書いてください。",
+  "\"<!-- detail:end -->\" has no \"<!-- detail -->\" before it.": "\"<!-- detail:end -->\" の前に対応する \"<!-- detail -->\" がありません。",
+  "A detail range cannot contain another one. Write \"<!-- detail:end -->\" before the next \"<!-- detail -->\".": "詳細設計の範囲は入れ子にできません。次の \"<!-- detail -->\" の前に \"<!-- detail:end -->\" を書いてください。",
+  "A detail range must end in its column: write \"<!-- detail:end -->\" before \"<!-- link-headings:end -->\" or the next diagram with %% @link-headings.": "詳細設計の範囲は同じカラムの中で終える必要があります。\"<!-- link-headings:end -->\" または次の %% @link-headings のある図の前に \"<!-- detail:end -->\" を書いてください。",
+  "\"<!-- detail -->\" is not closed. Write \"<!-- detail:end -->\" after the details, or put a heading right after it to fold its section.": "\"<!-- detail -->\" が閉じていません。詳細の後ろに \"<!-- detail:end -->\" を書くか、直後に見出しを置いてその節を畳んでください。"
 }

@@ -24,6 +24,7 @@ Each arrow (or flowchart node) in the diagram is linked to a heading in the desc
 - **Design document friendly** — YAML front matter is shown as a table of the document's metadata (title, version, status...), or as a header with `type: design_doc` (see below), code blocks are syntax highlighted, and GitHub alerts (`> [!NOTE]`), task lists (`- [ ]`) and footnotes (`[^1]`, whose note pops up when hovering the reference) are rendered.
 - **Sticky table headers** — when scrolling through a long table, its header row stays at the top of the preview, so you can always see which column is which. It works in exported HTML too, and can be turned off with `mdDesignDoc.stickyTableHeader`.
 - **Tables of items** — in tables of the items of a message, a file or a screen, a comment before the table shows two columns (such as the item name and the physical name) in one cell, and the rows as a tree of their levels: indented with lines, the parents emphasized and foldable, and the parents and children of the row under the pointer highlighted. Elsewhere, such as on GitHub, it stays a plain table (see [Tables of items](#tables-of-items)).
+- **Folding the detailed design** — the parts of a design document written for its implementation (validation rules, SQL, error codes…) can be marked with comments, and are folded into bars that open them when clicked, so that the document reads at the level of the basic design. A button in the preview's title bar opens and folds them all. On GitHub, the whole text is shown (see [Folding the detailed design](#folding-the-detailed-design)).
 - **Wireframes** — screen mock-ups written as HTML files (or screens of a running app captured with the command line) are put into the document like images, with a number on each of their parts. Beside the headings and the rows of an item table numbered like them, their parts are linked to them like the arrows of a diagram (see [Wireframes](#wireframes)). On GitHub, an image you choose (or a link to the HTML file) stands for them.
 - **Resizable** — drag the boundary between the columns to resize them; double-click it to reset. It can also be focused with Tab and moved with the arrow keys (Enter resets it). It works in exported HTML too. In a wide preview, the text is kept in a centered column up to 1280px wide; the button in the preview's title bar switches it to the full width and back.
 - **Light / dark theme** — the preview follows VS Code's color theme by default. The button in the preview's title bar switches it to the other of light and dark (for example, to read a document in light while the editor stays dark), and pressing it again makes it follow VS Code again. The choice is saved in `mdDesignDoc.theme`.
@@ -334,6 +335,43 @@ The documents with `type: design_doc` can be listed with their metadata:
 - The files excluded by `files.exclude`, those in `node_modules` and in folders starting with a dot are not listed.
 - In the desktop app, **View** > **Design Docs** shows the list of the folder of the sidebar in place of the document. On the command line, `--index-design-docs` lists only the design documents in `index.html` (see [the command line's README](docs/cli.md)).
 
+## Folding the detailed design
+
+A design document that is the input of its implementation holds parts of the detailed design along with the basic design. To let readers see the basic design first, mark the detailed parts with HTML comments: the preview folds them into bars.
+
+````markdown
+### Verify password
+
+Hashes the password entered and compares it with the stored hash.
+
+<!-- detail -->
+- bcrypt, cost 12. If no user matches, a dummy hash is compared so that the time does not tell.
+- Five failures in a row lock the account for 30 minutes.
+<!-- detail:end -->
+
+<!-- detail: SQL -->
+```sql
+SELECT user_id, password_hash FROM users WHERE login_id = $1;
+```
+<!-- detail:end -->
+
+<!-- detail -->
+#### Error codes
+
+| Code | Meaning |
+|---|---|
+| AUTH-001 | The ID or password is incorrect. |
+````
+
+- `<!-- detail -->` … `<!-- detail:end -->` (each on a line of its own, at the top level) folds what is between them. `<!-- detail: label -->` names the bar (`Details` by default).
+- `<!-- detail -->` right before a heading, without `<!-- detail:end -->` after it, folds the section of that heading: up to the next heading at its level or above, the next marker, the end of the step descriptions or of the document. Its bar shows the text of the heading.
+- The bar shows its label and the number of lines folded. Click it to open the range, and again to fold it. The button in the preview's title bar (`Markdown Design Doc Viewer: Show Details` / `Hide Details`) opens or folds them all, and is saved in `mdDesignDoc.showDetails`. A range opened or folded by hand stays so while the document is edited.
+- A range is opened when you go to what it holds: by clicking a linked arrow, a heading of the table of contents or a link to a heading.
+- In the step descriptions beside a diagram, a range may fold a part of a step, or whole steps (their headings stay linked to the arrows). It must end in its column: before `<!-- link-headings:end -->` or the next diagram with `%% @link-headings`.
+- In exported HTML, a button at the bottom right of the page opens and folds them all; the ranges are folded when the page opens, unless `mdDesignDoc.showDetails` is on (`--details` on the command line). Printing prints them all.
+- A range that is not closed, a range inside another one, an end marker without its start, a range across the end of its column, and a marker in a list or blockquote are reported as warnings, and their content is shown as it is.
+- On GitHub and in other viewers, the markers are comments, and the whole text is shown.
+
 ## Tables of items
 
 Tables of the items of a message, a file or a screen tend to have many columns, and their nesting is hard to read. Write the table options in an HTML comment right before the table (on the line before it, or with a blank line between):
@@ -409,6 +447,7 @@ See [the package's README](docs/embed.md) for its options.
 |---|---|---|
 | `mdDesignDoc.splitMinWidth` | `1000` | Minimum preview width (px) for the side-by-side layout. |
 | `mdDesignDoc.limitContentWidth` | `true` | In a wide preview, keep the text in a centered column up to 1280px wide (diagrams beside their steps still use the whole width). Also switched with the button in the preview's title bar, and applied to exported HTML. |
+| `mdDesignDoc.showDetails` | `false` | Open the ranges of the [detailed design](#folding-the-detailed-design) (`<!-- detail -->`); when off, they are folded into bars. Also switched with the button in the preview's title bar, and applied to exported HTML. |
 | `mdDesignDoc.stickyTableHeader` | `true` | Keep the header row of a long table at the top while scrolling through it (preview and exported HTML). |
 | `mdDesignDoc.tableTreeHighlight` | `true` | In a table shown as a tree (`level=` of the [table options](#tables-of-items)), highlight the parents and children of the row under the pointer (preview and exported HTML). |
 | `mdDesignDoc.syncEditor` | `true` | Sync the preview with the editor and enable double-click to jump to the source. |

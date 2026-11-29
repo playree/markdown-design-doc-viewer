@@ -1,6 +1,7 @@
 import type { MarkdownIt, Token } from 'markdown-it';
 import { diagramWording, rowWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { columnBoundaries, findDetailRanges } from '../markdown/detail';
 import { headingText, linkDiagrams, numberMismatches } from '../markdown/linker';
 import { normalizeLabel } from '../diagrams/sequence';
 import { tableWarnings } from '../markdown/tables';
@@ -14,7 +15,7 @@ export interface Issue {
 }
 
 /**
- * Problems of the arrow / node ⇔ heading links and of the table options, for the editor diagnostics: the warnings shown in the preview,
+ * Problems of the arrow / node ⇔ heading links, of the table options and of the detail markers, for the editor diagnostics: the warnings shown in the preview,
  * and the arrows and headings the preview marks as unlinked. Sorted by line. The parts of the wireframes are only
  * checked with their `wireframes` read by the host.
  */
@@ -25,7 +26,8 @@ export function collectIssues(md: MarkdownIt, source: string, t: Translate = for
 /** `collectIssues` of a document parsed with `{ t, wireframes }` (or with its wireframes attached), which it does not change. */
 export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[] {
   const { diagrams, warnings } = linkDiagrams(tokens, t);
-  const issues: Issue[] = [...warnings, ...tableWarnings(tokens)].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
+  const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
+  const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
 
   for (const diagram of diagrams.filter((d) => d.paired)) {
     // Without any link, the arrows are not marked as unlinked, so the diagram is reported once instead.

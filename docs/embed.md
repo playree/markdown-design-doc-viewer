@@ -76,6 +76,7 @@ viewer.destroy();
 | `limitContentWidth` | `true` | Limits the width of the document. |
 | `stickyTableHeader` | `true` | Keeps the header row of a long table at the top while it scrolls. |
 | `tableTreeHighlight` | `true` | Highlights the parent and children of a row of a table shown as a tree. |
+| `showDetails` | `false` | Opens the ranges of the detailed design (`<!-- detail -->`); else they are folded into bars that open them when clicked. A change opens or folds them all. |
 | `frontMatter` | `true` | Shows the front matter (as the header of a design document, or as a table). |
 | `headingNumbers` | `true` | Shows the `autonumber` numbers on the linked headings. |
 | `messageWrapWidth` | `40` | Breaks the labels of the arrows of the sequence diagrams into lines at this many characters (a full-width one counts as 2). `0` does not break them. |
@@ -169,7 +170,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the file. |
 | `restrictHtml` | `false` | As for the viewer: the raw HTML of the document is restricted in the exported file too. |
 | `compareWith`, `compareLabel` | | As for the viewer: the exported file shows the differences from `compareWith`, with a bar that hides and shows them. |
-| `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | as for the viewer | As for the viewer (see [Options](#options)), for the exported file. |
+| `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | as for the viewer | As for the viewer (see [Options](#options)), for the exported file. |
 
 ## Styles
 

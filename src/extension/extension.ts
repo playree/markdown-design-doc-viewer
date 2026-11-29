@@ -74,6 +74,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('mdDesignDoc.useFullContentWidth', () => updateSetting('limitContentWidth', false)),
     vscode.commands.registerCommand('mdDesignDoc.limitContentWidth', () => updateSetting('limitContentWidth', true)),
+    vscode.commands.registerCommand('mdDesignDoc.showDetails', () => updateSetting('showDetails', true)),
+    vscode.commands.registerCommand('mdDesignDoc.hideDetails', () => updateSetting('showDetails', false)),
     vscode.commands.registerCommand('mdDesignDoc.toggleTheme', () => (themeUpdate = themeUpdate.then(toggleTheme, toggleTheme))),
     // After the previews and the diagnostics, which release its files when they are disposed.
     analyzer,

@@ -3,8 +3,9 @@ import footnote from 'markdown-it-footnote';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { diagramWording, noteJumpWording, rowWording } from '../diagrams/diagramWording';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/sequenceWrap';
-import { ATTR_RE, decodeAttribute, RAW_TEXT } from './htmlTags';
-import { isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
+import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
+import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
+import { columnBoundaries, findDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
 import { tableOptions, tableWarnings } from './tables';
@@ -219,8 +220,7 @@ function wireframeBlock(md: MarkdownIt): void {
   };
 }
 
-/** Set in the `meta` of an HTML token that holds HTML already rendered, whose images are resolved. */
-export const RENDERED_HTML = 'seqnotesRendered';
+export { RENDERED_HTML };
 
 /**
  * An HTML comment or an element whose content is text (to the end of the HTML when it is not closed), left as they
@@ -306,7 +306,8 @@ export function renderDocument(md: MarkdownIt, source: string, env: RenderEnv = 
 export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): string {
   const t = env.t ?? formatMessage;
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
-  const warnings = [...linkWarnings, ...tableWarnings(tokens)].sort((a, b) => a.line - b.line);
+  const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
+  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings].sort((a, b) => a.line - b.line);
   for (const diagram of diagrams) {
     const fence = tokens[diagram.fenceIndex];
     fence.meta = { ...fence.meta, seqNotes: diagram };
@@ -331,7 +332,41 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     }
   }
 
-  const render = (slice: Token[]): string => md.renderer.render(slice, md.options, env);
+  const renderSlice = (slice: Token[]): string => md.renderer.render(slice, md.options, env);
+  const opens = new Map(details.ranges.map((range) => [range.start, range]));
+  const closes = new Map(details.ranges.map((range) => [range.end, range]));
+  const closed = new Set<DetailRange>();
+  /**
+   * Renders the tokens from `from` to `to` (a column, or what is between them), with the ranges of the detailed design in
+   * them folded: a range never spans the columns (`columnBoundaries`).
+   */
+  const render = (from: number, to: number): string => {
+    let html = '';
+    let pos = from;
+    for (let i = from; i < to; i++) {
+      const close = closes.get(i);
+      // Not that of a section that ends where `from` starts: it is closed with the column before.
+      if (close && i > from) {
+        closed.add(close);
+        html += `${renderSlice(tokens.slice(pos, i))}</details>\n`;
+        // The end marker, a comment, is left out.
+        pos = close.explicit ? i + 1 : i;
+      }
+      const open = opens.get(i);
+      if (open) {
+        html += renderSlice(tokens.slice(pos, i)) + detailOpen(open, tokens, env, t);
+        // So is the start marker.
+        pos = i + 1;
+      }
+    }
+    html += renderSlice(tokens.slice(pos, to));
+    const close = closes.get(to);
+    if (close && !close.explicit && !closed.has(close)) {
+      closed.add(close);
+      html += '</details>\n';
+    }
+    return html;
+  };
 
   let html = '';
   if (warnings.length > 0 && !env.forExport) {
@@ -350,14 +385,27 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     if (!diagram.paired) {
       continue;
     }
-    html += render(tokens.slice(pos, diagram.fenceIndex));
+    html += render(pos, diagram.fenceIndex);
     // A horizontal diagram is too wide to be put beside its overview.
     html += `<div class="seqnotes-pair${diagram.stacked ? ' seqnotes-pair-stacked' : ''}" data-diagram="${diagram.id}">`;
-    html += `<div class="seqnotes-seq-col">${render(tokens.slice(diagram.fenceIndex, diagram.fenceIndex + 1))}</div>`;
-    html += `<div class="seqnotes-overview-col">${render(tokens.slice(diagram.fenceIndex + 1, diagram.rangeEnd))}</div>`;
+    html += `<div class="seqnotes-seq-col">${render(diagram.fenceIndex, diagram.fenceIndex + 1)}</div>`;
+    html += `<div class="seqnotes-overview-col">${render(diagram.fenceIndex + 1, diagram.rangeEnd)}</div>`;
     html += '</div>\n';
     pos = diagram.rangeEnd;
   }
-  html += render(tokens.slice(pos));
+  html += render(pos, tokens.length);
   return html;
+}
+
+/**
+ * The start of a folded range of the detailed design: a <details> (closed: the webview opens it with the setting
+ * `mdDesignDoc.showDetails`), with the line of its start for the editor sync, and a summary with its text (by default, that of the
+ * heading of its section) and size.
+ */
+function detailOpen(range: DetailRange, tokens: Token[], env: RenderEnv, t: Translate): string {
+  const lines = env.forExport ? '' : ` data-line="${range.line}"`;
+  const heading = range.heading === undefined ? '' : headingText(tokens[range.heading + 1]).trim();
+  const label = range.label ?? (heading || t('Details'));
+  const size = range.lines === 1 ? t('1 line') : t('{0} lines', range.lines);
+  return `<details class="seqnotes-detail"${lines}><summary><span class="seqnotes-detail-label">${escapeHtml(label)}</span><span class="seqnotes-detail-size">${escapeHtml(size)}</span></summary>\n`;
 }

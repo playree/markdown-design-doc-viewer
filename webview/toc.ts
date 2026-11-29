@@ -2,6 +2,7 @@
  * The table of contents at the right edge of the page: a short line per heading (h1-h3), opened into the list on
  * hover by the CSS. Shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
+import { isHiddenByDetails, revealHidden } from './details';
 import type { ScrollHost } from './viewerContext';
 
 const TOC_CURRENT = 'seqnotes-toc-current';
@@ -32,9 +33,7 @@ function headingText(heading: Element): string {
 
 function revealHeading(heading: Element, scroll: ScrollHost): void {
   // A heading in a closed <details> is not displayed and would not scroll.
-  for (let details = heading.closest('details'); details; details = details.parentElement?.closest('details') ?? null) {
-    details.open = true;
-  }
+  revealHidden(heading);
   scroll.reveal(heading, 'start');
 }
 
@@ -102,8 +101,8 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
     let current = -1;
     for (const [i, heading] of tocHeadings.entries()) {
       const r = heading.getBoundingClientRect();
-      // A heading that is not displayed (e.g. in a closed <details>) has an empty rect.
-      if (r.height === 0) {
+      // A heading that is not displayed (e.g. in a closed <details>) has an empty rect, or should have.
+      if (r.height === 0 || isHiddenByDetails(heading)) {
         continue;
       }
       if (r.top > threshold) {

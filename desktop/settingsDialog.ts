@@ -36,6 +36,7 @@ const FLAGS: [keyof DesktopSettings, string, string][] = [
   ['limitContentWidth', 'Limit Text Width', 'Keeps the text in a centered column up to 1280px wide.'],
   ['stickyTableHeader', 'Sticky Table Headers', 'Keeps the header row of a long table at the top while scrolling through it.'],
   ['tableTreeHighlight', 'Highlight Table Trees', 'In a table shown as a tree, highlights the parents and children of the row under the pointer.'],
+  ['showDetails', 'Show Details', 'Opens the ranges of the detailed design (<!-- detail -->), else folded into bars.'],
 ];
 
 const LOOKS: DiagramLook[] = ['neo', 'classic'];

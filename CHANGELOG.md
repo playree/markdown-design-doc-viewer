@@ -2,6 +2,12 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- The ranges of the detailed design are folded into bars, so that a design document that also holds parts of the detailed design for its implementation reads at the level of the basic design: `<!-- detail -->` … `<!-- detail:end -->`, or `<!-- detail -->` right before a heading for its section. `<!-- detail: label -->` names the bar, which also shows the number of lines folded. Click a bar to open its range; **Show Details** / **Hide Details** in the preview's title bar (the setting `mdDesignDoc.showDetails`) opens or folds them all. A range is opened when you go to what it holds (a linked arrow, the table of contents, a link to a heading). The ranges that cannot be told are reported as warnings. On GitHub, the whole text is shown. See [Folding the detailed design](README.md#folding-the-detailed-design).
+- HTML export: the ranges of the detailed design are folded (open with `mdDesignDoc.showDetails`, or `--details` on the command line), with a button at the bottom right of the page that opens and folds them all. Printing prints them all. Embeddable viewer: `showDetails` (also for `exportHtml`).
+- In the step descriptions beside a diagram, a step after a `<details>` that holds the heading of another step no longer takes it into its highlighted section.
+
 ## 1.5.7
 
 - Embeddable viewer: `restrictHtml` restricts the raw HTML of the document to what does not reach the page of the app, for documents written by others than the user of the app: without `<style>`, `<link>`, `<meta>`, `<base>`, forms, image maps and `<dialog>`, with only the alignment of the table cells left of the `style` attributes and only the classes of the viewer left of the `class` attributes, with the other ids prefixed, and without adding the `@font-face` rules of the wireframes to the page. `exportHtml` takes it too. See [Options](docs/embed.md#options).

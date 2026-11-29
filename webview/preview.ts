@@ -3,6 +3,7 @@ import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
 import type { DiagramMeta } from '../src/markdown/render';
 import { compactLabel, normalizeLabel } from '../src/diagrams/sequence';
+import { detailStates, isHiddenByDetails, restoreDetails, revealHidden, setDetailsOpen } from './details';
 import { markChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
@@ -64,6 +65,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   let splitMinWidth = 1000;
   let syncEditor = true;
   let tocEnabled = true;
+  /** The ranges of the detailed design are open (the setting `showDetails`), else folded. */
+  let showDetails = false;
   let diagramLook: DiagramLook = 'neo';
   let renderSeq = 0;
   let pinned: Active | undefined;
@@ -429,12 +432,24 @@ export function createPreview(ctx: ViewerContext): Preview {
       section.setAttribute('data-seqnotes-section', heading.id);
       heading.before(section);
       let el: Element | null = heading;
-      while (el && !(el !== heading && (headingLevel(el) ?? 7) <= level)) {
+      while (el && !(el !== heading && endsSection(el, level))) {
         const next: Element | null = el.nextElementSibling;
         section.append(el);
         el = next;
       }
     }
+  }
+
+  /**
+   * true when `el`, after a heading at `level`, ends its section: a heading at that level or above, or a `<details>` with
+   * one (a range of the detailed design, or one written in the document, whose headings are steps too), whose steps are
+   * sections of their own, ended with it.
+   */
+  function endsSection(el: Element, level: number): boolean {
+    if ((headingLevel(el) ?? 7) <= level) {
+      return true;
+    }
+    return el.tagName === 'DETAILS' && Array.from(el.querySelectorAll('h1, h2, h3, h4, h5, h6')).some((h) => headingLevel(h)! <= level);
   }
 
   /** Shows the `autonumber` numbers of the linked arrows in front of the heading (except those it is numbered with already). */
@@ -516,6 +531,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     // So do the folded rows of the tables shown as trees, and the tables shown as plain tables.
     const folded = keep ? foldedRows(root) : new Set<string>();
     const plain = keep ? plainTables(root) : new Set<number>();
+    // And the ranges of the detailed design opened or folded one by one.
+    const details = keep ? detailStates(root) : undefined;
 
     // Its reference is replaced.
     footnotePopup.hide();
@@ -538,6 +555,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     restoreFolded(root, folded);
     restorePlain(root, plain);
+    restoreDetails(root, details, showDetails);
     // A list of documents: its search and order are kept with the state, also when the list is shown again.
     const index = root.querySelector<HTMLElement>('.seqnotes-index');
     const input = index ? setUpIndexList(index, ctx.getState()?.indexList, (indexList) => ctx.setState({ ...ctx.getState()!, indexList })) : undefined;
@@ -1214,10 +1232,13 @@ export function createPreview(ctx: ViewerContext): Preview {
     return Number(el.getAttribute('data-seqnotes-line') ?? el.getAttribute('data-seqnotes-jump') ?? el.getAttribute('data-line'));
   }
 
-  /** Block elements carrying source lines, in document order, usable for page scrolling. */
+  /**
+   * Block elements carrying source lines, in document order, usable for page scrolling. Those of a folded range of the
+   * detailed design are not, which its bar (with the line of its start) stands for.
+   */
   function lineElements(): HTMLElement[] {
     return Array.from(root.querySelectorAll<HTMLElement>('[data-line]')).filter(
-      (el) => !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null,
+      (el) => !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null && !isHiddenByDetails(el),
     );
   }
 
@@ -1279,8 +1300,12 @@ export function createPreview(ctx: ViewerContext): Preview {
         pinned = { pair: active.pair, target: active.target };
         showActive(pinned);
       }
-      if (reveal && !isVisible(message)) {
-        scrollColumnTo(message, true, scroll);
+      if (reveal) {
+        // A diagram in a folded range of the detailed design is shown.
+        revealHidden(message);
+        if (!isVisible(message)) {
+          scrollColumnTo(message, true, scroll);
+        }
       }
       return;
     }
@@ -1291,6 +1316,11 @@ export function createPreview(ctx: ViewerContext): Preview {
         // A row of a folded table: its folded parent before it is marked instead.
         continue;
       }
+      if (!reveal && isHiddenByDetails(el)) {
+        // In a folded range of the detailed design, left folded when the preview is updated: its bar is marked instead.
+        // The cursor moved into it opens it (below).
+        continue;
+      }
       if (lineOf(el) <= line) {
         found = el;
       } else {
@@ -1299,6 +1329,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     if (found) {
       found.classList.add(CURRENT);
+      if (reveal) {
+        revealHidden(found);
+      }
       if (reveal && !isVisible(found)) {
         scroll.reveal(found, 'center', 'smooth');
       }
@@ -1348,6 +1381,9 @@ export function createPreview(ctx: ViewerContext): Preview {
         el.classList.toggle('seqnotes-limit-width', message.limitContentWidth);
         el.classList.toggle('seqnotes-sticky-table-header', message.stickyTableHeader);
         el.classList.toggle('seqnotes-table-tree-highlight', message.tableTreeHighlight);
+        // All the ranges of the detailed design follow the setting when it changes.
+        const detailsChanged = message.showDetails !== showDetails;
+        showDetails = message.showDetails;
         ctx.setState({ ...ctx.getState(), uri: message.uri });
         if ((currentUri !== undefined && message.uri !== currentUri) || message.fragment) {
           pendingScroll = { newDocument: pendingScroll?.newDocument === true || message.uri !== currentUri, fragment: message.fragment };
@@ -1356,10 +1392,16 @@ export function createPreview(ctx: ViewerContext): Preview {
         applyLayout();
         if (sameContent && isDarkTheme() === shown.dark && getComputedStyle(el).fontFamily === shown.font) {
           // The classes and the layout set above: the diagrams and wireframes are not rendered again.
+          if (detailsChanged) {
+            setDetailsOpen(root, showDetails);
+          }
           toc.build(tocEnabled);
           break;
         }
         await update(message.html, message.diff);
+        if (detailsChanged) {
+          setDetailsOpen(root, showDetails);
+        }
         break;
       }
       case 'scrollToLine':

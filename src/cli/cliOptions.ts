@@ -33,6 +33,7 @@ Options:
                                Do not highlight the parents and children of the row under the pointer in the
                                tables shown as trees.
       --no-toc                 Do not show the table of contents at the right edge of the page.
+      --details                Open the ranges of the detailed design (<!-- detail -->), else folded.
       --chrome <path>          Chrome or Chromium to render the diagrams with. Default: $CHROME_PATH, a Chromium of
                                the Playwright cache, or the Google Chrome installed on the system.
       --strict                 Fail when a document has a warning (a broken @ref, a misplaced marker, a note
@@ -150,6 +151,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
         'no-sticky-table-header': { type: 'boolean' },
         'no-table-tree-highlight': { type: 'boolean' },
         'no-toc': { type: 'boolean' },
+        details: { type: 'boolean' },
         chrome: { type: 'string' },
         strict: { type: 'boolean' },
         'diff-base': { type: 'string' },
@@ -222,6 +224,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
       tableTreeHighlight: !values['no-table-tree-highlight'],
       splitMinWidth,
       toc: !values['no-toc'],
+      showDetails: values.details ?? false,
     },
     chrome: chromePath(values.chrome, cwd),
     strict: values.strict ?? false,

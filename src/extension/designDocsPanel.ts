@@ -124,7 +124,7 @@ export class DesignDocsPanel implements vscode.Disposable {
       { empty: docs ? t(NO_DESIGN_DOCS) : failure },
     );
     const { splitMinWidth, toc, diagramLook, theme, limitContentWidth, stickyTableHeader, tableTreeHighlight } = readSettings();
-    const message: ToWebview = { type: 'update', uri: LIST_URI, html, splitMinWidth, syncEditor: false, toc, diagramLook, theme, limitContentWidth, stickyTableHeader, tableTreeHighlight };
+    const message: ToWebview = { type: 'update', uri: LIST_URI, html, splitMinWidth, syncEditor: false, toc, diagramLook, theme, limitContentWidth, stickyTableHeader, tableTreeHighlight, showDetails: false };
     // Not rendered again when a file changed without changing the list.
     const sent = JSON.stringify(message);
     if (sent !== this.sent) {
