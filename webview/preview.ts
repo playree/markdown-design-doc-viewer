@@ -1402,7 +1402,7 @@ export function createPreview(ctx: ViewerContext): Preview {
           break;
         }
         await update(message.html, message.diff);
-        if (detailsChanged) {
+        if (!destroyed && detailsChanged) {
           setDetailsOpen(root, showDetails);
         }
         break;
