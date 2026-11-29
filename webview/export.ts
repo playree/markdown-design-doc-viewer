@@ -2,6 +2,7 @@
  * Script of an exported HTML file: the side-by-side layout and the arrow ⇔ step highlighting of the preview,
  * without the parts that talk to VS Code.
  */
+import { detailStates, DETAIL_SELECTOR, hasDetails, restoreDetails, setDetailsOpen, type DetailState } from './details';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -21,6 +22,8 @@ const splitMinWidth = Number.isFinite(width) ? width : 1000;
 
 let pinned: Active | undefined;
 let printing = false;
+/** Whether each range of the detailed design was open before printing, which opens them all. */
+let detailsBeforePrint: DetailState[] | undefined;
 
 trackPresses();
 
@@ -41,14 +44,56 @@ applyLayout();
 window.addEventListener('resize', applyLayout);
 window.addEventListener('beforeprint', () => {
   printing = true;
+  // The whole document is printed: the wireframes of the ranges are laid out once they are shown.
+  detailsBeforePrint = detailStates(root);
+  setDetailsOpen(root, true);
   applyLayout();
   // At once, so that the parts are boxed where they are printed.
   layoutWireframes(root);
 });
 window.addEventListener('afterprint', () => {
   printing = false;
+  restoreDetails(root, detailsBeforePrint, false);
+  detailsBeforePrint = undefined;
   applyLayout();
 });
+
+// The ranges of the detailed design (`<!-- detail -->`): folded, or open with the setting `showDetails` (`--details`), and
+// opened and folded all at once with a button at the bottom right.
+if (hasDetails(root)) {
+  setDetailsOpen(root, titles.seqnotesShowDetails !== undefined);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'seqnotes-details-toggle';
+  const allOpen = (): boolean => Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR)).every((details) => details.open);
+  const showState = (): void => {
+    const open = allOpen();
+    button.textContent = (open ? titles.seqnotesDetailsHideTitle : titles.seqnotesDetailsShowTitle) ?? '';
+    button.setAttribute('aria-pressed', String(open));
+  };
+  button.addEventListener('click', () => {
+    setDetailsOpen(root, !allOpen());
+    showState();
+  });
+  // Also when one of them is opened or folded by itself (`toggle` does not bubble): once a frame, as all of them fire it
+  // when they are opened or folded all at once.
+  let stateQueued = false;
+  root.addEventListener(
+    'toggle',
+    (e) => {
+      if ((e.target as Element).matches(DETAIL_SELECTOR) && !printing && !stateQueued) {
+        stateQueued = true;
+        requestAnimationFrame(() => {
+          stateQueued = false;
+          showState();
+        });
+      }
+    },
+    true,
+  );
+  showState();
+  document.body.append(button);
+}
 
 remountWireframes(root);
 
@@ -83,6 +128,8 @@ if (diffLabel !== undefined && diffStats !== undefined) {
     document.body.classList.toggle('seqnotes-diff-off', !shown);
   };
   setupDiffBar(root, { onToggle }, { container: document.body, titles, scroll }).show({ label: diffLabel, stats: { added, changed, deleted } });
+  // The button of the ranges of the detailed design goes above the bar.
+  document.body.classList.add('seqnotes-with-diff-bar');
 }
 
 // The list of the documents (index.html).

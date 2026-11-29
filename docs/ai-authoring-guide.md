@@ -162,6 +162,18 @@ A screen design can show the wireframe of the screen beside the description of i
 - Put the change history right after the `#` heading, as a folded table (see the template). Keep its latest version and date the same as `version` and `updated` in the front matter.
 - Write `<details>`, `<summary>…</summary>` and `</details>` each on a line of its own at the top level, with a blank line after the `<summary>` line. Without it, the Markdown inside (tables, lists) is not rendered. Also put a blank line before the `</details>` line.
 - Do not write headings inside a folded section. They are treated like the headings outside it, and count as steps inside the step descriptions. Use bold text for a subheading.
+- For the detailed design, use the detail markers below instead of `<details>`.
+
+## Detailed design
+
+A design document is the input of its implementation, so it may hold parts of the detailed design along with the basic design. The preview folds the parts marked as detailed into bars, so that readers see the basic design first.
+
+- Write the basic design (what each step does, its inputs and results, the rules a reviewer must agree on) as usual, and mark what only the implementation needs: detailed validation rules, SQL, the internal calls and their timeouts and retries, error codes, the full layouts of messages, and the like.
+- Mark a part of a step with `<!-- detail -->` and `<!-- detail:end -->`, each on a line of its own at the top level. `<!-- detail: <label> -->` names its bar (for example `<!-- detail: SQL -->`); without a label, it reads "Details".
+- To mark a whole section, put `<!-- detail -->` alone on the line right before its heading, without `<!-- detail:end -->`: the range ends at the next heading at its level or above. Its bar shows the heading. A whole step may be marked this way when the step itself belongs to the detailed design; its heading stays linked to its arrow.
+- Unlike `<details>`, a range may hold headings, tables, lists, code blocks and diagrams, without blank lines around the markers.
+- Do not nest ranges, do not write the markers in lists or blockquotes, and end a range in the step descriptions before `<!-- link-headings:end -->`. Such markers are reported as warnings, and their content is not folded.
+- Keep the text outside the ranges readable on its own: a step should still say what it does when its details are folded.
 
 ## Tables of items
 
@@ -190,4 +202,4 @@ For tables of the items of a message, a file or a screen (item name, physical na
 
 ## Check
 
-When the file is open in VS Code, the extension reports link problems as diagnostics with the source `Markdown Design Doc`: arrows (nodes) without a heading, step headings without an arrow (node), `@ref` targets that do not exist, labels of notes defined twice, not found by `@goto` or found by it in more than one other diagram, `%% @link-headings` markers that have no effect, table options that cannot be applied, and the parts of a wireframe without a row or heading (and rows and headings without a part). After writing or editing the document, read the diagnostics of the file and fix the document until none of them remain.
+When the file is open in VS Code, the extension reports link problems as diagnostics with the source `Markdown Design Doc`: arrows (nodes) without a heading, step headings without an arrow (node), `@ref` targets that do not exist, labels of notes defined twice, not found by `@goto` or found by it in more than one other diagram, `%% @link-headings` markers that have no effect, detail markers that do not make a range, table options that cannot be applied, and the parts of a wireframe without a row or heading (and rows and headings without a part). After writing or editing the document, read the diagnostics of the file and fix the document until none of them remain.

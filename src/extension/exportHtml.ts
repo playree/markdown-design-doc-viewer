@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { embeddableFile, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
 import { readSettings, type Comparison, type PreviewManager, type Settings } from './previewPanel';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
@@ -109,6 +109,7 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
           settings,
           tocTitle: vscode.l10n.t(WEBVIEW_TITLES['toc-title']),
           splitterTitle: vscode.l10n.t(WEBVIEW_TITLES['splitter-title']),
+          detailsTitles: detailsTitles(vscode.l10n.t),
           ...(diff ? { diff: exportDiff(diff, vscode.l10n.t) } : {}),
         });
         await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(page));

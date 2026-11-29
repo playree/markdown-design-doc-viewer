@@ -666,7 +666,7 @@ async function main(): Promise<void> {
       };
       const wireframes = await loadWireframes(md, wireframeSources(md.parse(text, {})), read);
       const html = renderDocument(md, text, { t: locale.t, wireframes, resolveResource });
-      const update: ToWebview = { type: 'update', uri: pathToFileURL(source).href, html, splitMinWidth: 1000, syncEditor: false, toc: true, diagramLook: 'neo', theme: 'auto', limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true };
+      const update: ToWebview = { type: 'update', uri: pathToFileURL(source).href, html, splitMinWidth: 1000, syncEditor: false, toc: true, diagramLook: 'neo', theme: 'auto', limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, showDetails: false };
       const page = join(dir, `${locale.name}.html`);
       writeFileSync(page, shell(update, locale));
 

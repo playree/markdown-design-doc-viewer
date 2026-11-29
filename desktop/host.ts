@@ -14,7 +14,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, message, open } from '@tauri-apps/plugin-dialog';
 import { renderDiff } from '../src/diff/diffRender';
 import { documentInfo, indexBody, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
-import { documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
+import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
 import { formatRevisionDate, parseGitLog, type Revision } from '../src/git/gitLog';
 import { WEBVIEW_TITLES, type DiffView, type FromWebview, type PreviewTheme, type ToWebview } from '../src/shared/protocol';
 import { createMarkdown, escapeHtml, renderTokens, type RenderEnv } from '../src/markdown/render';
@@ -100,6 +100,7 @@ function viewSettings() {
     limitContentWidth: settings.limitContentWidth,
     stickyTableHeader: settings.stickyTableHeader,
     tableTreeHighlight: settings.tableTreeHighlight,
+    showDetails: settings.showDetails,
   } as const;
 }
 
@@ -420,6 +421,8 @@ function savedSidebarShown(): boolean {
 let sidebarShown = savedSidebarShown();
 /** View > Sidebar. */
 let sidebarItem: CheckMenuItem | undefined;
+/** View > Show Details: the setting `showDetails`, also in the settings. */
+let detailsItem: CheckMenuItem | undefined;
 /** The folder the sidebar lists. */
 let folder: string | undefined;
 /** The folder last asked to be listed (`listFolder`). */
@@ -1035,6 +1038,7 @@ async function writeExport(doc: OpenedDocument): Promise<string | undefined> {
     settings,
     tocTitle: t(WEBVIEW_TITLES['toc-title']),
     splitterTitle: t(WEBVIEW_TITLES['splitter-title']),
+    detailsTitles: detailsTitles(t),
     ...(diff ? { diff: exportDiff(diff, t) } : {}),
   });
   await invoke('write_export', { html: page });
@@ -1131,6 +1135,7 @@ function setSettings(next: DesktopSettings): void {
   } catch {
     // Not kept for the next launch.
   }
+  void detailsItem?.setChecked(settings.showDetails);
   render();
 }
 
@@ -1145,6 +1150,7 @@ window.addEventListener('storage', (event) => {
   }
   if (cleared || event.key === SETTINGS_KEY) {
     settings = savedSettings();
+    void detailsItem?.setChecked(settings.showDetails);
     render();
   }
   if (cleared || event.key === THEME_KEY || event.key === SETTINGS_KEY) {
@@ -1343,6 +1349,14 @@ async function setUpMenu(): Promise<void> {
     checked: sidebarShown,
     action: () => setSidebarShown(!sidebarShown),
   });
+  detailsItem = await CheckMenuItem.new({
+    text: label('Show &Details'),
+    checked: settings.showDetails,
+    action: () => {
+      setSettings({ ...settings, showDetails: !settings.showDetails });
+      settingsDialog.update();
+    },
+  });
   const settingsItem = await MenuItem.new({ text: label('S&ettings...'), accelerator: 'CmdOrCtrl+,', action: () => settingsDialog.open() });
   const view = await Submenu.new({
     text: label('&View'),
@@ -1350,6 +1364,7 @@ async function setUpMenu(): Promise<void> {
       sidebarItem,
       await MenuItem.new({ text: label('&Design Docs'), accelerator: 'CmdOrCtrl+Shift+D', action: () => void showDesignDocs() }),
       await separator(),
+      detailsItem,
       await Submenu.new({ text: label('&Theme'), items: themeItems }),
       // On macOS in the app menu, where its settings are.
       ...(mac ? [] : [settingsItem]),

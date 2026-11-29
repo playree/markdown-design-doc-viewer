@@ -4,6 +4,9 @@
  */
 import type { MarkdownIt } from 'markdown-it';
 
+/** Set in the `meta` of an HTML token that holds HTML already rendered, whose images are resolved (added by `renderDiff`). */
+export const RENDERED_HTML = 'seqnotesRendered';
+
 /** The elements whose content is text, not HTML. */
 export const RAW_TEXT = 'script|style|textarea|title';
 

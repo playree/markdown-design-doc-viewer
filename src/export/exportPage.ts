@@ -145,6 +145,8 @@ export interface ExportSettings {
   limitContentWidth: boolean;
   stickyTableHeader: boolean;
   tableTreeHighlight: boolean;
+  /** Opens the ranges of the detailed design (`<!-- detail -->`) when the page is opened, else folded. */
+  showDetails?: boolean;
   splitMinWidth: number;
   /** The table of contents at the right edge of the page (webview/toc.ts). */
   toc: boolean;
@@ -167,6 +169,8 @@ export interface ExportPage {
   splitterTitle?: string;
   /** The differences from a revision rendered in the body (`renderDiffForExport`), shown with a bar (webview/export.ts). */
   diff?: ExportDiff;
+  /** The texts of the button that opens and folds the ranges of the detailed design, by their attribute name (`detailsTitles`). */
+  detailsTitles?: Record<string, string>;
 }
 
 /** The differences of an exported page: what it is compared with, the number of blocks changed, and the bar's texts. */
@@ -185,8 +189,13 @@ export function exportDiff({ label, stats }: DiffView, t: Translate): ExportDiff
   return { label, stats, titles: Object.fromEntries(DIFF_TITLES.map((name) => [`data-seqnotes-${name}`, t(WEBVIEW_TITLES[name])])) };
 }
 
+/** The texts of the button of an exported page that opens and folds the ranges of the detailed design (webview/export.ts), in the language of `t`. */
+export function detailsTitles(t: Translate): Record<string, string> {
+  return Object.fromEntries(['details-show-title', 'details-hide-title'].map((name) => [`data-seqnotes-${name}`, t(WEBVIEW_TITLES[name])]));
+}
+
 /** The exported HTML file: a single page with its styles and script inlined. */
-export function exportPage({ lang, title, body, styles, script, settings, tocTitle, splitterTitle, diff }: ExportPage): string {
+export function exportPage({ lang, title, body, styles, script, settings, tocTitle, splitterTitle, diff, detailsTitles: details }: ExportPage): string {
   const classes = [
     'seqnotes-viewer',
     'seqnotes-export',
@@ -197,6 +206,9 @@ export function exportPage({ lang, title, body, styles, script, settings, tocTit
   const splitMinWidth = Number.isFinite(Number(settings.splitMinWidth)) ? Number(settings.splitMinWidth) : 1000;
   const tocAttrs = settings.toc ? ` data-seqnotes-toc data-seqnotes-toc-title="${escapeHtml(tocTitle ?? '')}"` : '';
   const splitterAttrs = splitterTitle ? ` data-seqnotes-splitter-title="${escapeHtml(splitterTitle)}"` : '';
+  const detailsAttrs = Object.entries({ ...details, ...(settings.showDetails ? { 'data-seqnotes-show-details': '' } : {}) })
+    .map(([name, value]) => ` ${name}="${escapeHtml(value)}"`)
+    .join('');
   const diffAttrs = diff
     ? Object.entries({
         'data-seqnotes-diff-label': diff.label,
@@ -216,7 +228,7 @@ export function exportPage({ lang, title, body, styles, script, settings, tocTit
 ${styles.join('\n').replace(/<\/style/gi, '<\\/style')}
 </style>
 </head>
-<body data-seqnotes-theme="light" class="${classes.join(' ')}" data-seqnotes-split-min-width="${splitMinWidth}"${splitterAttrs}${tocAttrs}${diffAttrs}>
+<body data-seqnotes-theme="light" class="${classes.join(' ')}" data-seqnotes-split-min-width="${splitMinWidth}"${splitterAttrs}${tocAttrs}${detailsAttrs}${diffAttrs}>
 <div id="seqnotes-root" class="seqnotes-viewer-root">${body}</div>
 <script>
 ${script.replace(/<\/script/gi, '<\\/script')}

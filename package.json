@@ -96,6 +96,18 @@
         "icon": "$(screen-normal)"
       },
       {
+        "command": "mdDesignDoc.showDetails",
+        "title": "%mdDesignDoc.showDetails.title%",
+        "category": "%category%",
+        "icon": "$(unfold)"
+      },
+      {
+        "command": "mdDesignDoc.hideDetails",
+        "title": "%mdDesignDoc.hideDetails.title%",
+        "category": "%category%",
+        "icon": "$(fold)"
+      },
+      {
         "command": "mdDesignDoc.toggleTheme",
         "title": "%mdDesignDoc.toggleTheme.title%",
         "category": "%category%",
@@ -180,6 +192,16 @@
           "group": "navigation"
         },
         {
+          "command": "mdDesignDoc.showDetails",
+          "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && !config.mdDesignDoc.showDetails",
+          "group": "navigation"
+        },
+        {
+          "command": "mdDesignDoc.hideDetails",
+          "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && config.mdDesignDoc.showDetails",
+          "group": "navigation"
+        },
+        {
           "command": "mdDesignDoc.toggleTheme",
           "when": "activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor' || activeWebviewPanelId == 'mdDesignDoc.designDocs'",
           "group": "navigation"
@@ -210,6 +232,14 @@
         {
           "command": "mdDesignDoc.limitContentWidth",
           "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && !config.mdDesignDoc.limitContentWidth"
+        },
+        {
+          "command": "mdDesignDoc.showDetails",
+          "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && !config.mdDesignDoc.showDetails"
+        },
+        {
+          "command": "mdDesignDoc.hideDetails",
+          "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && config.mdDesignDoc.showDetails"
         },
         {
           "command": "mdDesignDoc.toggleTheme",
@@ -276,6 +306,11 @@
           "type": "boolean",
           "default": true,
           "description": "%mdDesignDoc.limitContentWidth.description%"
+        },
+        "mdDesignDoc.showDetails": {
+          "type": "boolean",
+          "default": false,
+          "description": "%mdDesignDoc.showDetails.description%"
         },
         "mdDesignDoc.stickyTableHeader": {
           "type": "boolean",

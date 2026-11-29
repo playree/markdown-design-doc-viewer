@@ -28,6 +28,8 @@ export interface Settings {
   limitContentWidth: boolean;
   stickyTableHeader: boolean;
   tableTreeHighlight: boolean;
+  /** Opens the ranges of the detailed design (`<!-- detail -->`), else folded. */
+  showDetails: boolean;
 }
 
 export function readSettings(): Settings {
@@ -44,6 +46,7 @@ export function readSettings(): Settings {
     limitContentWidth: c.get<boolean>('limitContentWidth', true),
     stickyTableHeader: c.get<boolean>('stickyTableHeader', true),
     tableTreeHighlight: c.get<boolean>('tableTreeHighlight', true),
+    showDetails: c.get<boolean>('showDetails', false),
   };
 }
 

@@ -21,6 +21,7 @@ describe('parseSettings', () => {
       limitContentWidth: false,
       stickyTableHeader: false,
       tableTreeHighlight: false,
+      showDetails: true,
     };
     expect(parseSettings(JSON.stringify(saved))).toEqual(saved);
   });

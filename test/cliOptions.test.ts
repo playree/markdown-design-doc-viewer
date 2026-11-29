@@ -87,7 +87,7 @@ describe('parseCommandLine', () => {
       headingNumbers: true,
       messageWrapWidth: 40,
       frontMatter: true,
-      settings: { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: true },
+      settings: { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: true, showDetails: false },
       chrome: undefined,
       strict: false,
       index: false,
@@ -99,7 +99,7 @@ describe('parseCommandLine', () => {
   it('reads the options', () => {
     expect(
       parseCommandLine(
-        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--chrome', './chrome', '--strict', '--index', '--index-title', 'Docs', '--index-design-docs'],
+        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--details', '--chrome', './chrome', '--strict', '--index', '--index-title', 'Docs', '--index-design-docs'],
         cwd,
       ),
     ).toEqual({
@@ -112,7 +112,7 @@ describe('parseCommandLine', () => {
       headingNumbers: false,
       messageWrapWidth: 0,
       frontMatter: false,
-      settings: { limitContentWidth: false, stickyTableHeader: false, tableTreeHighlight: false, splitMinWidth: 800, toc: false },
+      settings: { limitContentWidth: false, stickyTableHeader: false, tableTreeHighlight: false, splitMinWidth: 800, toc: false, showDetails: true },
       chrome: join(cwd, 'chrome'),
       strict: true,
       index: true,

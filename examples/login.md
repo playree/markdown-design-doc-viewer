@@ -60,9 +60,11 @@ Client-side checks are for usability only; the server repeats every check.
 | id | Required, 3–64 characters | "Enter your ID." |
 | password | Required, 8–128 characters | "Enter your password." |
 
+<!-- detail -->
 - The submit button is disabled while a request is in flight to prevent double submission.
 - Leading and trailing whitespace in `id` is trimmed. `password` is sent as typed.
 - The "Show password" toggle only changes the input type and never logs the value.
+<!-- detail:end -->
 
 ### POST /login
 
@@ -86,6 +88,7 @@ Example request:
 - Rate limit: 10 requests per minute per IP address. Excess requests return `429 Too Many Requests` with a `Retry-After` header.
 - The request is logged with `id` and the client IP only. The password is never logged.
 
+<!-- detail -->
 ### Authentication request
 
 The API Server calls the Auth Service over the internal network.
@@ -101,6 +104,7 @@ The API Server forwards the client IP in `X-Forwarded-For` so the Auth Service c
 
 Fetches a single row from the `users` table using `id` as the key.
 
+<!-- detail: SQL and failure conditions -->
 ```sql
 SELECT user_id, password_hash, failed_count, locked_until
 FROM users
@@ -112,6 +116,8 @@ Authentication fails when:
 - No user matches the ID
 - The user is locked (`locked_until` is in the future)
 - The password does not match `password_hash` (bcrypt, cost 12)
+
+<!-- detail:end -->
 
 > [!IMPORTANT]
 > If no user matches, the Auth Service still runs a bcrypt comparison against a dummy hash so that response times do not reveal whether the ID exists.

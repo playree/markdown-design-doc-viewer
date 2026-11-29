@@ -2,6 +2,12 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
+## Unreleased
+
+- The ranges of the detailed design are folded into bars, so that a design document that also holds parts of the detailed design for its implementation reads at the level of the basic design: `<!-- detail -->` … `<!-- detail:end -->`, or `<!-- detail -->` right before a heading for its section. Click a bar to open its range; **View** > **Show Details** (also in the settings) opens or folds them all. An exported file has a button that opens and folds them all, and prints them all. See [Folding the detailed design](../README.md#folding-the-detailed-design).
+- In the step descriptions beside a diagram, the highlighted section of a step ends before a `<details>` that holds the heading of another step, instead of taking it in.
+- Detail markers inside raw HTML or ranges that split a raw HTML element produce a warning. The affected text is shown as written.
+
 ## 0.4.4
 
 - The links of image maps (`<area href>`) in a document open as its other links do, a link clicked with the middle button opens as with the left one, and the forms in a document are no longer submitted.

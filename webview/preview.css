@@ -510,6 +510,37 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :where(.seqnotes-viewer) summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 :where(.seqnotes-viewer) details > :last-child:not(summary) { margin-bottom: 0; }
 
+/*
+ * A range of the detailed design (`<!-- detail -->`, render.ts): folded into a quiet bar, so that the document reads at
+ * the level of the basic design; open, its content is marked with a dashed line at its left.
+ */
+details.seqnotes-detail {
+  margin: 0 0 1em;
+  padding: 0 0 0 12px;
+  border: none;
+  border-left: 2px dashed var(--seqnotes-border);
+  border-radius: 0;
+}
+details.seqnotes-detail:not([open]) { border-left-color: transparent; }
+details.seqnotes-detail[open] { padding-bottom: 0.2em; }
+details.seqnotes-detail > summary {
+  display: inline-flex;
+  margin: 0 0 0 -12px;
+  padding: 1px 10px 1px 8px;
+  border-radius: 0 3px 3px 0;
+  background: none;
+  color: var(--seqnotes-muted);
+  font-size: 0.9em;
+  font-weight: normal;
+}
+details.seqnotes-detail[open] > summary {
+  margin-bottom: 0.4em;
+  border-bottom: none;
+}
+details.seqnotes-detail > summary:hover { color: var(--vscode-foreground, inherit); }
+.seqnotes-detail-size { opacity: 0.8; }
+.seqnotes-detail-size::before { content: '·'; margin-right: 0.6em; }
+
 /* Code highlighting (highlight.js classes), in the colors of Dark+ / Light+. */
 .seqnotes-viewer {
   --seqnotes-hl-keyword: #569cd6;

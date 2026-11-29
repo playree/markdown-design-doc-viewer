@@ -16,6 +16,7 @@ export interface DesktopSettings {
   limitContentWidth: boolean;
   stickyTableHeader: boolean;
   tableTreeHighlight: boolean;
+  showDetails: boolean;
 }
 
 /** The defaults of the extension's settings. */
@@ -29,6 +30,7 @@ export const DEFAULT_SETTINGS: Readonly<DesktopSettings> = {
   limitContentWidth: true,
   stickyTableHeader: true,
   tableTreeHighlight: true,
+  showDetails: false,
 };
 
 /** The settings, kept for the next launch and shared by the windows. */
@@ -59,5 +61,6 @@ export function parseSettings(saved: string | null): DesktopSettings {
     limitContentWidth: flag('limitContentWidth', DEFAULT_SETTINGS.limitContentWidth),
     stickyTableHeader: flag('stickyTableHeader', DEFAULT_SETTINGS.stickyTableHeader),
     tableTreeHighlight: flag('tableTreeHighlight', DEFAULT_SETTINGS.tableTreeHighlight),
+    showDetails: flag('showDetails', DEFAULT_SETTINGS.showDetails),
   };
 }

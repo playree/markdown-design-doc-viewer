@@ -2,6 +2,7 @@
  * Highlighting of the linked arrows / nodes and steps, shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
 import { HEADING_ID_PREFIX, slugify } from '../src/shared/slug';
+import { revealHidden } from './details';
 import type { ScrollHost } from './viewerContext';
 
 /** A linked step of a side-by-side diagram: the pair and the id of the step heading. */
@@ -101,8 +102,12 @@ export function activeFor(el: Element | null): (Active & { kind: 'message' | 'he
   return undefined;
 }
 
-/** Scrolls `el` into view: in its diagram column when it is sticky, else in the document that `scroll` scrolls. */
+/**
+ * Scrolls `el` into view: in its diagram column when it is sticky, else in the document that `scroll` scrolls. A folded
+ * range of the detailed design that holds it (a diagram not beside its steps) is opened.
+ */
 export function scrollColumnTo(el: Element, smooth: boolean, scroll: ScrollHost): void {
+  revealHidden(el);
   const col = el.closest('.seqnotes-seq-col');
   const behavior: ScrollBehavior = smooth ? 'smooth' : 'auto';
   if (col && isSideBySide(col)) {
@@ -127,6 +132,8 @@ export function revealCounterpart(active: Active & { kind: 'message' | 'heading'
     // 'nearest' keeps the page still when the section is already visible, so the sticky diagram stays in view.
     const section = active.pair.querySelector(`[data-seqnotes-section="${escaped}"]`);
     if (section) {
+      // A step in a folded range of the detailed design is shown.
+      revealHidden(section);
       scroll.reveal(section, 'nearest', 'smooth');
     }
   } else {
@@ -161,6 +168,7 @@ export function scrollToFragment(root: Element, href: string, scroll: ScrollHost
   const raw = byId(name);
   const target = (raw?.closest('.footnote-item, .footnote-ref') ? raw : null) ?? byId(HEADING_ID_PREFIX + name) ?? byId(HEADING_ID_PREFIX + slugify(name)) ?? raw;
   if (target) {
+    revealHidden(target);
     scroll.reveal(target, 'start');
   }
 }

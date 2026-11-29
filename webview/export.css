@@ -23,13 +23,32 @@
  */
 .seqnotes-viewer.seqnotes-diff-off :is([data-seqnotes-diff="deleted"], del.seqnotes-diff-del, .seqnotes-diff-old-diagram) { display: none; }
 
+/* The button that opens and folds the ranges of the detailed design (export.ts), at the bottom right of the window. */
+.seqnotes-details-toggle {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 11;
+  padding: 3px 10px;
+  border: 1px solid var(--seqnotes-border);
+  border-radius: 4px;
+  background: var(--vscode-editor-background, #fff);
+  color: var(--seqnotes-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.seqnotes-with-diff-bar .seqnotes-details-toggle { bottom: 60px; }
+.seqnotes-details-toggle:hover { color: var(--vscode-foreground, inherit); border-color: var(--seqnotes-accent); }
+.seqnotes-details-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
+
 @media print {
   .seqnotes-viewer.seqnotes-export { max-width: none; padding: 0; }
 
   /* In case the layout script did not run (e.g. printed without scripts). */
   .seqnotes-viewer.seqnotes-wide .seqnotes-pair:not(.seqnotes-pair-stacked) { display: block; }
   .seqnotes-viewer.seqnotes-wide .seqnotes-pair:not(.seqnotes-pair-stacked) > .seqnotes-seq-col { position: static; max-height: none; overflow: visible; }
-  .seqnotes-splitter, .seqnotes-toc { display: none !important; }
+  .seqnotes-splitter, .seqnotes-toc, .seqnotes-details-toggle { display: none !important; }
   .seqnotes-viewer.seqnotes-sticky-table-header thead th { position: static; }
 
   .seqnotes-section.seqnotes-active { background: none; border-left-color: transparent; }
@@ -38,6 +57,7 @@
   /* Its white number is not read on paper without its background. */
   .seqnotes-part-number { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   tr.seqnotes-row.seqnotes-active > td { background: none; box-shadow: none; }
-  .seqnotes-diagram, .seqnotes-wireframe, pre, table, .markdown-alert, details { break-inside: avoid; }
+  /* Not a range of the detailed design, as long as the text around it. */
+  .seqnotes-diagram, .seqnotes-wireframe, pre, table, .markdown-alert, details:not(.seqnotes-detail) { break-inside: avoid; }
   h1, h2, h3, h4, h5, h6 { break-after: avoid; }
 }

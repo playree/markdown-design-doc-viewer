@@ -11,7 +11,7 @@ import { pathToFileURL } from 'node:url';
 import { capture } from './capture';
 import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
-import { exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
 import { HeadlessRenderer } from './headless';
@@ -222,7 +222,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         }
         const file = basename(document);
         const info = documentInfo(md, source, file, options.frontMatter);
-        const page = exportPage({ lang: options.lang, title: info.title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+        const page = exportPage({ lang: options.lang, title: info.title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, page);
         console.log(`${display(document)} -> ${display(target)}`);
