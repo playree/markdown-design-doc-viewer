@@ -121,3 +121,12 @@ export function isHiddenByDetails(el: Element): boolean {
 export function revealHidden(el: Element): void {
   closedAround(el).forEach((details) => (details.open = true));
 }
+
+/**
+ * What shows `el` on the screen: itself, or the summary of the outermost closed `<details>` that hides it (the bar of a
+ * folded range of the detailed design, or one written in the document), which `revealHidden` opens.
+ */
+export function shownAt(el: Element): Element {
+  const outer = closedAround(el).at(-1);
+  return outer ? (outer.querySelector(':scope > summary') ?? outer) : el;
+}

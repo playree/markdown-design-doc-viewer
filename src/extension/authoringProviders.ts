@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { gotoCandidates, linkableDiagramAt, quickFixesByLine, refCandidates, type TextEdit } from '../authoring/authoring';
+import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixesByLine, refCandidates, type TextEdit } from '../authoring/authoring';
 import { DIAGNOSTIC_SOURCE } from './diagnostics';
 import { diagramWording, noteJumpWording } from '../diagrams/diagramWording';
 import { createMarkdown } from '../markdown/render';
@@ -13,8 +13,8 @@ const DIRECTIVE_PREFIX_RE = /^\s*%%\s*(@[\w-]*)$/;
 const toRange = (edit: TextEdit): vscode.Range => new vscode.Range(edit.start.line, edit.start.character, edit.end.line, edit.end.character);
 
 /**
- * Editor support for writing the links: completion of the `%% @ref` headings, the `%% @goto` labels and the directives,
- * and quick fixes for the problems reported by the diagnostics.
+ * Editor support for writing the links: completion of the `%% @ref` headings, the `%% @goto` labels, the directives and
+ * the markers of the detailed design (`<!-- detail -->`), and quick fixes for the problems reported by the diagnostics.
  */
 export function registerAuthoringProviders(): vscode.Disposable {
   const md = createMarkdown();
@@ -72,6 +72,19 @@ export function registerAuthoringProviders(): vscode.Disposable {
           items.push(item('@anchor', '@anchor ', notes.anchorDoc, false), item('@goto', '@goto ', notes.gotoDoc, true));
         }
         return items;
+      }
+
+      const detail = detailMarkerCompletions(md, line, position, () => document.getText(), vscode.l10n.t);
+      if (detail) {
+        const range = new vscode.Range(position.line, detail.start, position.line, detail.end);
+        return detail.items.map((d, i) => {
+          const item = new vscode.CompletionItem(d.label, vscode.CompletionItemKind.Keyword);
+          item.range = range;
+          item.insertText = new vscode.SnippetString(d.snippet);
+          item.documentation = d.documentation;
+          item.sortText = String(i);
+          return item;
+        });
       }
       return undefined;
     },

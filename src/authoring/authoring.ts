@@ -1,6 +1,7 @@
 import type { MarkdownIt } from 'markdown-it';
 import { diagramWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { canPlaceDetailMarker } from '../markdown/detail';
 import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { normalizeLabel, stripStepNumber } from '../diagrams/sequence';
 
@@ -95,6 +96,52 @@ export function gotoCandidates(md: MarkdownIt, source: string, line: number): st
  */
 function mermaidDiagrams(tokens: ReturnType<MarkdownIt['parse']>, t?: Translate): (DiagramInfo & { kind: MermaidKind })[] {
   return linkDiagrams(tokens, t).diagrams.filter((d): d is DiagramInfo & { kind: MermaidKind } => d.kind !== 'wireframe');
+}
+
+/** A completion of a marker comment: its label, the snippet it inserts (`${1:…}` placeholders) and what it does. */
+export interface MarkerCompletion {
+  label: string;
+  snippet: string;
+  documentation: string;
+}
+
+/** `<!--` at the start of a line, then the word being written (after the cursor, up to `-->`, is not part of it). */
+const DETAIL_PREFIX_RE = /^ {0,3}<!--\s*([\w:-]*)$/;
+
+/**
+ * The markers of the ranges of the detailed design (`<!-- detail -->`, src/markdown/detail.ts) to complete at `position`
+ * of `text`, its line in the document (`source`, read only then): in a comment written at the start of a top-level line.
+ * They replace the comment body in `[start, end)`, including an old label and any incomplete closer. A standard
+ * `-->` stays in place. The HTML alternative `--!>` is replaced with `-->` for Markdown.
+ */
+export function detailMarkerCompletions(
+  md: MarkdownIt,
+  text: string,
+  position: Position,
+  source: () => string,
+  t: Translate = formatMessage,
+): { start: number; end: number; items: MarkerCompletion[] } | undefined {
+  const word = DETAIL_PREFIX_RE.exec(text.slice(0, position.character));
+  if (!word || !canPlaceDetailMarker(md.parse(source(), {}), position.line)) {
+    return undefined;
+  }
+  const rest = text.slice(position.character);
+  const closing = /--!?>/.exec(rest);
+  if (closing && rest.slice(closing.index + closing[0].length).trim() !== '') {
+    return undefined; // A detail marker needs its own line.
+  }
+  const keepClosing = closing?.[0] === '-->';
+  const replacedLength = (keepClosing ? rest.slice(0, closing.index) : rest).trimEnd().length;
+  const close = keepClosing ? (replacedLength === closing.index ? ' ' : '') : ' -->';
+  return {
+    start: position.character - word[1].length,
+    end: position.character + replacedLength,
+    items: [
+      { label: 'detail', snippet: `detail${close}`, documentation: t('Fold the detailed design from here to <!-- detail:end -->, or the section of the heading right after.') },
+      { label: 'detail: label', snippet: `detail: \${1:label}${close}`, documentation: t('Fold the detailed design, with the label shown on its bar.') },
+      { label: 'detail:end', snippet: `detail:end${close}`, documentation: t('End the range of the detailed design.') },
+    ],
+  };
 }
 
 const indentOf = (line: string): string => /^\s*/.exec(line)![0];

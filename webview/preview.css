@@ -540,6 +540,19 @@ details.seqnotes-detail[open] > summary {
 details.seqnotes-detail > summary:hover { color: var(--vscode-foreground, inherit); }
 .seqnotes-detail-size { opacity: 0.8; }
 .seqnotes-detail-size::before { content: '·'; margin-right: 0.6em; }
+/*
+ * The changes in a folded range while the document is compared with a revision (webview/diff.ts): their numbers on its
+ * bar, with a band at its left as on the blocks changed. Not when it is open, where the blocks are marked, nor when the
+ * changes are hidden in an exported file.
+ */
+.seqnotes-detail-changes { display: inline-flex; gap: 8px; margin-left: 0.8em; }
+details.seqnotes-detail[open] > summary > .seqnotes-detail-changes, .seqnotes-diff-off .seqnotes-detail-changes { display: none; }
+summary[data-seqnotes-detail-diff="added"] { --seqnotes-diff-color: var(--vscode-editorGutter-addedBackground, #2ea043); }
+summary[data-seqnotes-detail-diff="changed"] { --seqnotes-diff-color: var(--vscode-editorGutter-modifiedBackground, #005fb8); }
+summary[data-seqnotes-detail-diff="deleted"] { --seqnotes-diff-color: var(--vscode-editorGutter-deletedBackground, #f85149); }
+details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:where(.seqnotes-diff-off *)) {
+  box-shadow: -4px 0 0 0 var(--vscode-editor-background, transparent), -8px 0 0 0 var(--seqnotes-diff-color);
+}
 
 /* Code highlighting (highlight.js classes), in the colors of Dark+ / Light+. */
 .seqnotes-viewer {

@@ -5,6 +5,8 @@
  */
 import type { DiffView } from '../src/shared/protocol';
 import { diffWordLists, groupChanges, splitWords, wordSegmenter } from '../src/diff/textDiff';
+import { DETAIL_SELECTOR } from './details';
+import { format } from './diffBar';
 
 /** Splits the texts into words, made on first use: not when the module is imported (on a server, without a document). */
 let segmenter: ReturnType<typeof wordSegmenter> | undefined;
@@ -183,5 +185,47 @@ function markWords(after: HTMLElement, before: HTMLElement, skipped: string, onl
     }
     fragment.append(node.data.slice(pos));
     node.replaceWith(fragment);
+  }
+}
+
+const KINDS = ['added', 'changed', 'deleted'] as const;
+
+/**
+ * Puts on the bar of each range of the detailed design (`<!-- detail -->`) the numbers of the blocks added, changed and
+ * deleted in it, so that a change is seen while the range is folded (preview.css shows them then). `titles` are the
+ * translated titles of the viewer (`data-seqnotes-diff-*`).
+ */
+export function markDetailChanges(content: HTMLElement, titles: DOMStringMap): void {
+  for (const details of Array.from(content.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR))) {
+    const summary = details.querySelector(':scope > summary');
+    if (!summary) {
+      continue;
+    }
+    const counts = { added: 0, changed: 0, deleted: 0 };
+    for (const block of Array.from(details.querySelectorAll('[data-seqnotes-diff]'))) {
+      const kind = block.getAttribute('data-seqnotes-diff');
+      if ((kind === 'added' || kind === 'changed' || kind === 'deleted') && !block.closest('.seqnotes-diff-old-diagram')) {
+        counts[kind]++;
+      }
+    }
+    const kinds = KINDS.filter((kind) => counts[kind] > 0);
+    if (kinds.length === 0) {
+      continue;
+    }
+    const marks = document.createElement('span');
+    marks.className = 'seqnotes-detail-changes';
+    const title = { added: titles.seqnotesDiffAdded, changed: titles.seqnotesDiffChanged, deleted: titles.seqnotesDiffDeleted };
+    marks.append(
+      ...kinds.map((kind) => {
+        const span = document.createElement('span');
+        span.className = 'seqnotes-diff-count';
+        span.dataset.kind = kind;
+        span.textContent = format(title[kind], counts[kind]);
+        return span;
+      }),
+    );
+    summary.append(marks);
+    // The band at its left, in the color of its changes (those of a block changed when they are of several kinds).
+    summary.setAttribute('data-seqnotes-detail-diff', kinds.length === 1 ? kinds[0] : 'changed');
   }
 }
