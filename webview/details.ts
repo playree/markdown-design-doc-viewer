@@ -13,13 +13,16 @@ function detailsOf(root: ParentNode): HTMLDetailsElement[] {
 export interface DetailState {
   /** The text of its bar. */
   label: string;
-  /** Its text, but not that of its diagrams, which is not the same while they are rendered. */
+  /**
+   * Its text, with that of its diagrams (rendered before the content is shown, so the same for the same source), but not
+   * that of their styles, which holds the ids of a render.
+   */
   content: string;
   open: boolean;
 }
 
-/** Skips the bar and the diagrams (rendered or not) of a range, for `contentOf`. */
-const SKIPPED = ':scope > summary, svg, .seqnotes-mermaid-src';
+/** Skips the bar of a range and the styles in it, for `contentOf`. */
+const SKIPPED = ':scope > summary, style, script';
 
 function contentOf(details: HTMLDetailsElement): string {
   const walker = document.createTreeWalker(details, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
@@ -46,7 +49,8 @@ export function detailStates(root: ParentNode): DetailState[] {
 /**
  * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
  * A range is the one before with the same bar and text, else (its text edited) the next one before with the same bar, in
- * order: a range added before one with the same bar does not take its state.
+ * order: a range added before one with the same bar does not take its state. A copy of a range (the same bar and text)
+ * added next to it cannot be told from it, as the document is the same before or after it: the first one takes its state.
  */
 export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
   const ranges = detailsOf(root).map((details) => ({ details, state: stateOf(details) }));
