@@ -5,7 +5,7 @@
 ## ブランチ運用
 
 - `main` で直接作業・コミットしない。ファイルを変更する前に、最新の `main` から作業ブランチを作成して切り替える。Devuntu のチケットに対応するときは `feature/MDDV-<番号>`（例 `feature/MDDV-1`）、それ以外は `feature/<内容を表す名前>`（例 `feature/seq-notes-marker`）にする。
-- `main` への反映は PR 経由で行う（PR は CodeRabbit がレビューする）。
+- `main` への反映は PR 経由で行う。
 - PR を作る前に、差分をセルフコードレビュー（Claude Code は `/code-review`、Codex は `/review` または `codex review --base main`）し、指摘を反映してから PR を作る。
 
 ## コミット
@@ -17,6 +17,7 @@
 ## Pull Request
 
 - 説明は箇条書き程度に簡潔にまとめる。
+- CodeRabbit の手動レビュー依頼や再実行は、人が必要なタイミングで行う。AI は `@coderabbitai review` などのコメント投稿、`Trigger review` チェックボックスの操作、API などを使って CodeRabbit のレビューを起動しない。
 
 ## 概要
 
@@ -79,4 +80,4 @@ vitest のテストは VS Code API を使わない純粋なモジュール（`se
 - プレビューや通知に出す文言は英語の原文を `vscode.l10n.t`（`render.ts` / `linker.ts` では引数の `Translate`、[src/shared/l10n.ts](src/shared/l10n.ts)）に通し、日本語訳を `l10n/bundle.l10n.ja.json` に追加すること。webview 側の文言は拡張ホストで翻訳して HTML の data 属性で渡す。
 - `.vscodeignore` はホワイトリスト方式。実行時に必要なファイルを増やしたら追記すること。
 - 利用者に見える変更は [CHANGELOG.md](CHANGELOG.md) に書く。デスクトップアプリだけの変更は [desktop/CHANGELOG.md](desktop/CHANGELOG.md) に書く（拡張とデスクトップアプリの両方に効く変更は両方に書く）。
-- PR は CodeRabbit が日本語でレビューする（`.coderabbit.yaml`）。
+- CodeRabbit のレビュー言語は日本語（`.coderabbit.yaml`）。
