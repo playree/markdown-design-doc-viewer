@@ -49,8 +49,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('mdDesignDoc.openPreview', open(vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('mdDesignDoc.openPreviewToSide', open(vscode.ViewColumn.Beside)),
     vscode.commands.registerCommand('mdDesignDoc.exportHtml', (arg: unknown) => {
-      // From the preview's context menu, the argument is not the document but the preview has the focus.
-      const uri = arg instanceof vscode.Uri ? arg : (manager.activeUri() ?? targetUri(undefined));
+      // From the preview's context menu, the argument is not the document but the preview has the focus. From the
+      // Design Docs view's, it is the node of the document.
+      const uri = arg instanceof vscode.Uri ? arg : (nodeUri(arg) ?? manager.activeUri() ?? targetUri(undefined));
       if (!uri) {
         void vscode.window.showWarningMessage(vscode.l10n.t('Open a Markdown file to export it.'));
         return;

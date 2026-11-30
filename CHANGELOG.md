@@ -11,7 +11,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 - While comparing with Git history, the bar of a folded range of the detailed design shows the numbers of the blocks added, changed and deleted in it, and the buttons that go to the next and previous changes open the range of the change they go to (also in exported HTML).
 - The editor completes `detail`, `detail: label` and `detail:end` after `<!-- ` at the start of a line.
 - Renaming a detail heading or label keeps its open or closed state. Deleted basic design stays visible outside folded ranges in Git comparisons. A labeled marker followed by text on the same line leaves that text in the document.
-- The context menu of a document in the **Design Docs** view of the Explorer has **Copy Path** and **Copy Relative Path**, as in the Explorer.
+- The context menu of a document in the **Design Docs** view of the Explorer has **Export Design Doc as HTML**, and **Copy Path** and **Copy Relative Path** as in the Explorer.
 
 ## 1.5.7
 

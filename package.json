@@ -310,6 +310,11 @@
           "group": "navigation"
         },
         {
+          "command": "mdDesignDoc.exportHtml",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
+          "group": "2_export"
+        },
+        {
           "command": "mdDesignDoc.copyDesignDocPath",
           "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
           "group": "6_copypath@1"
