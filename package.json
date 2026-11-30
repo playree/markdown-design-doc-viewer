@@ -138,6 +138,16 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "mdDesignDoc.copyDesignDocPath",
+        "title": "%mdDesignDoc.copyDesignDocPath.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "mdDesignDoc.copyDesignDocRelativePath",
+        "title": "%mdDesignDoc.copyDesignDocRelativePath.title%",
+        "category": "%category%"
+      },
+      {
         "command": "mdDesignDoc.installAgentSkill",
         "title": "%mdDesignDoc.installAgentSkill.title%",
         "category": "%category%"
@@ -256,6 +266,14 @@
         {
           "command": "mdDesignDoc.openDesignDocInEditor",
           "when": "false"
+        },
+        {
+          "command": "mdDesignDoc.copyDesignDocPath",
+          "when": "false"
+        },
+        {
+          "command": "mdDesignDoc.copyDesignDocRelativePath",
+          "when": "false"
         }
       ],
       "webview/context": [
@@ -290,6 +308,21 @@
           "command": "mdDesignDoc.openDesignDocInEditor",
           "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
           "group": "navigation"
+        },
+        {
+          "command": "mdDesignDoc.exportHtml",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
+          "group": "2_export"
+        },
+        {
+          "command": "mdDesignDoc.copyDesignDocPath",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
+          "group": "6_copypath@1"
+        },
+        {
+          "command": "mdDesignDoc.copyDesignDocRelativePath",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
+          "group": "6_copypath@2"
         }
       ]
     },

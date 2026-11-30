@@ -49,8 +49,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('mdDesignDoc.openPreview', open(vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('mdDesignDoc.openPreviewToSide', open(vscode.ViewColumn.Beside)),
     vscode.commands.registerCommand('mdDesignDoc.exportHtml', (arg: unknown) => {
-      // From the preview's context menu, the argument is not the document but the preview has the focus.
-      const uri = arg instanceof vscode.Uri ? arg : (manager.activeUri() ?? targetUri(undefined));
+      // From the preview's context menu, the argument is not the document but the preview has the focus. From the
+      // Design Docs view's, it is the node of the document.
+      const uri = arg instanceof vscode.Uri ? arg : (nodeUri(arg) ?? manager.activeUri() ?? targetUri(undefined));
       if (!uri) {
         void vscode.window.showWarningMessage(vscode.l10n.t('Open a Markdown file to export it.'));
         return;
@@ -71,6 +72,16 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('mdDesignDoc.openDesignDocInEditor', (node: unknown) => {
       const uri = nodeUri(node);
       return uri && vscode.commands.executeCommand('vscode.open', uri);
+    }),
+    // The commands of the Explorer, for the same paths (the separator of `explorer.copyRelativePathSeparator`, the
+    // folder's name in a multi-root workspace).
+    vscode.commands.registerCommand('mdDesignDoc.copyDesignDocPath', (node: unknown) => {
+      const uri = nodeUri(node);
+      return uri && vscode.commands.executeCommand('copyFilePath', uri);
+    }),
+    vscode.commands.registerCommand('mdDesignDoc.copyDesignDocRelativePath', (node: unknown) => {
+      const uri = nodeUri(node);
+      return uri && vscode.commands.executeCommand('copyRelativeFilePath', uri);
     }),
     vscode.commands.registerCommand('mdDesignDoc.useFullContentWidth', () => updateSetting('limitContentWidth', false)),
     vscode.commands.registerCommand('mdDesignDoc.limitContentWidth', () => updateSetting('limitContentWidth', true)),
