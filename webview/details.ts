@@ -59,39 +59,60 @@ export function detailStates(root: ParentNode): DetailState[] {
 }
 
 /**
- * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
- * Match unchanged ranges first, preferring their original marker line when they share a label and text. Then match
- * labels in document order. A renamed range can match by text without its heading, preferably at the same marker line.
+ * Matches the open states of detail ranges across edits, using the default for new ranges. An unchanged body at the
+ * same marker line can identify a renamed range unless its old label still has a candidate without that evidence.
  */
-export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
-  if (!states?.length) {
-    setDetailsOpen(root, open);
-    return;
-  }
-  const ranges = detailsOf(root).map((details) => ({ details, state: stateOf(details) }));
-  const matched = new Map<HTMLDetailsElement, boolean>();
+export function matchDetailStates(previous: DetailState[], next: DetailState[], open: boolean): boolean[] {
+  const matched = new Map<number, boolean>();
   const used = new Set<number>();
-  const match = (same: (previous: DetailState, next: DetailState) => boolean): void => {
-    for (const { details, state } of ranges) {
-      if (!matched.has(details)) {
-        const i = states.findIndex((previous, i) => !used.has(i) && same(previous, state));
+  const match = (same: (a: DetailState, b: DetailState) => boolean): void => {
+    for (const [index, state] of next.entries()) {
+      if (!matched.has(index)) {
+        const i = previous.findIndex((old, i) => !used.has(i) && same(old, state));
         if (i >= 0) {
           used.add(i);
-          matched.set(details, states[i].open);
+          matched.set(index, previous[i].open);
         }
       }
     }
   };
   const sameLine = (a: DetailState, b: DetailState): boolean => b.line !== undefined && a.line === b.line;
+  const sameText = (a: DetailState, b: DetailState): boolean => a.content === b.content || (b.body !== undefined && a.body === b.body);
   const unchanged = (a: DetailState, b: DetailState): boolean => a.label === b.label && a.content === b.content;
   match((a, b) => sameLine(a, b) && unchanged(a, b));
   match(unchanged);
-  match((a, b) => a.label === b.label);
-  match((a, b) => sameLine(a, b) && (a.content === b.content || (b.body !== undefined && a.body === b.body)));
-  match((a, b) => (a.content === b.content && /\S/.test(b.content)) || (b.body !== undefined && a.body === b.body && /\S/.test(b.body)));
-  for (const { details } of ranges) {
-    details.open = matched.get(details) ?? open;
+
+  const previousByLine = new Map<string | undefined, DetailState>();
+  for (const [index, state] of previous.entries()) {
+    if (state.line !== undefined && !used.has(index)) {
+      previousByLine.set(state.line, state);
+    }
   }
+  // A label without a same-line text match can still identify an existing range that moved or whose body changed.
+  // Reserve it so an inserted range at the previous marker line cannot take its state by copying the old text.
+  const reservedLabels = new Set<string>();
+  for (const [index, state] of next.entries()) {
+    const old = previousByLine.get(state.line);
+    if (!matched.has(index) && (!old || !sameText(old, state))) {
+      reservedLabels.add(state.label);
+    }
+  }
+  match((a, b) => sameLine(a, b) && sameText(a, b) && !reservedLabels.has(a.label));
+  match((a, b) => a.label === b.label);
+  match((a, b) => sameLine(a, b) && sameText(a, b));
+  match((a, b) => (a.content === b.content && /\S/.test(b.content)) || (b.body !== undefined && a.body === b.body && /\S/.test(b.body)));
+  return next.map((_, index) => matched.get(index) ?? open);
+}
+
+/** Opens the ranges of `root` as they were (`detailStates`), using `open` for newly added ranges. */
+export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
+  if (!states?.length) {
+    setDetailsOpen(root, open);
+    return;
+  }
+  const ranges = detailsOf(root);
+  const restored = matchDetailStates(states, ranges.map(stateOf), open);
+  ranges.forEach((details, index) => (details.open = restored[index]));
 }
 
 /** Opens or folds all the ranges of `root`. */
