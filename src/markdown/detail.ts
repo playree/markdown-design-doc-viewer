@@ -8,9 +8,9 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import { RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import type { DiagramInfo, LinkWarning } from './linker';
 
-/** The start of a range, with the text of its bar after a colon (`<!-- detail: SQL -->`). Not `detail:end`. */
-export const DETAIL_START_RE = /^\s*<!--\s*detail(?:\s*:\s*([\s\S]*?))?\s*-->\s*$/;
-export const DETAIL_END_RE = /^\s*<!--\s*detail:end\s*-->\s*$/;
+/** The start of a range, with the text of its bar after a colon (`<!-- detail: SQL -->`). The first comment must fill the line. */
+const DETAIL_START_RE = /^[ \t]*<!--[ \t]*detail[ \t]*(?::((?:(?!--!?>)[^\r\n])*))?-->\s*$/;
+const DETAIL_END_RE = /^[ \t]*<!--[ \t]*detail:end[ \t]*-->\s*$/;
 
 /** On a deleted diff token, the surviving detail marker or heading that owned the block in the old version. */
 export const DELETED_DETAIL_OWNER = 'seqnotesDeletedDetailOwner';

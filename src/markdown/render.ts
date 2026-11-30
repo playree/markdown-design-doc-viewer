@@ -410,8 +410,10 @@ function detailOpen(range: DetailRange, tokens: Token[], env: RenderEnv, t: Tran
   const boundaryLine = tokens[boundary]?.map?.[0];
   const lastLine = boundaryLine === undefined ? range.endLine : Math.max(range.endLine, boundaryLine - (range.explicit ? 0 : 1));
   const lines = env.forExport ? '' : ` data-line="${range.line}" data-seqnotes-end-line="${lastLine}"`;
+  const headingId = range.heading === undefined || env.forExport ? null : tokens[range.heading].attrGet('id');
+  const section = headingId === null ? '' : ` data-seqnotes-detail-heading="${escapeHtml(String(headingId))}"`;
   const heading = range.heading === undefined ? '' : headingText(tokens[range.heading + 1]).trim();
   const label = range.label ?? (heading || t('Details'));
   const size = range.lines === 1 ? t('1 line') : t('{0} lines', range.lines);
-  return `<details class="seqnotes-detail"${lines}><summary><span class="seqnotes-detail-label">${escapeHtml(label)}</span><span class="seqnotes-detail-size">${escapeHtml(size)}</span></summary>\n`;
+  return `<details class="seqnotes-detail"${lines}${section}><summary><span class="seqnotes-detail-label">${escapeHtml(label)}</span><span class="seqnotes-detail-size">${escapeHtml(size)}</span></summary>\n`;
 }

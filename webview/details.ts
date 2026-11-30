@@ -18,28 +18,39 @@ export interface DetailState {
    * that of their styles, which holds the ids of a render.
    */
   content: string;
+  /** The text after the heading of a section range. Its heading also supplies the default label. */
+  body?: string;
+  /** The source line of the marker, available in previews. */
+  line?: string;
   open: boolean;
 }
 
 /** Generated step numbers can change between renders, like the ids in the diagrams' styles. */
 const SKIPPED = '.seqnotes-step, style, script';
 
-function contentOf(details: HTMLDetailsElement): string {
+function stateOf(details: HTMLDetailsElement): DetailState {
   const summary = details.querySelector(':scope > summary');
+  const label = summary?.querySelector(':scope > .seqnotes-detail-label')?.textContent ?? '';
+  const headingId = details.dataset.seqnotesDetailHeading;
+  const heading = headingId === undefined ? null : details.querySelector(`#${CSS.escape(headingId)}`);
   const walker = document.createTreeWalker(details, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode: (node) =>
       node instanceof Element ? (node === summary || node.matches(SKIPPED) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP) : NodeFilter.FILTER_ACCEPT,
   });
-  let text = '';
+  let content = '';
+  let body = '';
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    text += node.nodeValue;
+    const text = node.nodeValue ?? '';
+    // Wrapping a linked step moves its elements but leaves the newlines between them here.
+    if (node.parentNode === details && !/\S/.test(text)) {
+      continue;
+    }
+    content += text;
+    if (heading && !heading.contains(node)) {
+      body += text;
+    }
   }
-  return text;
-}
-
-function stateOf(details: HTMLDetailsElement): DetailState {
-  const label = details.querySelector(':scope > summary > .seqnotes-detail-label')?.textContent ?? '';
-  return { label, content: contentOf(details), open: details.open };
+  return { label, content, body: heading ? body : undefined, line: details.dataset.line, open: details.open };
 }
 
 /** Whether each range of `root` is open, to open them so again after its content is replaced (`restoreDetails`). */
@@ -48,42 +59,60 @@ export function detailStates(root: ParentNode): DetailState[] {
 }
 
 /**
- * Opens the ranges of `root` as they were (`detailStates`), and the others (all of them without `states`) as `open` says.
- * A range is the one before with the same bar and text, else (its text edited) the next one before with the same bar, in
- * order: a range added before one with the same bar does not take its state. A copy of a range (the same bar and text)
- * added next to it cannot be told from it, as the document is the same before or after it: the first one takes its state.
+ * Matches the open states of detail ranges across edits, using the default for new ranges. An unchanged body at the
+ * same marker line can identify a renamed range unless its old label still has a candidate without that evidence.
  */
-export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
-  const ranges = detailsOf(root).map((details) => ({ details, state: stateOf(details) }));
-  const matched = new Map<HTMLDetailsElement, boolean>();
-  if (states) {
-    const used = new Set<number>();
-    const take = (same: (state: DetailState) => boolean): boolean | undefined => {
-      const i = states.findIndex((state, i) => !used.has(i) && same(state));
-      if (i < 0) {
-        return undefined;
-      }
-      used.add(i);
-      return states[i].open;
-    };
-    for (const { details, state } of ranges) {
-      const was = take((s) => s.label === state.label && s.content === state.content);
-      if (was !== undefined) {
-        matched.set(details, was);
-      }
-    }
-    for (const { details, state } of ranges) {
-      if (!matched.has(details)) {
-        const was = take((s) => s.label === state.label);
-        if (was !== undefined) {
-          matched.set(details, was);
+export function matchDetailStates(previous: DetailState[], next: DetailState[], open: boolean): boolean[] {
+  const matched = new Map<number, boolean>();
+  const used = new Set<number>();
+  const match = (same: (a: DetailState, b: DetailState) => boolean): void => {
+    for (const [index, state] of next.entries()) {
+      if (!matched.has(index)) {
+        const i = previous.findIndex((old, i) => !used.has(i) && same(old, state));
+        if (i >= 0) {
+          used.add(i);
+          matched.set(index, previous[i].open);
         }
       }
     }
+  };
+  const sameLine = (a: DetailState, b: DetailState): boolean => b.line !== undefined && a.line === b.line;
+  const sameText = (a: DetailState, b: DetailState): boolean => a.content === b.content || (b.body !== undefined && a.body === b.body);
+  const unchanged = (a: DetailState, b: DetailState): boolean => a.label === b.label && a.content === b.content;
+  match((a, b) => sameLine(a, b) && unchanged(a, b));
+  match(unchanged);
+
+  const previousByLine = new Map<string | undefined, DetailState>();
+  for (const [index, state] of previous.entries()) {
+    if (state.line !== undefined && !used.has(index)) {
+      previousByLine.set(state.line, state);
+    }
   }
-  for (const { details } of ranges) {
-    details.open = matched.get(details) ?? open;
+  // A label without a same-line text match can still identify an existing range that moved or whose body changed.
+  // Reserve it so an inserted range at the previous marker line cannot take its state by copying the old text.
+  const reservedLabels = new Set<string>();
+  for (const [index, state] of next.entries()) {
+    const old = previousByLine.get(state.line);
+    if (!matched.has(index) && (!old || !sameText(old, state))) {
+      reservedLabels.add(state.label);
+    }
   }
+  match((a, b) => sameLine(a, b) && sameText(a, b) && !reservedLabels.has(a.label));
+  match((a, b) => a.label === b.label);
+  match((a, b) => sameLine(a, b) && sameText(a, b));
+  match((a, b) => (a.content === b.content && /\S/.test(b.content)) || (b.body !== undefined && a.body === b.body && /\S/.test(b.body)));
+  return next.map((_, index) => matched.get(index) ?? open);
+}
+
+/** Opens the ranges of `root` as they were (`detailStates`), using `open` for newly added ranges. */
+export function restoreDetails(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
+  if (!states?.length) {
+    setDetailsOpen(root, open);
+    return;
+  }
+  const ranges = detailsOf(root);
+  const restored = matchDetailStates(states, ranges.map(stateOf), open);
+  ranges.forEach((details, index) => (details.open = restored[index]));
 }
 
 /** Opens or folds all the ranges of `root`. */

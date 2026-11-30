@@ -10,6 +10,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 - Detail markers inside raw HTML or ranges that split a raw HTML element produce a warning. The affected text is shown as written.
 - While comparing with Git history, the bar of a folded range of the detailed design shows the numbers of the blocks added, changed and deleted in it, and the buttons that go to the next and previous changes open the range of the change they go to (also in exported HTML).
 - The editor completes `detail`, `detail: label` and `detail:end` after `<!-- ` at the start of a line.
+- Renaming a detail heading or label keeps its open or closed state. Deleted basic design stays visible outside folded ranges in Git comparisons. A labeled marker followed by text on the same line leaves that text in the document.
 
 ## 1.5.7
 
