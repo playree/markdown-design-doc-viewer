@@ -72,6 +72,16 @@ export function activate(context: vscode.ExtensionContext): void {
       const uri = nodeUri(node);
       return uri && vscode.commands.executeCommand('vscode.open', uri);
     }),
+    // The commands of the Explorer, for the same paths (the separator of `explorer.copyRelativePathSeparator`, the
+    // folder's name in a multi-root workspace).
+    vscode.commands.registerCommand('mdDesignDoc.copyDesignDocPath', (node: unknown) => {
+      const uri = nodeUri(node);
+      return uri && vscode.commands.executeCommand('copyFilePath', uri);
+    }),
+    vscode.commands.registerCommand('mdDesignDoc.copyDesignDocRelativePath', (node: unknown) => {
+      const uri = nodeUri(node);
+      return uri && vscode.commands.executeCommand('copyRelativeFilePath', uri);
+    }),
     vscode.commands.registerCommand('mdDesignDoc.useFullContentWidth', () => updateSetting('limitContentWidth', false)),
     vscode.commands.registerCommand('mdDesignDoc.limitContentWidth', () => updateSetting('limitContentWidth', true)),
     vscode.commands.registerCommand('mdDesignDoc.showDetails', () => updateSetting('showDetails', true)),
