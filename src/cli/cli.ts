@@ -209,9 +209,18 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         }
         const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
+        const file = basename(document);
+        const info = documentInfo(md, source, file, options.frontMatter);
         const diff = options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
-        const html = diff ? diff.html : await renderForExport(md, source, env, image);
+        const { html, title: renderedTitle, omittedWireframes } = diff
+          ? { html: diff.html, title: info.title, omittedWireframes: '' }
+          : await renderForExport(md, source, { ...env, omitDetails: options.omitDetails }, image, { checkOmittedWireframes: true });
         const { body, diagramErrors, warnings } = await renderer.render(html, options.diagramLook, diff?.view);
+        if (omittedWireframes) {
+          // Use the same browser and wireframe renderer to check the selectors of the excluded blocks.
+          const result = await renderer.render(omittedWireframes, options.diagramLook);
+          warnings.push(...result.warnings);
+        }
         for (const warning of warnings) {
           report('warning', document, warning.message, warning.line === undefined ? undefined : warning.line + 1);
           ok &&= !options.strict;
@@ -220,16 +229,15 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
           report('error', document, error);
           ok = false;
         }
-        const file = basename(document);
-        const info = documentInfo(md, source, file, options.frontMatter);
-        const page = exportPage({ lang: options.lang, title: info.title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+        const title = renderedTitle || file;
+        const page = exportPage({ lang: options.lang, title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
         mkdirSync(dirname(target), { recursive: true });
         writeFileSync(target, page);
         console.log(`${display(document)} -> ${display(target)}`);
         if (index !== undefined && (info.designDoc || !options.indexDesignDocs)) {
           const folder = relative(dirname(index), dirname(target)).split(sep).join('/');
           const changes = diff && { stats: diff.view.stats, isNew: diff.isNew };
-          indexEntries.push({ title: info.title, meta: info.meta, href: linkFrom(index, target), folder, file, ...(changes ? { changes } : {}) });
+          indexEntries.push({ title, meta: info.meta, href: linkFrom(index, target), folder, file, ...(changes ? { changes } : {}) });
         }
       } catch (error) {
         report('error', document, error instanceof Error ? error.message : String(error));

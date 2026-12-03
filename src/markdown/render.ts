@@ -5,7 +5,7 @@ import { diagramWording, noteJumpWording, rowWording } from '../diagrams/diagram
 import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/sequenceWrap';
 import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
-import { columnBoundaries, findDetailRanges, type DetailRange } from './detail';
+import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
 import { tableOptions, tableWarnings } from './tables';
@@ -37,6 +37,11 @@ export type RenderEnv = Env & {
    * or the editor sync (source lines).
    */
   forExport?: boolean;
+  /**
+   * Leaves the ranges of the detailed design (`<!-- detail -->`) out, rather than folding them, with what points into
+   * them (`omitDetailRanges`). For an exported file without them (`--no-details`); not with the differences of a revision.
+   */
+  omitDetails?: boolean;
 };
 
 /** Diagram data embedded into the HTML for the webview script. */
@@ -310,10 +315,19 @@ export function renderDocument(md: MarkdownIt, source: string, env: RenderEnv = 
 
 /** Renders the tokens of a document parsed with `env` (`renderDocument`, or `renderDiff` with the blocks of the revision added). */
 export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): string {
+  return renderTokenContent(md, tokens, env).html;
+}
+
+/** Renders the document and tells the exporter which tokens were left out of the body. */
+export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderEnv): { html: string; omitted?: ReadonlySet<number> } {
   const t = env.t ?? formatMessage;
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
   const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings].sort((a, b) => a.line - b.line);
+  // Found in the whole document, as the warnings and links are: what is left out does not change them.
+  const omitted = env.omitDetails
+    ? omitDetailRanges(tokens, details.ranges, diagrams, (token) => md.renderer.rules.footnote_anchor_name!([token], 0, md.options, env, md.renderer))
+    : undefined;
   for (const diagram of diagrams) {
     const fence = tokens[diagram.fenceIndex];
     fence.meta = { ...fence.meta, seqNotes: diagram };
@@ -344,9 +358,13 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
   const closed = new Set<DetailRange>();
   /**
    * Renders the tokens from `from` to `to` (a column, or what is between them), with the ranges of the detailed design in
-   * them folded: a range never spans the columns (`columnBoundaries`).
+   * them folded (or left out with `omitDetails`): a range never spans the columns (`columnBoundaries`).
    */
   const render = (from: number, to: number): string => {
+    if (omitted) {
+      // The ranges are whole blocks at the top level, so the blocks left are rendered as they are.
+      return renderSlice(tokens.slice(from, to).filter((_, i) => !omitted.has(from + i)));
+    }
     let html = '';
     let pos = from;
     for (let i = from; i < to; i++) {
@@ -403,7 +421,7 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     pos = diagram.rangeEnd;
   }
   html += render(pos, tokens.length);
-  return html;
+  return { html, omitted };
 }
 
 /**

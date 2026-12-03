@@ -84,6 +84,11 @@
         "category": "%category%"
       },
       {
+        "command": "mdDesignDoc.exportHtmlWithoutDetails",
+        "title": "%mdDesignDoc.exportHtmlWithoutDetails.title%",
+        "category": "%category%"
+      },
+      {
         "command": "mdDesignDoc.useFullContentWidth",
         "title": "%mdDesignDoc.useFullContentWidth.title%",
         "category": "%category%",
@@ -236,6 +241,10 @@
           "when": "editorLangId == markdown || activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'"
         },
         {
+          "command": "mdDesignDoc.exportHtmlWithoutDetails",
+          "when": "editorLangId == markdown || activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'"
+        },
+        {
           "command": "mdDesignDoc.useFullContentWidth",
           "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && config.mdDesignDoc.limitContentWidth"
         },
@@ -282,6 +291,10 @@
           "when": "webviewId == 'mdDesignDoc.preview' || webviewId == 'mdDesignDoc.editor'"
         },
         {
+          "command": "mdDesignDoc.exportHtmlWithoutDetails",
+          "when": "webviewId == 'mdDesignDoc.preview' || webviewId == 'mdDesignDoc.editor'"
+        },
+        {
           "command": "mdDesignDoc.compareWithRevision",
           "when": "webviewId == 'mdDesignDoc.preview' || webviewId == 'mdDesignDoc.editor'"
         }
@@ -312,7 +325,12 @@
         {
           "command": "mdDesignDoc.exportHtml",
           "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
-          "group": "2_export"
+          "group": "2_export@1"
+        },
+        {
+          "command": "mdDesignDoc.exportHtmlWithoutDetails",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
+          "group": "2_export@2"
         },
         {
           "command": "mdDesignDoc.copyDesignDocPath",

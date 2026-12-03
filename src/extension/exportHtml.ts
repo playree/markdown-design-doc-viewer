@@ -25,7 +25,8 @@ async function renderWithImages(
   target: vscode.Uri,
   settings: Settings,
   comparison: Comparison | undefined,
-): Promise<{ html: string; diff?: DiffView }> {
+  omitDetails: boolean,
+): Promise<{ html: string; title: string; diff?: DiffView }> {
   const folders = await realEmbeddableFolders(uri);
   const { files: wireframes } = await readWireframes(md, uri, source);
   const env = { t: vscode.l10n.t, frontMatter: settings.frontMatter, headingNumbers: settings.headingNumbers, messageWrapWidth: settings.messageWrapWidth, wireframes };
@@ -46,10 +47,10 @@ async function renderWithImages(
     return linkFrom(target, image);
   };
   if (!comparison) {
-    return { html: await renderForExport(md, source, env, resolveImage) };
+    return renderForExport(md, source, { ...env, omitDetails }, resolveImage);
   }
   const { html, old, stats } = await renderDiffForExport(md, comparison.source, source, env, resolveImage);
-  return { html, diff: { label: comparison.exportLabel, old, stats } };
+  return { html, title: documentTitle(md, source, ''), diff: { label: comparison.exportLabel, old, stats } };
 }
 
 async function readDist(extensionUri: vscode.Uri, name: string): Promise<string> {
@@ -69,16 +70,17 @@ function defaultTarget(uri: vscode.Uri): vscode.Uri | undefined {
 /**
  * Exports the document to a single HTML file: the diagrams as rendered by the preview (light theme),
  * the images embedded, and a small script for the side-by-side layout and the arrow ⇔ step highlighting.
- * While the preview compares the document with a revision, its differences are exported with it.
+ * While the preview compares the document with a revision, its differences are exported with it, unless the ranges of
+ * the detailed design are left out (`omitDetails`), which is done without them.
  */
-export async function exportHtml(manager: PreviewManager, extensionUri: vscode.Uri, uri: vscode.Uri): Promise<void> {
+export async function exportHtml(manager: PreviewManager, extensionUri: vscode.Uri, uri: vscode.Uri, { omitDetails = false } = {}): Promise<void> {
   // The preview it was run from, rather than another one of the same document.
   const active = manager.activePreview();
   const shown = active?.uri.toString() === uri.toString() ? active : undefined;
   const target = await vscode.window.showSaveDialog({
     defaultUri: defaultTarget(uri),
     filters: { HTML: ['html', 'htm'] },
-    title: vscode.l10n.t('Export Design Doc as HTML'),
+    title: omitDetails ? vscode.l10n.t('Export Design Doc as HTML without Details') : vscode.l10n.t('Export Design Doc as HTML'),
   });
   if (!target) {
     return;
@@ -93,7 +95,8 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         const source = (await vscode.workspace.openTextDocument(uri)).getText();
         // Another one if it was closed meanwhile, with the differences it showed.
         const preview = shown && !shown.closed ? shown : await manager.readyPreview(uri);
-        const { html, diff } = await renderWithImages(md, source, uri, target, settings, (shown ?? preview).comparison);
+        const comparison = omitDetails ? undefined : (shown ?? preview).comparison;
+        const { html, title, diff } = await renderWithImages(md, source, uri, target, settings, comparison, omitDetails);
         const [body, style, exportStyle, script] = await Promise.all([
           preview.renderForExport(html, settings.diagramLook, diff),
           readDist(extensionUri, 'webview.css'),
@@ -102,7 +105,7 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         ]);
         const page = exportPage({
           lang: vscode.env.language,
-          title: documentTitle(md, source, uri.path.split('/').pop() ?? ''),
+          title: title || (uri.path.split('/').pop() ?? ''),
           body,
           styles: [style, exportStyle],
           script,

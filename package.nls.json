@@ -5,6 +5,7 @@
   "mdDesignDoc.openPreview.title": "Open Design Doc Preview",
   "mdDesignDoc.openPreviewToSide.title": "Open Design Doc Preview to the Side",
   "mdDesignDoc.exportHtml.title": "Export Design Doc as HTML",
+  "mdDesignDoc.exportHtmlWithoutDetails.title": "Export Design Doc as HTML without Details",
   "mdDesignDoc.useFullContentWidth.title": "Show Text in Full Width",
   "mdDesignDoc.limitContentWidth.title": "Limit Text Width",
   "mdDesignDoc.showDetails.title": "Show Details",
