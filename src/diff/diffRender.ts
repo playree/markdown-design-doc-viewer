@@ -7,7 +7,7 @@ import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
 import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
-import { alignDetailCells, tableDetailLayout } from '../markdown/tables';
+import { alignDetailCells, tableDetailLayout, type TableDetailLayout } from '../markdown/tables';
 import { similarity, wordSegmenter } from './textDiff';
 
 /** `data-seqnotes-diff` of a block. A changed one has `data-seqnotes-diff-old`, the index of the revision's block in `DiffRender.old`. */
@@ -267,7 +267,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
   const wrapped = (mark: DiffMark, html: string): string => `<div class="seqnotes-diff-block" data-seqnotes-diff="${mark}">\n${html}</div>\n`;
 
-  const renderBefore = (unit: Unit, layout?: ReturnType<typeof tableDetailLayout>): string => {
+  const renderBefore = (unit: Unit, layout?: TableDetailLayout): string => {
     const tokens = beforeTokens.slice(unit.start, unit.end);
     if (layout) {
       alignDetailCells(tokens, layout);
@@ -295,7 +295,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
 
   /** Marks the blocks of `after` against those of `before`, which are at `level` of their tokens. */
-  const compare = (ops: Op[], end: number, level: number, layout?: ReturnType<typeof tableDetailLayout>): void => {
+  const compare = (ops: Op[], end: number, level: number, layout?: TableDetailLayout): void => {
     // A deleted block goes before the block after it, or after the last block.
     let deleted: Unit[] = [];
     const flushDeleted = (index: number): void => {
@@ -365,8 +365,11 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
           const tableHasDetails = kind === 'table_open' && [beforeTokens[op.before.start], afterTokens[op.after.start]].some(
             (table) => String(table.attrGet('class') ?? '').split(/\s+/).includes('seqnotes-detail-table'),
           );
-          const header = afterItems[0];
-          const tableLayout = tableHasDetails && header ? tableDetailLayout(afterTokens.slice(header.start, header.end)) : undefined;
+          const [header, previousHeader] = [afterItems[0], beforeItems[0]];
+          const tableLayout =
+            tableHasDetails && header && previousHeader
+              ? tableDetailLayout(afterTokens.slice(header.start, header.end), beforeTokens.slice(previousHeader.start, previousHeader.end))
+              : undefined;
           compare(align(beforeItems, afterItems, alike), afterItems.at(-1)?.end ?? 0, level + depth, tableLayout);
         } else {
           old.push(renderBefore(op.before, layout));

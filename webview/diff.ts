@@ -5,7 +5,7 @@
  */
 import type { DiffView } from '../src/shared/protocol';
 import { diffWordLists, groupChanges, splitWords, wordSegmenter } from '../src/diff/textDiff';
-import { DETAIL_CELL_CLASS } from '../src/markdown/tables';
+import { DETAIL_CELL_CLASS, DETAIL_COLUMN_ATTR } from '../src/markdown/tables';
 import { DETAIL_SELECTOR } from './details';
 import { format } from './diffBar';
 
@@ -41,9 +41,11 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
       addOldDiagram(block, before, oldDiagramTitle);
     } else {
       const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
-      const beforeRow = before.querySelector('tr');
+      const beforeCells = Array.from(before.querySelector('tr')?.cells ?? []);
       for (const cell of detailCells) {
-        markWords(cell, beforeRow?.cells.item(cell.cellIndex) ?? null, SKIPPED);
+        // The cell of the same column in the previous row (`alignDetailCells`), which may have been moved; none in a new column.
+        const previous = beforeCells.find((old) => old.getAttribute(DETAIL_COLUMN_ATTR) === String(cell.cellIndex));
+        markWords(cell, previous ?? null, SKIPPED);
       }
       const skipped = detailCells.length ? `${SKIPPED}, ${DETAIL_CELL}` : SKIPPED;
       if (block.querySelector(HIDDEN)) {

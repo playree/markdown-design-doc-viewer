@@ -416,7 +416,8 @@ function omitFootnotes(
       const { id, subId } = ref.meta as FootnoteMeta;
       if (!refs.has(id)) {
         refs.set(id, []);
-        queue.push(...(items.get(id) ?? []).map((i) => tokens[i]));
+        // But for what is left out in the footnote too (the cells of the columns of the detailed design of its tables).
+        queue.push(...(items.get(id) ?? []).filter((i) => !omitted.has(i)).map((i) => tokens[i]));
       }
       refs.get(id)!.push(subId ?? 0);
     }

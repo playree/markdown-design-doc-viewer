@@ -22,10 +22,8 @@ function detailTablesOf(root: ParentNode): HTMLTableElement[] {
   return Array.from(root.querySelectorAll<HTMLTableElement>(DETAIL_TABLE_SELECTOR));
 }
 
-/** Shows or folds the columns of the detailed design of `table`: the group headings span the columns shown. */
-export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
-  table.classList.toggle(DETAIL_TABLE_OPEN, open);
-  table.querySelector(DETAIL_COLUMNS_TOGGLE)?.setAttribute('aria-pressed', String(open));
+/** Makes the group headings of `table` span the columns of the detailed design (`all`), or only the other columns. */
+function spanColumns(table: HTMLTableElement, all: boolean): void {
   for (const cell of Array.from(table.querySelectorAll<HTMLTableCellElement>('td[data-seqnotes-detail-columns]'))) {
     if (cell.closest('table') !== table) {
       continue;
@@ -33,9 +31,24 @@ export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
     // Rendered spanning them all.
     cell.dataset.seqnotesFullSpan ??= String(cell.colSpan);
     const full = Number(cell.dataset.seqnotesFullSpan);
-    cell.colSpan = open ? full : Math.max(1, full - Number(cell.dataset.seqnotesDetailColumns));
+    cell.colSpan = all ? full : Math.max(1, full - Number(cell.dataset.seqnotesDetailColumns));
   }
+}
+
+/** Shows or folds the columns of the detailed design of `table`: the group headings span the columns shown. */
+export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
+  table.classList.toggle(DETAIL_TABLE_OPEN, open);
+  table.querySelector(DETAIL_COLUMNS_TOGGLE)?.setAttribute('aria-pressed', String(open));
+  spanColumns(table, open);
   table.dispatchEvent(new CustomEvent(DETAIL_COLUMNS_EVENT, { bubbles: true }));
+}
+
+/**
+ * While printing (`printing`), the group headings of the tables of `root` span all their columns, which are printed
+ * (preview.css) even when they are folded; then again only the columns shown. The tables stay folded or shown.
+ */
+export function spanDetailColumnsForPrint(root: ParentNode, printing: boolean): void {
+  detailTablesOf(root).forEach((table) => spanColumns(table, printing || detailColumnsOpen(table)));
 }
 
 const detailColumnsOpen = (table: Element): boolean => table.classList.contains(DETAIL_TABLE_OPEN);
@@ -207,7 +220,8 @@ export function hasDetails(root: ParentNode): boolean {
 /** The table whose folded columns of the detailed design hide `el`. */
 function foldedColumnsAround(el: Element): HTMLTableElement | undefined {
   const table = el.closest('.seqnotes-cell-detail')?.closest<HTMLTableElement>('table');
-  return table?.matches(DETAIL_TABLE_SELECTOR) && !detailColumnsOpen(table) ? table : undefined;
+  // A table shown as a plain table shows all its columns (webview/tableTree.ts).
+  return table?.matches(DETAIL_TABLE_SELECTOR) && !detailColumnsOpen(table) && !table.classList.contains('seqnotes-table-plain') ? table : undefined;
 }
 
 /**

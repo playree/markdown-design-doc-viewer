@@ -282,9 +282,9 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 .seqnotes-table-buttons-2 > .seqnotes-table-detail-toggle { right: 32px; }
 .seqnotes-item-table:hover .seqnotes-table-plain-toggle, .seqnotes-table-plain-cell > .seqnotes-table-detail-toggle { opacity: 1; }
 :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle)[aria-pressed="true"] { background: var(--seqnotes-accent-bg); }
-/* The columns of the detailed design (`detail=`), folded until shown, but printed. */
+/* The columns of the detailed design (`detail=`), folded until shown, but printed and shown in a plain table. */
 @media not print {
-  table.seqnotes-detail-table:not(.seqnotes-detail-open) .seqnotes-cell-detail { display: none; }
+  table.seqnotes-detail-table:not(.seqnotes-detail-open, .seqnotes-table-plain) .seqnotes-cell-detail { display: none; }
 }
 /* A plain table: all the columns, without the merged lines, the tree and its highlight; the folded rows are shown. */
 .seqnotes-table-plain :is(th, td).seqnotes-cell-hidden { display: table-cell; }

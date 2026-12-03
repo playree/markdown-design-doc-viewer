@@ -611,17 +611,41 @@ export function detailCells(tokens: Token[]): number[] {
 
 const classesOf = (token: Token): string[] => String(token.attrGet('class') ?? '').split(/\s+/).filter(Boolean);
 
-/** The columns of a table used to display rows from the previous revision. */
-export function tableDetailLayout(header: readonly Token[]): { details: ReadonlySet<number>; columns: number } {
-  const cells = header.filter((token) => token.type === 'th_open').map(classesOf);
-  return {
-    details: new Set(cells.flatMap((classes, index) => classes.includes(DETAIL_CELL_CLASS) ? [index] : [])),
-    columns: cells.filter((classes) => !classes.includes('seqnotes-cell-hidden')).length,
-  };
+/** The data attribute of a cell of a previous row: the index of the column of the detailed design it is in, in the current table. */
+export const DETAIL_COLUMN_ATTR = 'data-seqnotes-detail-column';
+
+/** How the rows of the previous revision of a table are shown in the current one (`alignDetailCells`). */
+export interface TableDetailLayout {
+  /** The columns of the detailed design, by their index in the previous table, with their index in the current one. */
+  details: ReadonlyMap<number, number>;
+  /** The columns the group headings span with the columns of the detailed design shown. */
+  columns: number;
+}
+
+/**
+ * The columns of the detailed design of a table (`header`, the tokens of its header row), found in its previous revision
+ * (`previousHeader`) by the source of their headers, so that they stay the same columns when columns are moved, added or
+ * removed.
+ */
+export function tableDetailLayout(header: readonly Token[], previousHeader: readonly Token[]): TableDetailLayout {
+  const cellsOf = (row: readonly Token[]): { classes: string[]; name: string }[] =>
+    row.flatMap((token, i) => (token.type === 'th_open' ? [{ classes: classesOf(token), name: row[i + 1]?.type === 'inline' ? row[i + 1].content.trim() : '' }] : []));
+  const cells = cellsOf(header);
+  const previous = cellsOf(previousHeader);
+  const details = new Map<number, number>();
+  cells.forEach(({ classes, name }, index) => {
+    if (classes.includes(DETAIL_CELL_CLASS)) {
+      const before = previous.findIndex((cell, i) => cell.name === name && !details.has(i));
+      if (before >= 0) {
+        details.set(before, index);
+      }
+    }
+  });
+  return { details, columns: cells.filter(({ classes }) => !classes.includes('seqnotes-cell-hidden')).length };
 }
 
 /** Folds the cells of an old row according to the columns of the table it is shown in. */
-export function alignDetailCells(row: Token[], { details, columns }: ReturnType<typeof tableDetailLayout>): void {
+export function alignDetailCells(row: Token[], { details, columns }: TableDetailLayout): void {
   let index = 0;
   for (const cell of row) {
     // A formerly merged detail column can also have a copy in a cell that stays visible.
@@ -636,7 +660,8 @@ export function alignDetailCells(row: Token[], { details, columns }: ReturnType<
     }
     const groupColumn = cell.meta?.[GROUP_COLUMN] as number | undefined;
     const classes = classesOf(cell).filter((name) => name !== DETAIL_CELL_CLASS);
-    if (details.has(groupColumn ?? index)) {
+    const column = details.get(groupColumn ?? index);
+    if (column !== undefined) {
       classes.push(DETAIL_CELL_CLASS);
     }
     if (classes.length) {
@@ -645,6 +670,10 @@ export function alignDetailCells(row: Token[], { details, columns }: ReturnType<
       cell.attrs = cell.attrs.filter(([name]) => name !== 'class');
     }
     if (groupColumn === undefined) {
+      if (column !== undefined) {
+        // Compared with the cell of the column in the current row (webview/diff.ts).
+        cell.attrSet(DETAIL_COLUMN_ATTR, String(column));
+      }
       index++;
     } else {
       cell.attrSet('colspan', String(columns));

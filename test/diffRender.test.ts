@@ -55,8 +55,17 @@ describe('renderDiff', () => {
     const before = doc(...columns, '| Account name is required | Previous rule |', '| B | Deleted rule |');
     const after = doc('<!-- table: detail=Rule -->', ...columns, '| Account name is required | |');
     const { html, old } = renderDiff(md, before, after);
-    expect(old[0]).toContain('<td class="seqnotes-cell-detail">Previous rule</td>');
-    expect(html).toMatch(/<tr data-seqnotes-diff="deleted">\n<td>B<\/td>\n<td class="seqnotes-cell-detail">Deleted rule<\/td>/);
+    expect(old[0]).toContain('<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Previous rule</td>');
+    expect(html).toMatch(/<tr data-seqnotes-diff="deleted">\n<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
+  });
+
+  it('finds the detail columns in the previous cells by their headers when columns are moved or added', () => {
+    const before = doc('| Item | Rule |', '| --- | --- |', '| A | Old rule |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', '| Note | Rule | Item |', '| --- | --- | --- |', '| x | New rule | A |');
+    const { html, old } = renderDiff(md, before, after);
+    // The header row is changed too.
+    expect(old[1]).toMatch(/<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Old rule<\/td>/);
+    expect(html).toMatch(/<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
   });
 
   it('folds a deleted group heading whose label comes from a new detail column', () => {
@@ -73,7 +82,7 @@ describe('renderDiff', () => {
     const after = doc('<!-- table: detail=Rule -->', ...columns, '| A | Required |');
     const { html } = renderDiff(md, before, after);
     expect(html).toContain('<span class="seqnotes-cell-sub seqnotes-cell-detail">Deleted rule</span>');
-    expect(html).toContain('<td class="seqnotes-cell-hidden seqnotes-cell-detail">Deleted rule</td>');
+    expect(html).toContain('<td class="seqnotes-cell-hidden seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule</td>');
   });
 
   it('does not take numbering the items of a list again as a change', () => {

@@ -370,6 +370,14 @@ describe('detail', () => {
     expect(html).not.toContain('fnref1:1');
   });
 
+  it('leaves out with omitDetails the footnotes only the columns of a table in a footnote refer to', () => {
+    const source = doc('Text[^a].', '', '[^a]: Note.', '', '    <!-- table: detail=Rule -->', '    | Item | Rule |', '    |---|---|', '    | x | y[^b] |', '', '[^b]: Only in the rule.');
+    const html = renderDocument(md, source, { forExport: true, omitDetails: true });
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note.</p>');
+    expect(html).not.toContain('Only in the rule.');
+    expect(html).not.toContain('id="fn2"');
+  });
+
   it('warns of the columns it cannot fold', () => {
     const messages = (options: string): string[] =>
       collectIssues(md, table(options)).map((issue) => issue.message);

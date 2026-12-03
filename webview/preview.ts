@@ -12,6 +12,7 @@ import {
   revealHidden,
   setDetailsOpen,
   setupDetailColumns,
+  spanDetailColumnsForPrint,
 } from './details';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
@@ -712,6 +713,9 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   setupTableTree(root, signal);
   setupDetailColumns(root, signal);
+  // The folded columns of the detailed design are printed (preview.css), as in exported HTML (webview/export.ts).
+  window.addEventListener('beforeprint', () => spanDetailColumnsForPrint(root, true), { signal });
+  window.addEventListener('afterprint', () => spanDetailColumnsForPrint(root, false), { signal });
 
   const diffBar = setupDiffBar(root, { onClose: () => ctx.post({ type: 'closeDiff' }) }, { container: el, titles, scroll });
 
