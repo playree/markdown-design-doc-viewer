@@ -13,6 +13,7 @@ import {
   restoreDetails,
   setDetailsOpen,
   setupDetailColumns,
+  type DetailColumnState,
   type DetailState,
 } from './details';
 import { setupDiffBar } from './diffBar';
@@ -35,7 +36,7 @@ const splitMinWidth = Number.isFinite(width) ? width : 1000;
 let pinned: Active | undefined;
 let printing = false;
 /** Whether each range of the detailed design (and the columns of it of each table) was open before printing, which opens them all. */
-let detailsBeforePrint: { ranges: DetailState[]; columns: boolean[] } | undefined;
+let detailsBeforePrint: { ranges: DetailState[]; columns: DetailColumnState[] } | undefined;
 
 trackPresses();
 

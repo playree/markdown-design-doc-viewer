@@ -169,8 +169,11 @@ function rowsOf(tokens: Token[], start: number): Row[] {
   return rows;
 }
 
-/** A heading starts a group. Rows before the first heading have a section of their own. */
-function groupsOf(body: Row[], group: boolean): RowGroup[] {
+/**
+ * A heading starts a group. Rows before the first heading have a section of their own. A row with only a cell of a
+ * column of `details` is not a heading: its text would be shown with the column folded, or left out.
+ */
+function groupsOf(body: Row[], group: boolean, details: ReadonlyMap<number, string>): RowGroup[] {
   if (!group) {
     return [{ rows: body }];
   }
@@ -178,7 +181,7 @@ function groupsOf(body: Row[], group: boolean): RowGroup[] {
   const groups = [section];
   for (const row of body) {
     const filled = row.cells.filter((cell) => cell.inline.content.trim() !== '');
-    if (filled.length === 1) {
+    if (filled.length === 1 && !details.has(row.cells.indexOf(filled[0]))) {
       section = { heading: { row, cell: filled[0] }, rows: [] };
       groups.push(section);
     } else {
@@ -349,7 +352,17 @@ function formatTable(
       details.delete(treeColumn);
     }
   }
-  const groups = groupsOf(rows.filter((row) => !row.head), group);
+  // The columns shown: not the level (but in a one-column grouped table) nor those merged into another one.
+  const hiddenColumns = new Set(merges.flatMap(([, ...others]) => others));
+  if (level !== undefined && (!group || names.length > 1)) {
+    hiddenColumns.add(level);
+  }
+  const shown = names.flatMap((_, index) => (hiddenColumns.has(index) ? [] : [index]));
+  if (details.size > 0 && shown.every((index) => details.has(index))) {
+    warn(t('Leave at least one column of the table shown: not all of them can be folded as the detailed design.'));
+    details.clear();
+  }
+  const groups = groupsOf(rows.filter((row) => !row.head), group, details);
   const body = groups.flatMap((section) => section.rows);
   if (item !== undefined) {
     tokens[start].meta = { ...tokens[start].meta, [ITEM_COLUMN]: item };
@@ -405,11 +418,6 @@ function formatTable(
         warn(t('The level "{0}" is not an integer.', text), tokens[row.open].map?.[0] ?? line),
       );
     }
-  }
-  const shown = header.cells.flatMap((cell, index) => (hidden.has(cell.open) ? [] : [index]));
-  if (details.size > 0 && shown.every((index) => details.has(index))) {
-    warn(t('Leave at least one column of the table shown: not all of them can be folded as the detailed design.'));
-    details.clear();
   }
   const omitDetails = (state.env as RenderEnv | undefined)?.omitDetails === true;
   for (const row of rows) {

@@ -17,9 +17,9 @@ function detailsOf(root: ParentNode): HTMLDetailsElement[] {
   return Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR));
 }
 
-/** The tables with columns of the detailed design, but those of a deleted block of a comparison. */
+/** The tables with columns of the detailed design, also those of the deleted blocks of a comparison. */
 function detailTablesOf(root: ParentNode): HTMLTableElement[] {
-  return Array.from(root.querySelectorAll<HTMLTableElement>(DETAIL_TABLE_SELECTOR)).filter((table) => !table.closest('[data-seqnotes-diff="deleted"]'));
+  return Array.from(root.querySelectorAll<HTMLTableElement>(DETAIL_TABLE_SELECTOR));
 }
 
 /** Shows or folds the columns of the detailed design of `table`: the group headings span the columns shown. */
@@ -40,14 +40,30 @@ export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
 
 const detailColumnsOpen = (table: Element): boolean => table.classList.contains(DETAIL_TABLE_OPEN);
 
-/** Whether the columns of the detailed design of each table of `root` are shown, to show them so again (`restoreDetailColumns`). */
-export function detailColumnStates(root: ParentNode): boolean[] {
-  return detailTablesOf(root).map(detailColumnsOpen);
+/** Whether the columns of the detailed design of a table were shown, and what tells it from the others: the text of its header. */
+export interface DetailColumnState {
+  header: string;
+  open: boolean;
 }
 
-/** Shows the columns of the detailed design of the tables of `root` as they were (`detailColumnStates`), by their order, using `open` for the others. */
-export function restoreDetailColumns(root: ParentNode, states: readonly boolean[] | undefined, open: boolean): void {
-  detailTablesOf(root).forEach((table, index) => setDetailColumns(table, states?.[index] ?? open));
+const headerOf = (table: HTMLTableElement): string => table.tHead?.textContent?.trim() ?? '';
+
+/** Whether the columns of the detailed design of each table of `root` are shown, to show them so again (`restoreDetailColumns`). */
+export function detailColumnStates(root: ParentNode): DetailColumnState[] {
+  return detailTablesOf(root).map((table) => ({ header: headerOf(table), open: detailColumnsOpen(table) }));
+}
+
+/**
+ * Shows the columns of the detailed design of the tables of `root` as they were (`detailColumnStates`): those of a table
+ * as those of the first table left with the same header, and those of the others with `open`.
+ */
+export function restoreDetailColumns(root: ParentNode, states: readonly DetailColumnState[] | undefined, open: boolean): void {
+  const left = [...(states ?? [])];
+  for (const table of detailTablesOf(root)) {
+    const header = headerOf(table);
+    const index = left.findIndex((state) => state.header === header);
+    setDetailColumns(table, index < 0 ? open : left.splice(index, 1)[0].open);
+  }
 }
 
 /**

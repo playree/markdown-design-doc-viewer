@@ -338,6 +338,14 @@ describe('detail', () => {
     expect(html).toContain('<td class="seqnotes-cell-detail seqnotes-cell-hidden"></td>');
   });
 
+  it('does not take a row with only a cell of the columns as a group heading', () => {
+    const html = render(table('group detail=Rule', '| **Head** | | | |', '| | | | More rules |'));
+    expect(html.match(/class="seqnotes-table-group"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="seqnotes-table-group-count">2</span>');
+    expect(html).toContain('<td class="seqnotes-cell-detail">More rules</td>');
+    expect(renderDocument(md, table('group detail=Rule', '| | | | More rules |'), { forExport: true, omitDetails: true })).not.toContain('More rules');
+  });
+
   it('leaves the columns out with omitDetails, and the footnotes only they refer to', () => {
     const source = doc(
       table('group detail=Rule', '| Head | | | |').replace('| Rule |', '| Rule[^r] |').replace('| 1-9 |', '| 1-9[^n] |'),
