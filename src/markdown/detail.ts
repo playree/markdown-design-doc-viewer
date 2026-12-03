@@ -284,15 +284,17 @@ type FootnoteMeta = { id: number; subId?: number };
  * not to render (the ranges with their markers, and the footnotes only they refer to), after taking out what would point
  * into them. The arrows (nodes, parts of wireframes) linked to a heading or row left out are no longer linked, a link
  * written in Markdown to a heading left out is left as its text, and the footnotes left are numbered again from 1. The tokens are
- * changed (`tokens` and `diagrams` are those of one rendering).
+ * changed (`tokens` and `diagrams` are those of one rendering). `cells` are the indexes of other tokens to leave out with
+ * them: those of the cells of the columns of the detailed design (`detailCells` in tables.ts).
  */
 export function omitDetailRanges(
   tokens: Token[],
   ranges: readonly DetailRange[],
   diagrams: readonly DiagramInfo[],
   footnoteAnchorName: (token: Token) => string,
+  cells: Iterable<number> = [],
 ): Set<number> {
-  const omitted = new Set<number>();
+  const omitted = new Set<number>(cells);
   for (const range of ranges) {
     // An end marker is left out with its range; the end of a section is the block after it.
     for (let i = range.start; i < (range.explicit ? range.end + 1 : range.end); i++) {

@@ -128,7 +128,7 @@ export function allowedControl(tag: string, { type, className, disabled = false 
     case 'input':
       return type?.toLowerCase() === 'checkbox' && disabled && hasClass(className, 'task-list-item-checkbox');
     case 'button':
-      return type?.toLowerCase() === 'button' && ['seqnotes-table-plain-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle']
+      return type?.toLowerCase() === 'button' && ['seqnotes-table-plain-toggle', 'seqnotes-table-detail-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle']
         .some((allowed) => hasClass(className, allowed));
     default:
       return true;

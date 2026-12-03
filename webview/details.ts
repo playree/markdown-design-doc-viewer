@@ -1,13 +1,73 @@
 /**
- * The ranges of the detailed design (`<!-- detail -->`), rendered as `<details class="seqnotes-detail">` (render.ts):
- * opened or folded all at once (the setting `showDetails`), and opened when what they hide is shown.
+ * The ranges of the detailed design (`<!-- detail -->`), rendered as `<details class="seqnotes-detail">` (render.ts),
+ * and the columns of the detailed design of the tables (`detail=` in src/markdown/tables.ts), shown with a button in
+ * their header: opened or folded all at once (the setting `showDetails`), and opened when what they hide is shown.
  */
 import { revealTableRow } from './tableTree';
 
 export const DETAIL_SELECTOR = 'details.seqnotes-detail';
+const DETAIL_TABLE_SELECTOR = 'table.seqnotes-detail-table';
+/** Class of a table whose columns of the detailed design are shown (in preview.css). */
+const DETAIL_TABLE_OPEN = 'seqnotes-detail-open';
+const DETAIL_COLUMNS_TOGGLE = '.seqnotes-table-detail-toggle';
+/** Fired (bubbling) on a table whose columns of the detailed design are shown or folded. */
+export const DETAIL_COLUMNS_EVENT = 'seqnotes-detail-columns';
 
 function detailsOf(root: ParentNode): HTMLDetailsElement[] {
   return Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR));
+}
+
+/** The tables with columns of the detailed design, but those of a deleted block of a comparison. */
+function detailTablesOf(root: ParentNode): HTMLTableElement[] {
+  return Array.from(root.querySelectorAll<HTMLTableElement>(DETAIL_TABLE_SELECTOR)).filter((table) => !table.closest('[data-seqnotes-diff="deleted"]'));
+}
+
+/** Shows or folds the columns of the detailed design of `table`: the group headings span the columns shown. */
+export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
+  table.classList.toggle(DETAIL_TABLE_OPEN, open);
+  table.querySelector(DETAIL_COLUMNS_TOGGLE)?.setAttribute('aria-pressed', String(open));
+  for (const cell of Array.from(table.querySelectorAll<HTMLTableCellElement>('td[data-seqnotes-detail-columns]'))) {
+    if (cell.closest('table') !== table) {
+      continue;
+    }
+    // Rendered spanning them all.
+    cell.dataset.seqnotesFullSpan ??= String(cell.colSpan);
+    const full = Number(cell.dataset.seqnotesFullSpan);
+    cell.colSpan = open ? full : Math.max(1, full - Number(cell.dataset.seqnotesDetailColumns));
+  }
+  table.dispatchEvent(new CustomEvent(DETAIL_COLUMNS_EVENT, { bubbles: true }));
+}
+
+const detailColumnsOpen = (table: Element): boolean => table.classList.contains(DETAIL_TABLE_OPEN);
+
+/** Whether the columns of the detailed design of each table of `root` are shown, to show them so again (`restoreDetailColumns`). */
+export function detailColumnStates(root: ParentNode): boolean[] {
+  return detailTablesOf(root).map(detailColumnsOpen);
+}
+
+/** Shows the columns of the detailed design of the tables of `root` as they were (`detailColumnStates`), by their order, using `open` for the others. */
+export function restoreDetailColumns(root: ParentNode, states: readonly boolean[] | undefined, open: boolean): void {
+  detailTablesOf(root).forEach((table, index) => setDetailColumns(table, states?.[index] ?? open));
+}
+
+/**
+ * Shows and folds the columns of the detailed design of a table with the button in its header. Its listener is removed
+ * when `signal` aborts.
+ */
+export function setupDetailColumns(root: HTMLElement, signal?: AbortSignal): void {
+  // In the capture phase, as the buttons of webview/tableTree.ts, so that the click does not also go to the handlers of
+  // the preview (e.g. a double click jumping to the editor).
+  const onClick = (e: Event): void => {
+    const table = (e.target as Element).closest(DETAIL_COLUMNS_TOGGLE)?.closest<HTMLTableElement>(DETAIL_TABLE_SELECTOR);
+    if (table) {
+      e.stopPropagation();
+      if (e.type === 'click') {
+        setDetailColumns(table, !detailColumnsOpen(table));
+      }
+    }
+  };
+  root.addEventListener('click', onClick, { capture: true, signal });
+  root.addEventListener('dblclick', onClick, { capture: true, signal });
 }
 
 /** Whether a range was open, and what tells it from the others (`detailStates`). */
@@ -116,14 +176,26 @@ export function restoreDetails(root: ParentNode, states: DetailState[] | undefin
   ranges.forEach((details, index) => (details.open = restored[index]));
 }
 
-/** Opens or folds all the ranges of `root`. */
+/** Opens or folds all the ranges of `root`, and the columns of the detailed design of its tables. */
 export function setDetailsOpen(root: ParentNode, open: boolean): void {
   detailsOf(root).forEach((details) => (details.open = open));
+  detailTablesOf(root).forEach((table) => setDetailColumns(table, open));
 }
 
-/** true when `root` has ranges of the detailed design. */
+/** true when all the ranges of `root`, and the columns of the detailed design of its tables, are open. */
+export function allDetailsOpen(root: ParentNode): boolean {
+  return detailsOf(root).every((details) => details.open) && detailTablesOf(root).every(detailColumnsOpen);
+}
+
+/** true when `root` has ranges of the detailed design, or tables with columns of it. */
 export function hasDetails(root: ParentNode): boolean {
-  return root.querySelector(DETAIL_SELECTOR) !== null;
+  return root.querySelector(DETAIL_SELECTOR) !== null || detailTablesOf(root).length > 0;
+}
+
+/** The table whose folded columns of the detailed design hide `el`. */
+function foldedColumnsAround(el: Element): HTMLTableElement | undefined {
+  const table = el.closest('.seqnotes-cell-detail')?.closest<HTMLTableElement>('table');
+  return table?.matches(DETAIL_TABLE_SELECTOR) && !detailColumnsOpen(table) ? table : undefined;
 }
 
 /**
@@ -142,22 +214,33 @@ function closedAround(el: Element): HTMLDetailsElement[] {
   return closed;
 }
 
-/** true when `el` is in a closed `<details>` (but not its summary), and so not displayed. */
+/**
+ * true when `el` is in a closed `<details>` (but not its summary), or in a folded column of the detailed design, and so
+ * not displayed.
+ */
 export function isHiddenByDetails(el: Element): boolean {
-  return closedAround(el).length > 0;
+  return closedAround(el).length > 0 || foldedColumnsAround(el) !== undefined;
 }
 
-/** Opens the closed details and table rows that hide `el`, so it can be scrolled to. */
+/** Opens the closed details, columns of the detailed design and table rows that hide `el`, so it can be scrolled to. */
 export function revealHidden(el: Element): void {
   closedAround(el).forEach((details) => (details.open = true));
+  const table = foldedColumnsAround(el);
+  if (table) {
+    setDetailColumns(table, true);
+  }
   revealTableRow(el);
 }
 
 /**
- * What shows `el` on the screen: itself, or the summary of the outermost closed `<details>` that hides it (the bar of a
- * folded range of the detailed design, or one written in the document), which `revealHidden` opens.
+ * What shows `el` on the screen: itself, the summary of the outermost closed `<details>` that hides it (the bar of a
+ * folded range of the detailed design, or one written in the document), or the row of the folded column of the detailed
+ * design it is in, which `revealHidden` opens.
  */
 export function shownAt(el: Element): Element {
   const outer = closedAround(el).at(-1);
-  return outer ? (outer.querySelector(':scope > summary') ?? outer) : el;
+  if (outer) {
+    return outer.querySelector(':scope > summary') ?? outer;
+  }
+  return (foldedColumnsAround(el) && el.closest('tr')) ?? el;
 }

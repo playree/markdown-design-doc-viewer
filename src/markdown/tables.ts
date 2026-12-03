@@ -6,6 +6,8 @@
  *   in the column right of it: indented with lines, the rows with children emphasized and foldable.
  * - `group` makes each body row with exactly one nonempty cell a foldable group heading.
  * - `item=N` takes the texts of column N as the numbers of the parts of a wireframe (src/markdown/wireframe.ts) the rows are linked to.
+ * - `detail=A,B…` folds columns A, B… as the detailed design (`seqnotes-cell-detail`), shown with a button in the header
+ *   or with the ranges of the detailed design (webview/details.ts), and left out with `omitDetails` (`detailCells`).
  * The columns are hidden (`seqnotes-cell-hidden`), not removed, so that a button in the header shows the table as it is
  * (`seqnotes-table-plain`, in webview/tableTree.ts and preview.css).
  */
@@ -23,6 +25,8 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
  */
 const ITEM_COLUMN = 'seqNotesItemColumn';
 const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
+/** In the `meta` of the `th_open`/`td_open` of a cell of a column of the detailed design, with `omitDetails`. */
+const DETAIL_CELL = 'seqNotesDetailCell';
 
 export interface TableOption {
   key: string;
@@ -271,9 +275,26 @@ function formatTable(
   let levelGiven = false;
   let itemGiven = false;
   let groupGiven = false;
+  let detailGiven = false;
   const merges: number[][] = [];
+  /** The columns of the detailed design, with their names as written. */
+  const details = new Map<number, string>();
   for (const option of options) {
-    if (option.key === 'item') {
+    if (option.key === 'detail') {
+      if (detailGiven) {
+        warn(t('Write "detail=" only once in the table options.'));
+      } else if (option.values.length === 0) {
+        warn(t('Write the columns to fold as the detailed design: "detail=<column>,<column>".'));
+      } else {
+        for (const name of option.values) {
+          const index = column(name);
+          if (index !== undefined) {
+            details.set(index, name);
+          }
+        }
+      }
+      detailGiven = true;
+    } else if (option.key === 'item') {
       if (itemGiven) {
         warn(t('Write "item=" only once in the table options.'));
       } else if (option.values.length !== 1) {
@@ -309,7 +330,23 @@ function formatTable(
     } else if (option.key === 'merge') {
       warn(t('Write two or more columns to merge: "merge=<column>,<column>".'));
     } else {
-      warn(t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>" or "group".', option.key));
+      warn(
+        t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>", "detail=<column>,<column>" or "group".', option.key),
+      );
+    }
+  }
+  // The part numbers link the rows to a wireframe.
+  if (item !== undefined && details.has(item)) {
+    warn(t('Column "{0}" is given twice in the table options.', details.get(item)!));
+    details.delete(item);
+  }
+  let treeColumn: number | undefined;
+  if (level !== undefined) {
+    treeColumn = level + 1 < names.length ? level + 1 : level - 1;
+    treeColumn = merges.find((merge) => merge.includes(treeColumn!))?.[0] ?? treeColumn;
+    if (details.has(treeColumn)) {
+      warn(t('Column "{0}" shows the tree of the rows: it cannot be folded as the detailed design.', details.get(treeColumn)!));
+      details.delete(treeColumn);
     }
   }
   const groups = groupsOf(rows.filter((row) => !row.head), group);
@@ -356,9 +393,7 @@ function formatTable(
     }
   }
 
-  if (level !== undefined) {
-    let treeColumn = level + 1 < names.length ? level + 1 : level - 1;
-    treeColumn = merges.find((merge) => merge.includes(treeColumn))?.[0] ?? treeColumn;
+  if (level !== undefined && treeColumn !== undefined) {
     tokens[start].attrJoin('class', 'seqnotes-tree-table');
     const tree = header.cells[treeColumn];
     if (tree) {
@@ -371,19 +406,48 @@ function formatTable(
       );
     }
   }
-  const visible = header.cells.filter((cell) => !hidden.has(cell.open));
+  const shown = header.cells.flatMap((cell, index) => (hidden.has(cell.open) ? [] : [index]));
+  if (details.size > 0 && shown.every((index) => details.has(index))) {
+    warn(t('Leave at least one column of the table shown: not all of them can be folded as the detailed design.'));
+    details.clear();
+  }
+  const omitDetails = (state.env as RenderEnv | undefined)?.omitDetails === true;
+  for (const row of rows) {
+    for (const index of details.keys()) {
+      const cell = row.cells[index];
+      if (!cell) {
+        continue;
+      }
+      if (omitDetails) {
+        tokens[cell.open].meta = { ...tokens[cell.open].meta, [DETAIL_CELL]: true };
+      } else {
+        tokens[cell.open].attrJoin('class', 'seqnotes-cell-detail');
+      }
+    }
+  }
+  // The columns shown with the detailed design folded (or left out), and those that show the detailed design.
+  const visible = shown.filter((index) => !details.has(index));
+  const foldable = omitDetails ? 0 : details.size;
+  const buttons: string[] = [];
+  if (foldable > 0) {
+    tokens[start].attrJoin('class', 'seqnotes-detail-table');
+    const label = state.md.utils.escapeHtml(t('Show the columns of the detailed design'));
+    const icon =
+      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h6v11h-6zM2.5 6h6M2.5 9.75h6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M10.5 8h4M12.5 6v4" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+    buttons.push(`<button type="button" class="seqnotes-table-detail-toggle" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`);
+  }
   if (merges.length > 0 || level !== undefined || group) {
+    const label = state.md.utils.escapeHtml(t('Show as a plain table'));
+    const icon =
+      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM2.5 6h11M2.5 9.75h11M6.5 6v7.5M10 6v7.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+    buttons.push(`<button type="button" class="seqnotes-table-plain-toggle" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`);
+  }
+  if (buttons.length > 0) {
     tokens[start].attrJoin('class', 'seqnotes-item-table');
-    const last = visible.at(-1);
+    const last = header.cells[visible.at(-1) ?? -1];
     if (last) {
-      tokens[last.open].attrJoin('class', 'seqnotes-table-plain-cell');
-      const label = state.md.utils.escapeHtml(t('Show as a plain table'));
-      const icon =
-        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM2.5 6h11M2.5 9.75h11M6.5 6v7.5M10 6v7.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
-      last.inline.children = [
-        ...(last.inline.children ?? []),
-        span(`<button type="button" class="seqnotes-table-plain-toggle" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`),
-      ];
+      tokens[last.open].attrJoin('class', buttons.length > 1 ? 'seqnotes-table-plain-cell seqnotes-table-buttons-2' : 'seqnotes-table-plain-cell');
+      last.inline.children = [...(last.inline.children ?? []), ...buttons.map(span)];
     }
   }
   if (group) {
@@ -394,7 +458,7 @@ function formatTable(
         row.cells.forEach(hide);
         const tr = tokens[row.open];
         tr.attrJoin('class', 'seqnotes-table-group');
-        headings.set(row.close, groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length, section.rows.length, toggle));
+        headings.set(row.close, groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length + foldable, foldable, section.rows.length, toggle));
       }
     }
   }
@@ -402,9 +466,15 @@ function formatTable(
 }
 
 /** Adds a display cell to a source row without changing the row's mapping or its original cells. */
-function groupHeadingCell(TokenClass: TokenConstructor, level: number, source: Token, columns: number, count: number, toggle: string): Token[] {
+function groupHeadingCell(
+  TokenClass: TokenConstructor, level: number, source: Token, columns: number, detailColumns: number, count: number, toggle: string,
+): Token[] {
   const td = new TokenClass('td_open', 'td', 1);
   td.attrSet('colspan', String(columns));
+  if (detailColumns > 0) {
+    // Taken out of the span while they are folded (webview/details.ts).
+    td.attrSet('data-seqnotes-detail-columns', String(detailColumns));
+  }
   td.attrSet('class', 'seqnotes-table-group-cell');
   const inline = new TokenClass('inline', '', 0);
   // The source cell owns its anchors and footnote reference ids.
@@ -512,6 +582,16 @@ export function tableOptions(md: MarkdownIt): void {
       });
     }
   });
+}
+
+/**
+ * The indexes of the tokens of the cells of the columns of the detailed design (`detail=`), rendered with `omitDetails`:
+ * those of their opening, inline and closing tokens, to leave out (`omitDetailRanges`).
+ */
+export function detailCells(tokens: Token[]): number[] {
+  return tokens.flatMap((token, i) =>
+    (token.type === 'th_open' || token.type === 'td_open') && (token.meta as Record<string, boolean> | null)?.[DETAIL_CELL] ? [i, i + 1, i + 2] : [],
+  );
 }
 
 /** The warnings of the table options in a document's tokens. */

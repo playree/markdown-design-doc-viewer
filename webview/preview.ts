@@ -3,7 +3,16 @@ import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
 import type { DiagramMeta } from '../src/markdown/render';
 import { compactLabel, normalizeLabel } from '../src/diagrams/sequence';
-import { detailStates, isHiddenByDetails, restoreDetails, revealHidden, setDetailsOpen } from './details';
+import {
+  detailColumnStates,
+  detailStates,
+  isHiddenByDetails,
+  restoreDetailColumns,
+  restoreDetails,
+  revealHidden,
+  setDetailsOpen,
+  setupDetailColumns,
+} from './details';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
@@ -532,8 +541,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     // So do the folded groups and tree rows, and the tables shown as plain tables.
     const folded = keep ? foldedRows(root) : undefined;
     const plain = keep ? plainTables(root) : new Set<number>();
-    // And the ranges of the detailed design opened or folded one by one.
+    // And the ranges of the detailed design opened or folded one by one, and the columns of it of the tables.
     const details = keep ? detailStates(root) : undefined;
+    const detailColumns = keep ? detailColumnStates(root) : undefined;
 
     // Its reference is replaced.
     footnotePopup.hide();
@@ -572,6 +582,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     });
     // Compare the range text after wrapping the steps, as in the previous preview.
     restoreDetails(root, details, showDetails);
+    restoreDetailColumns(root, detailColumns, showDetails);
     setUpWarnings();
     // With the label it was given meanwhile (relabelDiff), if any.
     diffBar.show(lastDiff);
@@ -700,6 +711,7 @@ export function createPreview(ctx: ViewerContext): Preview {
   );
 
   setupTableTree(root, signal);
+  setupDetailColumns(root, signal);
 
   const diffBar = setupDiffBar(root, { onClose: () => ctx.post({ type: 'closeDiff' }) }, { container: el, titles, scroll });
 
