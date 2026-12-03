@@ -1166,7 +1166,8 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   box-shadow: -4px 0 0 0 var(--vscode-editor-background, transparent), -8px 0 0 0 var(--seqnotes-diff-color);
 }
 tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :is(td, th) { background: color-mix(in srgb, var(--seqnotes-diff-color) 10%, transparent); }
-tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :first-child { box-shadow: inset 4px 0 0 0 var(--seqnotes-diff-color); }
+/* The first cell, or the cell showing a group heading (its source cells are hidden, src/markdown/tables.ts). */
+tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :is(:first-child, .seqnotes-table-group-cell) { box-shadow: inset 4px 0 0 0 var(--seqnotes-diff-color); }
 /* Read as gone, while still readable. */
 [data-seqnotes-diff="deleted"] { opacity: 0.75; }
 :is(h1, h2, h3, h4, h5, h6)[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) { padding-left: 4px; }

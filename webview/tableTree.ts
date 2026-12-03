@@ -223,7 +223,11 @@ const tablesOf = (root: HTMLElement, selector: string): Element[] =>
 /** Groups with the same value in the same table, in source order. */
 function keyedSections(root: HTMLElement): Map<string, { table: Element; section: Section }[]> {
   const keyed = new Map<string, { table: Element; section: Section }[]>();
-  tablesOf(root, `.seqnotes-tree-table, .seqnotes-item-table:has(> tbody > tr${GROUP})`).forEach((table, index) => {
+  // Not with `:has()` in the selector, which older browsers of an embedded viewer reject.
+  const tables = tablesOf(root, '.seqnotes-tree-table, .seqnotes-item-table').filter(
+    (table) => table.matches('.seqnotes-tree-table') || table.querySelector(`:scope > tbody > tr${GROUP}`) !== null,
+  );
+  tables.forEach((table, index) => {
     for (const section of sectionsOf(table)) {
       const { heading, rows } = section;
       // Skip the empty section before a table's first group.
