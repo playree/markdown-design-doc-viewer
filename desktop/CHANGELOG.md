@@ -5,6 +5,7 @@ The desktop app has its own version, apart from the extension and the command li
 ## Unreleased
 
 - The table of contents also lists h4 and h5 headings.
+- The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
 
 ## 0.4.5
 

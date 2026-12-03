@@ -5,6 +5,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 ## Unreleased
 
 - The table of contents also lists h4 and h5 headings.
+- The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
 
 ## 1.5.8
 
