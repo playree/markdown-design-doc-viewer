@@ -234,6 +234,18 @@ describe('group', () => {
     expect(html).toMatch(/seqnotes-table-group-cell">[^]*?<span\s+title="Checkout">Order<\/span>/);
   });
 
+  it('normalizes entities and escapes in both copies of the heading', () => {
+    const html = renderDocument(md, table('| A &amp; B \\* C | |', '| 1 | Name |'));
+    expect(html.match(/A &amp; B \* C/g)).toHaveLength(2);
+  });
+
+  it('shows the heading footnote link in both views with just one reference anchor', () => {
+    const html = renderDocument(md, doc(table('| Order[^order] | |', '| 1 | Name |'), '', '[^order]: Includes tax.'));
+    expect(html.match(/href="#fn1"/g)).toHaveLength(2);
+    expect(html.match(/id="fnref1"/g)).toHaveLength(1);
+    expect(html).toContain('href="#fnref1"');
+  });
+
   it('formats the trees separately and keeps group headings outside merge, level and item processing', () => {
     const source = doc(
       '<!-- table: item=No group level=L merge=Item,Name -->',

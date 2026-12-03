@@ -176,7 +176,7 @@ export function setupTableTree(root: HTMLElement, signal?: AbortSignal): void {
       return;
     }
     const group = target.closest(GROUP);
-    const control = target.closest('a, button, input, label, select, textarea, summary, [contenteditable]');
+    const control = target.closest('a, button, input, label, select, textarea, summary, img.seqnotes-zoomable, [contenteditable]');
     const row = target.closest(TOGGLE)?.closest('tr') ?? (control && !control.matches(GROUP_TOGGLE) ? null : group);
     const rowTable = row?.closest('table');
     if (!row || !rowTable || rowTable.classList.contains(PLAIN)) {
@@ -223,7 +223,7 @@ const tablesOf = (root: HTMLElement, selector: string): Element[] =>
 /** Groups with the same value in the same table, in source order. */
 function keyedSections(root: HTMLElement): Map<string, { table: Element; section: Section }[]> {
   const keyed = new Map<string, { table: Element; section: Section }[]>();
-  tablesOf(root, '.seqnotes-item-table').forEach((table, index) => {
+  tablesOf(root, `.seqnotes-tree-table, .seqnotes-item-table:has(> tbody > tr${GROUP})`).forEach((table, index) => {
     for (const section of sectionsOf(table)) {
       const { heading, rows } = section;
       // Skip the empty section before a table's first group.
@@ -245,7 +245,7 @@ const sourceRows = (section: Section): HTMLTableRowElement[] =>
 
 /** Text that remains the same when a revision comparison adds visual annotations. */
 function sourceText(el: Element | null): string {
-  const annotations = 'del.seqnotes-diff-del';
+  const annotations = 'del.seqnotes-diff-del, .footnote-ref';
   if (el?.querySelector(annotations)) {
     el = el.cloneNode(true) as Element;
     el.querySelectorAll(annotations).forEach((node) => node.remove());
@@ -294,9 +294,9 @@ export function foldedRows(root: HTMLElement): TableFolds {
   return state;
 }
 
-/** Match repeated groups by rows that survived editing, then by order when the number of groups is unchanged. */
+/** Use heading order during ordinary edits, and surviving rows when a repeat was added or removed. */
 function matchRuns(sections: Section[], previous: SectionFolds[]): (SectionFolds | undefined)[] {
-  if (sections.length === 1 && previous.length === 1) {
+  if (sections.length === previous.length) {
     return previous;
   }
   const byText = new Map<string, number[]>();
@@ -308,7 +308,7 @@ function matchRuns(sections: Section[], previous: SectionFolds[]): (SectionFolds
     }
   });
   const used = new Set<number>();
-  const matches = sections.map((section) => {
+  return sections.map((section) => {
     const counts = new Map<number, number>();
     for (const text of rowTexts(section)) {
       for (const i of byText.get(text) ?? []) {
@@ -333,7 +333,6 @@ function matchRuns(sections: Section[], previous: SectionFolds[]): (SectionFolds
     }
     return undefined;
   });
-  return matches.map((match, i) => match ?? (sections.length === previous.length && !used.has(i) ? previous[i] : undefined));
 }
 
 export function restoreFolded(root: HTMLElement, state: TableFolds | undefined): void {

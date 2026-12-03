@@ -22,6 +22,7 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
  * the `tr_open` of each of its body rows: the text of its cell in that column.
  */
 const ITEM_COLUMN = 'seqNotesItemColumn';
+const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
 
 export interface TableOption {
   key: string;
@@ -187,6 +188,14 @@ function htmlInline(TokenClass: TokenConstructor, html: string): Token {
   const token = new TokenClass('html_inline', '', 0);
   token.content = html;
   return token;
+}
+
+/** Inline normalization may mutate either copy, including nested tokens and attributes. */
+function copyInline(TokenClass: TokenConstructor, source: Token): Token {
+  const copy = Object.assign(new TokenClass(source.type, source.tag, source.nesting), source);
+  copy.attrs = source.attrs?.map(([name, value]) => [name, value]) ?? null;
+  copy.children = source.children?.map((child) => copyInline(TokenClass, child)) ?? null;
+  return copy;
 }
 
 /** The text of a cell without its Markdown (`**Level**`, `` `Item` ``). */
@@ -399,19 +408,18 @@ function groupHeadingCell(TokenClass: TokenConstructor, level: number, source: T
   td.attrSet('class', 'seqnotes-table-group-cell');
   const inline = new TokenClass('inline', '', 0);
   // The source cell owns its anchors and footnote reference ids.
-  const label = (source.children ?? []).flatMap((child) => {
+  const label = (source.children ?? []).map((original) => {
+    const child = copyInline(TokenClass, original);
     if (child.type === 'footnote_ref') {
-      return [];
+      child.meta = { ...child.meta, [GROUP_FOOTNOTE]: true };
+    } else if (child.type === 'html_inline') {
+      child.content = child.content.replace(/^(<[a-z][\w:-]*)(\s[^]*?)?(\/?>)$/i, (_, tag: string, attrs: string | undefined, close: string) =>
+        tag + (attrs ?? '').replace(ATTR_RE, (attr, name: string) =>
+          /^id$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
+        ) + close,
+      );
     }
-    if (child.type !== 'html_inline') {
-      return [child];
-    }
-    const content = child.content.replace(/^(<[a-z][\w:-]*)(\s[^]*?)?(\/?>)$/i, (_, tag: string, attrs: string | undefined, close: string) =>
-      tag + (attrs ?? '').replace(ATTR_RE, (attr, name: string) =>
-        /^id$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
-      ) + close,
-    );
-    return [content === child.content ? child : htmlInline(TokenClass, content)];
+    return child;
   });
   inline.children = [
     htmlInline(TokenClass, `<button type="button" class="seqnotes-table-group-toggle" aria-expanded="true" aria-label="${toggle}" title="${toggle}"></button>`),
@@ -470,6 +478,13 @@ const WARNINGS = 'seqNotesTableWarnings';
 
 /** Applies the options of the tables (after the inline rule, which parses the cells). */
 export function tableOptions(md: MarkdownIt): void {
+  const footnoteRef = md.renderer.rules.footnote_ref;
+  if (footnoteRef) {
+    md.renderer.rules.footnote_ref = (tokens, index, options, env, renderer) => {
+      const html = footnoteRef(tokens, index, options, env, renderer);
+      return tokens[index].meta?.[GROUP_FOOTNOTE] ? html.replace(/ id="[^"]*"/, '') : html;
+    };
+  }
   md.core.ruler.after('inline', 'seqnotes_table_options', (state: StateCore) => {
     const t = (state.env as RenderEnv | undefined)?.t ?? formatMessage;
     const tokens = state.tokens;
