@@ -3,7 +3,7 @@ import { diagramWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
 import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
-import { normalizeLabel, stripStepNumber } from '../diagrams/sequence';
+import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
 
 /** A 0-based position in the Markdown document. */
 export interface Position {
@@ -268,9 +268,23 @@ function removeNumberFix(
   };
 }
 
+/** Replaces the start number of the `autonumber <start>` of a sequence diagram that does not continue the one before it. */
+function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate): QuickFix | undefined {
+  const { start, expected } = diagram.numbers ?? {};
+  const range = start && expected !== undefined ? autonumberStartRange(lines[start.line] ?? '') : undefined;
+  if (!start || expected === undefined || !range) {
+    return undefined;
+  }
+  return {
+    title: t('Change to autonumber {0}', expected),
+    edit: { start: { line: start.line, character: range.start }, end: { line: start.line, character: range.end }, text: String(expected) },
+  };
+}
+
 /**
  * Fixes for the link problems reported on `line` by `collectIssues`: an arrow without a heading,
- * a `%% @ref` to a missing heading, a step heading without an arrow and a step heading numbered unlike its arrows.
+ * a `%% @ref` to a missing heading, a step heading without an arrow, a step heading numbered unlike its arrows and an
+ * `autonumber <start>` that does not continue the numbers of the sequence diagram before it.
  */
 export function quickFixes(md: MarkdownIt, source: string, line: number, t: Translate = formatMessage): QuickFix[] {
   return quickFixesByLine(md, source, [line], t).get(line) ?? [];
@@ -283,12 +297,15 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   // The step headings numbered unlike their arrows, by line: found once for all the lines.
   const mismatches = new Map(diagrams.flatMap((diagram) => numberMismatches(diagram).map(({ heading }) => [heading.line, { diagram, heading }] as const)));
+  const starts = new Map(diagrams.filter((d) => d.numbers?.expected !== undefined).map((d) => [d.numbers!.start!.line, d] as const));
   return new Map(
     lines.map((line) => {
       const fixes = fixesAt(sourceLines, tokens, diagrams, line, t);
       const mismatch = mismatches.get(line);
       const remove = mismatch && removeNumberFix(md, sourceLines, tokens, mismatch.diagram, mismatch.heading, t);
-      return [line, remove ? [...fixes, remove] : fixes];
+      const start = starts.get(line);
+      const renumber = start && continueNumbersFix(sourceLines, start, t);
+      return [line, [...fixes, ...(remove ? [remove] : []), ...(renumber ? [renumber] : [])]];
     }),
   );
 }

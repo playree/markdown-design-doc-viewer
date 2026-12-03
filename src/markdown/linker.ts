@@ -4,7 +4,7 @@ import type { ParsedNodeDiagram } from '../diagrams/diagramNodes';
 import { diagramWording, noteJumpWording, type DiagramKind, type LinkWording, type MermaidKind } from '../diagrams/diagramWording';
 import { isErDiagram, parseErDiagram } from '../diagrams/erDiagram';
 import { isFlowchart, parseFlowchart } from '../diagrams/flowchart';
-import { isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type StepNumber } from '../diagrams/sequence';
+import { isSequenceDiagram, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
 import { isStateDiagram, parseStateDiagram } from '../diagrams/stateDiagram';
 import { itemRows } from './tables';
 import { partNumber, sourcePath, wireframeOf, wireframeWarnings } from './wireframe';
@@ -83,6 +83,18 @@ export interface ItemRow {
   unlinked?: boolean;
 }
 
+/** The `autonumber` numbers of a sequence diagram with a `%% @link-headings` marker, which may continue those of the one before it. */
+export interface DiagramNumbers {
+  /** The `autonumber <start>` before its first arrow. */
+  start?: SequenceStartNumber;
+  /** true when an `autonumber <start>` after its first arrow numbers the next ones from `<start>`. */
+  restarts: boolean;
+  /** The number an arrow after its last one would have, when numbering is on at its end. */
+  next?: number;
+  /** The start it should have to continue the numbers of the sequence diagram before it, when `start` differs from it. */
+  expected?: number;
+}
+
 export interface DiagramInfo {
   /** Sequential number of the linkable diagram in the document. */
   id: number;
@@ -111,6 +123,8 @@ export interface DiagramInfo {
   notes?: LinkedNote[];
   /** The labels of the notes (and block sections) of a sequence diagram with a `%% @link-headings` marker; one per name. */
   anchors?: LinkedAnchor[];
+  /** The `autonumber` numbers of a sequence diagram laid out with its overview (`paired`). */
+  numbers?: DiagramNumbers;
 }
 
 export interface LinkWarning {
@@ -211,6 +225,9 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
   if (sequence && (markerLine === undefined || paired)) {
     Object.assign(diagram, noteJumps(sequence, markerLine !== undefined, translate, warnings));
   }
+  if (sequence && paired) {
+    diagram.numbers = { start: sequence.startNumber, restarts: sequence.restartsNumbers === true, next: sequence.nextNumber };
+  }
   return diagram;
 }
 
@@ -288,6 +305,40 @@ function jumpsBetweenDiagrams(diagrams: DiagramInfo[], translate: Translate, war
 }
 
 /**
+ * Checks that a sequence diagram (laid out with its overview) starting with `autonumber <start>` above 1 continues the
+ * numbers of the one before it in the document, as a long sequence split into diagrams does: `<start>` is the number an
+ * arrow after the last one of the diagram before would have. A diagram starting with `autonumber` or `autonumber 1`
+ * numbers its arrows again, and is not checked. The numbers of a diagram whose start differs are taken as if it were
+ * corrected, so that all the diagrams after an arrow added or removed are reported at once.
+ */
+function numbersBetweenDiagrams(diagrams: DiagramInfo[], translate: Translate, warnings: LinkWarning[]): void {
+  /** The number after the last arrow of the diagram before, as corrected. */
+  let next: number | undefined;
+  for (const diagram of diagrams) {
+    const numbers = diagram.numbers;
+    if (!numbers) {
+      continue;
+    }
+    const { start } = numbers;
+    let shift = 0;
+    if (start && start.value > 1 && next !== undefined && start.value !== next) {
+      numbers.expected = next;
+      shift = next - start.value;
+      warnings.push({
+        line: start.line,
+        message: translate(
+          'autonumber {0} does not continue the numbers of the sequence diagram before it, whose next number is {1}.',
+          start.value,
+          next,
+        ),
+      });
+    }
+    // Numbered again by an `autonumber <start>` after its first arrow, its last numbers do not move with its start.
+    next = numbers.next === undefined ? undefined : roundNumber(numbers.next + (numbers.restarts ? 0 : shift));
+  }
+}
+
+/**
  * A diagram of the wireframe token `token`, with a part (node) per number of its `data-item`s and of the selectors of its
  * options, and the problems of its file and options. The parts written in its file have the line of the wireframe, those
  * of its options the line of the options.
@@ -342,6 +393,7 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
   });
 
   jumpsBetweenDiagrams(diagrams, translate, warnings);
+  numbersBetweenDiagrams(diagrams, translate, warnings);
 
   const pairedFences = new Set(diagrams.filter((d) => d.paired).map((d) => d.fenceIndex));
 

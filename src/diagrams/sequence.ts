@@ -65,6 +65,13 @@ export interface StrayNoteDirective {
   directive: 'anchor' | 'goto' | 'gotoOnLabel';
 }
 
+/** An `autonumber <start>` before the first message of a diagram, which numbers its messages from `value`. */
+export interface SequenceStartNumber {
+  /** 0-based line in the Markdown document. */
+  line: number;
+  value: number;
+}
+
 export interface ParsedSequence {
   messages: SequenceMessage[];
   notes: SequenceNote[];
@@ -76,6 +83,12 @@ export interface ParsedSequence {
   markerLine?: number;
   /** 0-based document line of an old `%% @seq-notes` marker, if present. */
   legacyMarkerLine?: number;
+  /** The last `autonumber <start>` (other than 0, which keeps the number) before the first message. */
+  startNumber?: SequenceStartNumber;
+  /** true when an `autonumber <start>` after the first message numbers the next ones from `<start>`. */
+  restartsNumbers?: boolean;
+  /** The number a message after the last one would have, when numbering is on at the end of the diagram. */
+  nextNumber?: number;
 }
 
 // Longest tokens first so that e.g. `-->>` is not read as `-->` + `>`.
@@ -135,6 +148,21 @@ export const LEGACY_MARKER_RE = /^\s*%%\s*@seq-notes\s*$/;
 const NUM = '(\\d+(?:\\.\\d{1,2})?|\\.\\d{1,2})';
 // mermaid's lexer drops trailing `%%` and `#` comments.
 const AUTONUMBER_RE = new RegExp(`^\\s*autonumber(?:\\s+(off)|\\s+${NUM}(?:\\s+${NUM})?)?\\s*(?:(?:%%|#).*)?$`, 'i');
+
+/** The start number of an `autonumber <start>` line, with what precedes it. */
+const AUTONUMBER_START_RE = new RegExp(`^(\\s*autonumber\\s+)${NUM}`, 'i');
+
+/** The character range of the start number of an `autonumber <start>` line, for replacing it. */
+export function autonumberStartRange(line: string): { start: number; end: number } | undefined {
+  if (!AUTONUMBER_RE.test(line)) {
+    return undefined;
+  }
+  const m = AUTONUMBER_START_RE.exec(line);
+  return m ? { start: m[1].length, end: m[1].length + m[2].length } : undefined;
+}
+
+/** A number of `autonumber` as mermaid draws it: with up to two decimals. */
+export const roundNumber = (n: number): number => Math.round(n * 100) / 100;
 
 // A keyword must be followed by whitespace or the line end, so that participants
 // named e.g. `Link` or `End` (`Link->>API: ...`) are still read as messages.
@@ -223,6 +251,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   let sequenceIndex = 1;
   let sequenceStep = 1;
   let numbering = false;
+  let startNumber: SequenceStartNumber | undefined;
+  let restartsNumbers = false;
 
   const lines = source.split(/\r?\n/);
   const start = skipFrontmatter(lines);
@@ -308,7 +338,13 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     const autonumber = AUTONUMBER_RE.exec(raw);
     if (autonumber) {
       // mermaid keeps the previous value for 0 (`start || sequenceIndex`).
-      sequenceIndex = Number(autonumber[2] ?? 0) || sequenceIndex;
+      const start = Number(autonumber[2] ?? 0);
+      if (start !== 0 && messages.length === 0) {
+        startNumber = { line: firstLine + i, value: start };
+      } else if (start !== 0) {
+        restartsNumbers = true;
+      }
+      sequenceIndex = start || sequenceIndex;
       sequenceStep = Number(autonumber[3] ?? 0) || sequenceStep;
       numbering = autonumber[1] === undefined;
       return;
@@ -324,7 +360,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (numbering) {
       message.number = sequenceIndex;
     }
-    sequenceIndex = Math.round((sequenceIndex + sequenceStep) * 100) / 100;
+    sequenceIndex = roundNumber(sequenceIndex + sequenceStep);
     if (pendingRef) {
       message.ref = pendingRef.text;
       message.refLine = pendingRef.line;
@@ -349,7 +385,17 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     }
   }
 
-  return { messages, notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  const parsed: ParsedSequence = { messages, notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  if (startNumber) {
+    parsed.startNumber = startNumber;
+  }
+  if (restartsNumbers) {
+    parsed.restartsNumbers = true;
+  }
+  if (numbering) {
+    parsed.nextNumber = sequenceIndex;
+  }
+  return parsed;
 }
 
 /** A label without any whitespace: as mermaid draws it, which may break it into lines. */

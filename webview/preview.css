@@ -1023,6 +1023,14 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   box-sizing: border-box;
 }
 
+/* The range of the `autonumber` numbers of a sequence diagram, when a long sequence is split into several. */
+.seqnotes-number-range {
+  margin: 0 0 4px;
+  text-align: center;
+  color: var(--vscode-descriptionForeground, #717171);
+  font-size: 0.85em;
+}
+
 /* Arrows / nodes without a step, and steps at the level of the linked ones without an arrow / node. */
 .messageText.seqnotes-unlinked:not(.seqnotes-current) { opacity: 0.55; }
 .seqnotes-node.seqnotes-unlinked:not(.seqnotes-current) .label { opacity: 0.55; }

@@ -178,6 +178,12 @@ sequenceDiagram
 - A label of the diagram itself comes first. Name the labels jumped to from another diagram with `@anchor` so that only one diagram of the document has them: a jump to a label that more than one other diagram has is reported. A note with a circled letter in its text only jumps within its diagram; use `%% @goto Ⓑ` for the Ⓑ of another one.
 - Clicking the note scrolls to the label in the other diagram, and **↩** goes back. Clicking the label goes to the notes that jump to it, in this and the other diagrams, so the parts can be followed both ways.
 
+To continue the numbers of `autonumber` from the diagram before, start the diagram with the number that comes next: `autonumber 6` after a diagram numbered 1–5 (`autonumber 6 2` keeps a step of 2). GitHub shows the same numbers.
+
+- A diagram that starts with `autonumber N` (N above 1, before its first arrow) is checked against the sequence diagram before it with `%% @link-headings`: when N is not the number that comes after its last arrow, a warning is shown in the preview, the Problems panel and the command line, with a quick fix that changes N. Adding or removing an arrow thus reports the diagrams after it, all at once (each one is checked as if the ones before were fixed).
+- `autonumber` and `autonumber 1` number the arrows again from 1 and are not checked, nor is a diagram after one that is not numbered at its end (`autonumber off`). A diagram that numbers its arrows again in the middle (`autonumber 20` after an arrow) is continued from its last numbers.
+- When a numbered sequence diagram with `%% @link-headings` continues the numbers of another one (starts with `autonumber N`, N above 1), the range of the numbers of each numbered one of the document (`Numbers 6–10`) is shown above it, in the preview and in exported HTML.
+
 ### Flowcharts
 
 Flowcharts (`graph` / `flowchart`) are linked the same way, with their **nodes** in place of arrows:

@@ -182,6 +182,18 @@ describe('quickFixes', () => {
     expect(quickFixes(md, ref, 9)).toEqual([]);
   });
 
+  it('changes the start number of autonumber to continue the sequence diagram before it', () => {
+    const fence = (autonumber: string, ...arrows: string[]): string[] => ['```mermaid', '%% @link-headings', 'sequenceDiagram', autonumber, ...arrows.map((a) => `    A->>B: ${a}`), '```', ...arrows.map((a) => `## ${a}`)];
+    // Line 3 and line 12.
+    const src = doc(...fence('    autonumber', '一', '二'), ...fence('  autonumber 5 2 %% 続き', '三'));
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([12]);
+    const fixes = quickFixes(md, src, 12);
+    expect(fixes.map((f) => f.title)).toEqual(['Change to autonumber 3']);
+    expect(apply(src, fixes[0].edit).split('\n')[12]).toBe('  autonumber 3 2 %% 続き');
+    expect(quickFixes(md, src, 3)).toEqual([]);
+    expect(quickFixes(md, src, 12, (m, ...args) => `${m}|${args.join(',')}`)[0].title).toBe('Change to autonumber {0}|3');
+  });
+
   it('offers nothing for linked lines and translates the titles', () => {
     expect(quickFixes(md, base, 3)).toEqual([]);
     expect(quickFixes(md, base, 9)).toEqual([]);

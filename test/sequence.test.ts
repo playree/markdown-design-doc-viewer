@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber } from '../src/diagrams/sequence';
+import { autonumberStartRange, isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber } from '../src/diagrams/sequence';
 
 describe('isSequenceDiagram', () => {
   it('detects sequenceDiagram after comments and blank lines', () => {
@@ -87,6 +87,32 @@ describe('parseSequence', () => {
     expect(numbers('autonumber 1 0.1', 'A->>B: a', 'A->>B: b', 'A->>B: c')).toEqual([1, 1.1, 1.2]);
     expect(numbers('autonumber 5', 'A->>B: a', 'autonumber 0 2', 'A->>B: b', 'A->>B: c')).toEqual([5, 6, 8]);
     expect(numbers('autonumber 10 %% start', 'A->>B: a', 'autonumber off # pause', 'A->>B: b')).toEqual([10, undefined]);
+  });
+
+  it('gives the start number before the first message and the number after the last one', () => {
+    const parse = (...lines: string[]) => {
+      const { startNumber, restartsNumbers, nextNumber } = parseSequence(['sequenceDiagram', ...lines].join('\n'), 10);
+      return { startNumber, restartsNumbers, nextNumber };
+    };
+    expect(parse('autonumber 6', 'A->>B: a', 'A->>B: b')).toEqual({ startNumber: { line: 11, value: 6 }, restartsNumbers: undefined, nextNumber: 8 });
+    expect(parse('autonumber', 'A->>B: a')).toEqual({ startNumber: undefined, restartsNumbers: undefined, nextNumber: 2 });
+    // The last one before the first message; 0 keeps the number.
+    expect(parse('autonumber 3', 'autonumber 7 2 %% c', 'autonumber 0', 'A->>B: a').startNumber).toEqual({ line: 12, value: 7 });
+    expect(parse('autonumber 1 0.1', 'A->>B: a', 'A->>B: b').nextNumber).toBe(1.2);
+    // After the first message, it numbers the next ones again.
+    expect(parse('autonumber', 'A->>B: a', 'autonumber 20', 'A->>B: b')).toEqual({ startNumber: undefined, restartsNumbers: true, nextNumber: 21 });
+    expect(parse('autonumber 5', 'A->>B: a', 'autonumber 0 2', 'A->>B: b').restartsNumbers).toBeUndefined();
+    // Not numbering at the end.
+    expect(parse('autonumber 5', 'A->>B: a', 'autonumber off', 'A->>B: b').nextNumber).toBeUndefined();
+    expect(parse('A->>B: a').nextNumber).toBeUndefined();
+  });
+
+  it('finds the start number of an autonumber line', () => {
+    expect(autonumberStartRange('    autonumber 12 2 %% c')).toEqual({ start: 15, end: 17 });
+    expect(autonumberStartRange('autonumber 1.5')).toEqual({ start: 11, end: 14 });
+    expect(autonumberStartRange('autonumber')).toBeUndefined();
+    expect(autonumberStartRange('autonumber off')).toBeUndefined();
+    expect(autonumberStartRange('autonumber 12x')).toBeUndefined();
   });
 
   it('ignores the marker inside frontmatter and does not attach it as a @ref', () => {

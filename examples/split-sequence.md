@@ -15,6 +15,8 @@ The checkout is too long for one sequence diagram, so it is split into three par
 - A declined payment in (2) joins (1) in the middle, at the label of a note before **Show error**.
 - In (2), an expired card jumps to the branch **Declined**, labeled by an `%% @anchor` on the line before its condition.
 
+The arrows are numbered across the parts: (2) and (3) start with `autonumber 6` and `autonumber 11`, the numbers after the last arrows of (1) and (2). When an arrow is added to or removed from a part, the start numbers of the parts after it are reported, with a quick fix.
+
 ## (1) Order
 
 ```mermaid
@@ -67,7 +69,7 @@ The frontend shows why the order failed: the items out of stock, or the declined
 ```mermaid
 %% @link-headings
 sequenceDiagram
-    autonumber
+    autonumber 6
     participant API as Order API
     participant Pay as Payment Service
     participant DB as Database
@@ -118,7 +120,7 @@ The authorization ID is saved with the order.
 ```mermaid
 %% @link-headings
 sequenceDiagram
-    autonumber
+    autonumber 11
     participant API as Order API
     participant Ship as Shipping Service
     participant Mail as Mail Service
