@@ -5,6 +5,7 @@
  */
 import type { Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
 import { RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import type { DiagramInfo, LinkWarning } from './linker';
 
@@ -273,4 +274,158 @@ function range(tokens: Token[], start: number, end: number, explicit: boolean, l
     }
   }
   return { start, end, explicit, ...(label ? { label } : {}), line, endLine: endLine - 1, lines };
+}
+
+/** The `id` and the number of the reference (`subId`) of a footnote reference or of its back link. */
+type FootnoteMeta = { id: number; subId?: number };
+
+/**
+ * Leaves the ranges of the detailed design out of an exported file (`omitDetails`): returns the indexes of the tokens
+ * not to render (the ranges with their markers, and the footnotes only they refer to), after taking out what would point
+ * into them. The arrows (nodes, parts of wireframes) linked to a heading or row left out are no longer linked, a link
+ * written to a heading left out is left as its text, and the footnotes left are numbered again from 1. The tokens are
+ * changed (`tokens` and `diagrams` are those of one rendering).
+ */
+export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[], diagrams: readonly DiagramInfo[]): Set<number> {
+  const omitted = new Set<number>();
+  for (const range of ranges) {
+    // An end marker is left out with its range; the end of a section is the block after it.
+    for (let i = range.start; i < (range.explicit ? range.end + 1 : range.end); i++) {
+      omitted.add(i);
+    }
+  }
+  if (omitted.size === 0) {
+    return omitted;
+  }
+
+  // The ids of the headings kept and left out.
+  const kept = new Set<string>();
+  const left = new Set<string>();
+  for (const [i, token] of tokens.entries()) {
+    const id = token.type === 'heading_open' ? token.attrGet('id') : null;
+    if (id !== null) {
+      (omitted.has(i) ? left : kept).add(String(id));
+    }
+  }
+
+  // What the diagrams highlight: a heading, or the rows of an item table with the number of a part.
+  const targets = new Set(kept);
+  for (const diagram of diagrams) {
+    diagram.rows.filter((row) => row.target !== undefined && !omitted.has(row.index)).forEach((row) => targets.add(row.target!));
+  }
+  for (const diagram of diagrams) {
+    for (const message of diagram.messages) {
+      if (message.target !== undefined && !targets.has(message.target)) {
+        message.target = undefined;
+        message.numberInHeading = undefined;
+      }
+    }
+    for (const anchor of diagram.anchors ?? []) {
+      anchor.firstTarget = diagram.messages.slice(anchor.firstMessage, anchor.endMessage).find((m) => m.target)?.target;
+    }
+  }
+
+  // The links to a heading left out, resolved as the webview does (`scrollToFragment`): with or without the prefix of
+  // the ids of the headings, or by the text of the heading.
+  const linksOut = (href: string): boolean => {
+    let name = href.slice(1);
+    try {
+      name = decodeURIComponent(name);
+    } catch {
+      // keep the raw fragment
+    }
+    const ids = [name, HEADING_ID_PREFIX + name, HEADING_ID_PREFIX + slugify(name)];
+    return !ids.some((id) => kept.has(id)) && ids.some((id) => left.has(id));
+  };
+  const footnoteBlock = tokens.findIndex((token) => token.type === 'footnote_block_open');
+  for (const [i, token] of tokens.entries()) {
+    if (omitted.has(i) || token.type !== 'inline' || !token.children) {
+      continue;
+    }
+    let unlinked = false;
+    token.children = token.children.filter((child) => {
+      if (child.type === 'link_open') {
+        const href = String(child.attrGet('href') ?? '');
+        unlinked = href.startsWith('#') && linksOut(href);
+        return !unlinked;
+      }
+      if (child.type === 'link_close' && unlinked) {
+        unlinked = false;
+        return false;
+      }
+      return true;
+    });
+  }
+  if (footnoteBlock >= 0) {
+    omitFootnotes(tokens, omitted, footnoteBlock);
+  }
+  return omitted;
+}
+
+/** The footnote references in `token` and its children, at any depth (an inline footnote can refer to another one). */
+function footnoteRefs(token: Token): Token[] {
+  return (token.children ?? []).flatMap((child) => (child.type === 'footnote_ref' ? [child] : footnoteRefs(child)));
+}
+
+/**
+ * Leaves out the footnotes only referred to in the tokens `omitted`, and the back links of their references there: adds
+ * them to `omitted`, and numbers the footnotes left again in their order.
+ */
+function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): void {
+  /** The tokens of each footnote in the block (from its `footnote_open` to its `footnote_close`), by its id. */
+  const items = new Map<number, number[]>();
+  let item: number[] | undefined;
+  for (let i = block + 1; i < tokens.length; i++) {
+    const token = tokens[i];
+    if (token.type === 'footnote_open') {
+      item = [];
+      items.set((token.meta as FootnoteMeta).id, item);
+    }
+    item?.push(i);
+    if (token.type === 'footnote_close') {
+      item = undefined;
+    }
+  }
+
+  /** The references kept, as `id:subId`, and the footnotes they refer to, found from the text kept and then from those footnotes. */
+  const refs = new Set<string>();
+  const used = new Set<number>();
+  const queue = tokens.slice(0, block).filter((_, i) => !omitted.has(i));
+  while (queue.length > 0) {
+    for (const ref of footnoteRefs(queue.shift()!)) {
+      const { id, subId } = ref.meta as FootnoteMeta;
+      refs.add(`${id}:${subId ?? 0}`);
+      if (!used.has(id)) {
+        used.add(id);
+        queue.push(...(items.get(id) ?? []).map((i) => tokens[i]));
+      }
+    }
+  }
+
+  const numbers = new Map([...items.keys()].filter((id) => used.has(id)).map((id, n) => [id, n]));
+  const renumber = (token: Token): void => {
+    const meta = token.meta as FootnoteMeta;
+    token.meta = { ...meta, id: numbers.get(meta.id) };
+  };
+  for (const [id, indexes] of items) {
+    for (const i of indexes) {
+      const token = tokens[i];
+      if (!used.has(id) || (token.type === 'footnote_anchor' && !refs.has(`${id}:${(token.meta as FootnoteMeta).subId ?? 0}`))) {
+        omitted.add(i);
+      } else if (token.type === 'footnote_open' || token.type === 'footnote_anchor') {
+        renumber(token);
+      }
+    }
+  }
+  for (const token of tokens.filter((_, i) => !omitted.has(i))) {
+    footnoteRefs(token).forEach(renumber);
+  }
+  if (used.size === 0) {
+    for (let i = block; i < tokens.length; i++) {
+      omitted.add(i);
+      if (tokens[i].type === 'footnote_block_close') {
+        break;
+      }
+    }
+  }
 }

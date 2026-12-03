@@ -616,6 +616,12 @@ export interface ExportOptions
   /** The title of the page when the document has none (neither `title` in its front matter nor a `#` heading). */
   title?: string;
   /**
+   * Leaves the ranges of the detailed design (`<!-- detail -->`) out of the exported file, rather than folding them:
+   * their headings are not in the table of contents, and the arrows and links to them are no longer linked. Not with
+   * `compareWith` (an error). false by default.
+   */
+  omitDetails?: boolean;
+  /**
    * What an image of the document (a path, not a URL) becomes in the exported file: a data URI to embed it, or a URL to
    * link it. It is given the `src` of the image without its query and fragment (`icons.svg` of `icons.svg#save`), which
    * are added back to a URL. By default, resolved from `baseUrl` (or left as it is without it). When it fails, the
@@ -685,6 +691,9 @@ async function renderExportBody(html: string, t: Translate, diagramLook: Diagram
  * @internal
  */
 export async function exportDocument(options: ExportOptions, assets: ExportAssets): Promise<string> {
+  if (options.omitDetails && options.compareWith !== undefined) {
+    throw new Error('omitDetails cannot be used with compareWith.');
+  }
   const lang = langOf(options.lang);
   const t = translator(lang);
   const { markdown, baseUrl } = options;
@@ -709,7 +718,7 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
     html = result.html;
     diff = diffView(result, options.compareLabel);
   } else {
-    html = await renderForExport(md, markdown, env, image);
+    html = await renderForExport(md, markdown, { ...env, omitDetails: options.omitDetails }, image);
   }
   const body = await renderExportBody(html, t, options.diagramLook ?? 'neo', diff, options.restrictHtml === true);
   return exportPage({

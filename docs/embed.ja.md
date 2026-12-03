@@ -170,6 +170,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `lang` | ブラウザの言語 | `'en'` または `'ja'`: ファイルの文言の言語。 |
 | `restrictHtml` | `false` | ビューアと同じです。書き出したファイルでも設計書の生 HTML を制限します。 |
 | `compareWith`, `compareLabel` | | ビューアと同じです。書き出したファイルは `compareWith` からの差分を表示し、差分バーで隠したり表示したりできます。 |
+| `omitDetails` | `false` | 詳細設計の範囲（`<!-- detail -->`）を畳まずにファイルから除きます（コマンドラインの `--no-details` と同じ）。範囲の中の見出しは目次に出ず、範囲の中を指す矢印・リンクは紐付けのない表示になります。`compareWith` とは併用できません（`exportHtml` が失敗します）。 |
 | `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | ビューアと同じ | 書き出すファイルについての、ビューアと同じオプション（[オプション](#オプション)）。 |
 
 ## スタイル

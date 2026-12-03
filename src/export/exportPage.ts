@@ -125,7 +125,7 @@ export async function renderDiffForExport(
   md: MarkdownIt,
   beforeSource: string,
   afterSource: string,
-  env: Omit<RenderEnv, 'forExport' | 'resolveResource'>,
+  env: Omit<RenderEnv, 'forExport' | 'resolveResource' | 'omitDetails'>,
   resolveImage: (src: string) => Promise<string>,
 ): Promise<DiffRender> {
   const { result, resolve } = await withImages(

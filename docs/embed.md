@@ -170,6 +170,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the file. |
 | `restrictHtml` | `false` | As for the viewer: the raw HTML of the document is restricted in the exported file too. |
 | `compareWith`, `compareLabel` | | As for the viewer: the exported file shows the differences from `compareWith`, with a bar that hides and shows them. |
+| `omitDetails` | `false` | Leaves the ranges of the detailed design (`<!-- detail -->`) out of the file, rather than folding them, as `--no-details` of the command line: their headings are not in its table of contents, and the arrows and links to them are no longer linked. Not with `compareWith` (`exportHtml` rejects). |
 | `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | as for the viewer | As for the viewer (see [Options](#options)), for the exported file. |
 
 ## Styles

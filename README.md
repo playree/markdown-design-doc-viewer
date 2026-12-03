@@ -377,6 +377,7 @@ SELECT user_id, password_hash FROM users WHERE login_id = $1;
 - In the editor, `<!-- ` at the start of a line completes `detail`, `detail: label` and `detail:end`.
 - In the step descriptions beside a diagram, a range may fold a part of a step, or whole steps (their headings stay linked to the arrows). It must end in its column: before `<!-- link-headings:end -->` or the next diagram with `%% @link-headings`.
 - In exported HTML, a button at the bottom right of the page opens and folds them all; the ranges are folded when the page opens, unless `mdDesignDoc.showDetails` is on (`--details` on the command line). Printing prints them all.
+- **Export Design Doc as HTML without Details** (`--no-details` on the command line) leaves the ranges out of the exported file, for a file of the basic design only: their headings are not in its table of contents, and the arrows and links to them are no longer linked. It is exported without the differences from a revision.
 - A range that is not closed, a range inside another one, an end marker without its start, a range across the end of its column, and a marker in a list, blockquote, or raw HTML element are reported as warnings, and their content is shown as it is. Keep each raw HTML element wholly inside or outside the detail range.
 - On GitHub and in other viewers, the markers are comments, and the whole text is shown.
 

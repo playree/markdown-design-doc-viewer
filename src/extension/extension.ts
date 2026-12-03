@@ -35,6 +35,18 @@ export function activate(context: vscode.ExtensionContext): void {
     manager.show(uri, column);
   };
 
+  /** Export Design Doc as HTML, with or without the ranges of the detailed design. */
+  const exportCommand = (arg: unknown, omitDetails: boolean): Promise<void> | undefined => {
+    // From the preview's context menu, the argument is not the document but the preview has the focus. From the
+    // Design Docs view's, it is the node of the document.
+    const uri = arg instanceof vscode.Uri ? arg : (nodeUri(arg) ?? manager.activeUri() ?? targetUri(undefined));
+    if (!uri) {
+      void vscode.window.showWarningMessage(vscode.l10n.t('Open a Markdown file to export it.'));
+      return;
+    }
+    return exportHtml(manager, context.extensionUri, uri, { omitDetails });
+  };
+
   const designDocs = new DesignDocIndex();
   const designDocsPanel = new DesignDocsPanel(context.extensionUri, designDocs);
 
@@ -48,16 +60,8 @@ export function activate(context: vscode.ExtensionContext): void {
     registerSkillInstaller(context),
     vscode.commands.registerCommand('mdDesignDoc.openPreview', open(vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('mdDesignDoc.openPreviewToSide', open(vscode.ViewColumn.Beside)),
-    vscode.commands.registerCommand('mdDesignDoc.exportHtml', (arg: unknown) => {
-      // From the preview's context menu, the argument is not the document but the preview has the focus. From the
-      // Design Docs view's, it is the node of the document.
-      const uri = arg instanceof vscode.Uri ? arg : (nodeUri(arg) ?? manager.activeUri() ?? targetUri(undefined));
-      if (!uri) {
-        void vscode.window.showWarningMessage(vscode.l10n.t('Open a Markdown file to export it.'));
-        return;
-      }
-      return exportHtml(manager, context.extensionUri, uri);
-    }),
+    vscode.commands.registerCommand('mdDesignDoc.exportHtml', (arg: unknown) => exportCommand(arg, false)),
+    vscode.commands.registerCommand('mdDesignDoc.exportHtmlWithoutDetails', (arg: unknown) => exportCommand(arg, true)),
     vscode.commands.registerCommand('mdDesignDoc.compareWithRevision', (arg: unknown) => {
       // From the preview's title bar or context menu, the preview has the focus.
       const uri = arg instanceof vscode.Uri ? arg : (manager.activeUri() ?? targetUri(undefined));

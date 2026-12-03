@@ -34,6 +34,8 @@ Options:
                                tables shown as trees.
       --no-toc                 Do not show the table of contents at the right edge of the page.
       --details                Open the ranges of the detailed design (<!-- detail -->), else folded.
+      --no-details             Leave the ranges of the detailed design out, with the links to their headings
+                               (not with --details or --diff-base).
       --chrome <path>          Chrome or Chromium to render the diagrams with. Default: $CHROME_PATH, a Chromium of
                                the Playwright cache, or the Google Chrome installed on the system.
       --strict                 Fail when a document has a warning (a broken @ref, a misplaced marker, a note
@@ -90,6 +92,8 @@ export interface ExportOptions {
   headingNumbers: boolean;
   messageWrapWidth: number;
   frontMatter: boolean;
+  /** Leave the ranges of the detailed design out (`--no-details`). */
+  omitDetails: boolean;
   settings: ExportSettings;
   chrome?: string;
   strict: boolean;
@@ -152,6 +156,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
         'no-table-tree-highlight': { type: 'boolean' },
         'no-toc': { type: 'boolean' },
         details: { type: 'boolean' },
+        'no-details': { type: 'boolean' },
         chrome: { type: 'string' },
         strict: { type: 'boolean' },
         'diff-base': { type: 'string' },
@@ -199,6 +204,12 @@ export function parseCommandLine(args: string[], cwd: string): Command {
   if (values['diff-base'] !== undefined && values['diff-base'].trim() === '') {
     throw new UsageError('--diff-base must be a git revision.');
   }
+  if (values['no-details'] && values.details) {
+    throw new UsageError('--no-details cannot be used with --details.');
+  }
+  if (values['no-details'] && values['diff-base'] !== undefined) {
+    throw new UsageError('--no-details cannot be used with --diff-base.');
+  }
   if (values.index && values['out-dir'] === undefined) {
     throw new UsageError('--index requires --out-dir.');
   }
@@ -218,6 +229,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
     headingNumbers: !values['no-heading-numbers'],
     messageWrapWidth,
     frontMatter: !values['no-front-matter'],
+    omitDetails: values['no-details'] ?? false,
     settings: {
       limitContentWidth: !values['full-width'],
       stickyTableHeader: !values['no-sticky-table-header'],

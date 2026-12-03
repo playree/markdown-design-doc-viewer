@@ -321,6 +321,75 @@ describe('renderDocument with detail ranges', () => {
   });
 });
 
+describe('renderDocument with omitDetails', () => {
+  const omit = (source: string): string => renderDocument(md, source, { forExport: true, omitDetails: true });
+  const metas = (html: string): { messages: { text: string; target?: string }[] }[] =>
+    [...html.matchAll(/data-seqnotes-meta="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
+
+  it('leaves the ranges and their markers out, without bars', () => {
+    const html = omit(PAIRED);
+    expect(html).not.toContain('<details');
+    expect(html).not.toContain('詳細の説明');
+    expect(html).not.toContain('応答の詳細');
+    expect(html).not.toContain('<h3 id="sn-応答">');
+    expect(html).not.toContain('<!-- detail');
+    expect(html).toContain('基本の説明');
+    expect(html).toContain('<h3 id="sn-照合">照合</h3>');
+    // The column of the steps is closed as before, and what follows it is kept.
+    expect(html).toContain('<p>基本の説明</p>\n</div></div>\n<!-- link-headings:end -->\n<p>後書き</p>');
+  });
+
+  it('unlinks the arrows linked to a heading left out', () => {
+    const [meta] = metas(omit(PAIRED));
+    expect(meta.messages.map((m) => [m.text, m.target])).toEqual([
+      ['照合', 'sn-照合'],
+      ['応答', undefined],
+    ]);
+    // Linked as before without omitDetails.
+    expect(metas(renderDocument(md, PAIRED, { forExport: true }))[0].messages[1].target).toBe('sn-応答');
+  });
+
+  it('leaves the links to a heading left out as their text', () => {
+    const html = omit(
+      doc('## Kept', '', 'See [the detail](#removed), [its id](#sn-removed), [kept](#kept) and [a site](https://example.com).', '', '<!-- detail -->', '## Removed', '', 'x'),
+    );
+    expect(html).toContain('See the detail, its id, <a href="#kept">kept</a> and <a href="https://example.com">a site</a>.');
+    expect(html).not.toContain('Removed');
+  });
+
+  it('tells the headings with the same text by their ids', () => {
+    const html = omit(doc('[first](#same) [second](#same-1)', '', '## Same', '', '<!-- detail -->', '## Same', '', 'x'));
+    expect(html).toContain('<a href="#same">first</a> second');
+  });
+
+  it('leaves out the footnotes only referred to in the ranges, and numbers the others again', () => {
+    const html = omit(
+      doc('Text[^a].', '', '<!-- detail -->', 'Detail[^c] and again[^a].', '<!-- detail:end -->', '', 'Last[^b].', '', '[^a]: Note A', '[^b]: Note B', '[^c]: Note C'),
+    );
+    expect(html).not.toContain('Note C');
+    expect(html).toContain('Text<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup>.');
+    expect(html).toContain('Last<sup class="footnote-ref"><a href="#fn2" id="fnref2">[2]</a></sup>.');
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note A <a href="#fnref1" class="footnote-backref">');
+    expect(html).toContain('<li id="fn2" class="footnote-item"><p>Note B <a href="#fnref2" class="footnote-backref">');
+    // Not the back link of the reference left out.
+    expect(html).not.toContain('fnref1:1');
+    expect(html).not.toContain('fn3');
+  });
+
+  it('keeps a footnote referred to by a footnote kept', () => {
+    const html = omit(doc('Text[^b].', '', '<!-- detail -->', 'Detail[^a].', '<!-- detail:end -->', '', '[^a]: Note A', '[^b]: Note B[^c]', '[^c]: Note C'));
+    expect(html).not.toContain('Note A');
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note B<sup class="footnote-ref"><a href="#fn2" id="fnref2">[2]</a></sup>');
+    expect(html).toContain('<li id="fn2" class="footnote-item"><p>Note C');
+  });
+
+  it('leaves the list of footnotes out when they are all in the ranges', () => {
+    const html = omit(doc('Text.', '', '<!-- detail -->', 'Detail[^a].', '<!-- detail:end -->', '', '[^a]: Note A'));
+    expect(html).not.toContain('footnotes');
+    expect(html).toContain('<p>Text.</p>');
+  });
+});
+
 describe('collectIssues of detail markers', () => {
   it('reports the problems of the markers', () => {
     expect(collectIssues(md, doc('<!-- detail -->', 'text', '', '<!-- detail:end -->', '', '<!-- detail:end -->'))).toEqual([

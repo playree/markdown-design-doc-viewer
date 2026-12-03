@@ -87,6 +87,7 @@ describe('parseCommandLine', () => {
       headingNumbers: true,
       messageWrapWidth: 40,
       frontMatter: true,
+      omitDetails: false,
       settings: { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: true, showDetails: false },
       chrome: undefined,
       strict: false,
@@ -112,6 +113,7 @@ describe('parseCommandLine', () => {
       headingNumbers: false,
       messageWrapWidth: 0,
       frontMatter: false,
+      omitDetails: false,
       settings: { limitContentWidth: false, stickyTableHeader: false, tableTreeHighlight: false, splitMinWidth: 800, toc: false, showDetails: true },
       chrome: join(cwd, 'chrome'),
       strict: true,
@@ -124,6 +126,10 @@ describe('parseCommandLine', () => {
   it('reads the revision to compare with', () => {
     expect(parseCommandLine(['export', 'a.md', '--diff-base', 'v1.0'], cwd)).toMatchObject({ diffBase: 'v1.0' });
     expect(parseCommandLine(['export', 'a.md'], cwd)).toMatchObject({ diffBase: undefined });
+  });
+
+  it('leaves the details out with --no-details', () => {
+    expect(parseCommandLine(['export', 'a.md', '--no-details'], cwd)).toMatchObject({ omitDetails: true, settings: { showDetails: false } });
   });
 
   it('rejects a width of the labels that is not a whole number of characters', () => {
@@ -153,6 +159,8 @@ describe('parseCommandLine', () => {
     [['export', 'a.md', '-o', 'out', '--index-title', 'Docs']],
     [['export', 'a.md', '-o', 'out', '--index-design-docs']],
     [['export', 'a.md', '--diff-base', ' ']],
+    [['export', 'a.md', '--no-details', '--details']],
+    [['export', 'a.md', '--no-details', '--diff-base', 'v1.0']],
   ])('rejects %j', (args) => {
     expect(() => parseCommandLine(args, cwd)).toThrow(UsageError);
   });

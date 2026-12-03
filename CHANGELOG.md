@@ -9,6 +9,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 - The `group` table option makes rows with a single nonempty cell into foldable headings with row counts. It works with `level=` and `merge=` and in exported HTML. See [Tables of items](README.md#tables-of-items).
 - The table of contents also lists h4 and h5 headings.
 - The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
+- HTML export without the ranges of the detailed design, for a file of the basic design only: **Export Design Doc as HTML without Details**, `--no-details` on the command line, and `omitDetails` of `exportHtml` in the embeddable viewer. Their headings are not in the table of contents, the arrows and links to them are no longer linked, and the footnotes referred to only in them are left out. See [Folding the detailed design](README.md#folding-the-detailed-design).
 
 ## 1.5.8
 

@@ -925,6 +925,8 @@ const pendingExports = new Map<number, { resolve: (body: string) => void; reject
 let exporting = false;
 /** File > Export as HTML..., enabled when the window shows a document (rendered by the webview, once it is ready). */
 let exportItem: MenuItem | undefined;
+/** File > Export as HTML without Details..., enabled with `exportItem`. */
+let exportWithoutDetailsItem: MenuItem | undefined;
 
 function canExport(): boolean {
   return ready && current !== undefined && missing !== current.path && !exporting;
@@ -932,6 +934,7 @@ function canExport(): boolean {
 
 function updateExportItem(): void {
   void exportItem?.setEnabled(canExport());
+  void exportWithoutDetailsItem?.setEnabled(canExport());
 }
 
 /**
@@ -1008,17 +1011,21 @@ function readAsset(name: string): Promise<string> {
   return asset;
 }
 
-/** Asks where to export the document, and writes its HTML file there. Returns that file, or undefined when canceled. */
-async function writeExport(doc: OpenedDocument): Promise<string | undefined> {
+/**
+ * Asks where to export the document, and writes its HTML file there. Returns that file, or undefined when canceled. Without
+ * the ranges of the detailed design (`omitDetails`), it is exported without the differences of the commit it is compared with.
+ */
+async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<string | undefined> {
   // Chosen in a dialog of the app (not of the webview), which writes only to that file (write_export, open_export).
-  const target = await invoke<string | null>('choose_export_target', { dir: doc.dir, name: exportFileName(doc.name), title: t('Export Design Doc as HTML') });
+  const title = t(omitDetails ? 'Export Design Doc as HTML without Details' : 'Export Design Doc as HTML');
+  const target = await invoke<string | null>('choose_export_target', { dir: doc.dir, name: exportFileName(doc.name), title });
   if (!target) {
     return undefined;
   }
   const env = { t, ...renderSettings(), wireframes: await readWireframes(doc, wireframeSources(md.parse(doc.text, {}))) };
   const image = (src: string): Promise<string> => exportedImage(doc.dir, src, target);
   // With the differences from the commit it is compared with, if any, as the window shows it.
-  const compared = comparison?.path === doc.path ? comparison : undefined;
+  const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
   let html: string;
   let diff: DiffView | undefined;
   if (compared) {
@@ -1026,7 +1033,7 @@ async function writeExport(doc: OpenedDocument): Promise<string | undefined> {
     html = result.html;
     diff = { label: compared.exportLabel, old: result.old, stats: result.stats };
   } else {
-    html = await renderForExport(md, doc.text, env, image);
+    html = await renderForExport(md, doc.text, { ...env, omitDetails }, image);
   }
   const [body, style, exportStyle, script] = await Promise.all([renderInWebview(html, diff), readAsset('webview.css'), readAsset('export.css'), readAsset('export.js')]);
   const page = exportPage({
@@ -1049,7 +1056,7 @@ async function writeExport(doc: OpenedDocument): Promise<string | undefined> {
  * Exports the document of the window to a single HTML file: the diagrams as rendered by the webview (light theme),
  * the images embedded, and a small script for the side-by-side layout and the arrow ⇔ step highlighting.
  */
-async function exportHtml(): Promise<void> {
+async function exportHtml(omitDetails = false): Promise<void> {
   const doc = current;
   if (!doc || !canExport()) {
     return;
@@ -1058,7 +1065,7 @@ async function exportHtml(): Promise<void> {
   updateExportItem();
   let target: string | undefined;
   try {
-    target = await writeExport(doc);
+    target = await writeExport(doc, omitDetails);
   } catch (error) {
     await message(t('Could not export the design doc: {0}', reason(error)), { title: APP_NAME, kind: 'error' });
   } finally {
@@ -1307,6 +1314,7 @@ async function setUpMenu(): Promise<void> {
   }
   const separator = () => PredefinedMenuItem.new({ item: 'Separator' });
   exportItem = await MenuItem.new({ text: label('&Export as HTML...'), enabled: canExport(), action: () => void exportHtml() });
+  exportWithoutDetailsItem = await MenuItem.new({ text: label('Export as HTML without &Details...'), enabled: canExport(), action: () => void exportHtml(true) });
   const listed = recentFiles;
   recentMenu = await Submenu.new({ text: label('Open Recen&t'), items: await recentMenuItems() });
   if (recentFiles !== listed) {
@@ -1336,6 +1344,7 @@ async function setUpMenu(): Promise<void> {
       }),
       await separator(),
       exportItem,
+      exportWithoutDetailsItem,
       await separator(),
       // This window: the others stay open (the app ends with its last window).
       await MenuItem.new({ text: label('&Close'), accelerator: 'CmdOrCtrl+W', action: () => void appWindow.close() }),

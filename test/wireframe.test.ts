@@ -171,6 +171,22 @@ describe('wireframes in a document', () => {
     expect(html).toContain('<div class="seqnotes-pair" data-diagram="0"><div class="seqnotes-seq-col"><div class="seqnotes-wireframe"');
   });
 
+  it('unlinks the parts whose rows and headings are left out with the detailed design', () => {
+    const source = SAMPLE.replace('<!-- table: item=No -->', '<!-- detail -->\n<!-- table: item=No -->')
+      .replace('| 5 | Remember me |\n', '| 5 | Remember me |\n<!-- detail:end -->\n')
+      .replace('## Reset the password', '<!-- detail -->\n## Reset the password');
+    const html = renderDocument(md, source, { wireframes: FILES, forExport: true, omitDetails: true });
+    const meta = JSON.parse(/data-seqnotes-meta="([^"]*)"/.exec(html)![1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')) as { messages: { text: string; target?: string }[] };
+    expect(meta.messages.map((m) => [m.text, m.target])).toEqual([
+      ['1', undefined],
+      ['2', undefined],
+      ['3', hid('3. Log in')],
+      ['4', undefined],
+    ]);
+    expect(html).not.toContain('<table');
+    expect(html).not.toContain('Reset the password</h2>');
+  });
+
   it('lays out a stacked wireframe below its overview', () => {
     const html = renderDocument(md, doc('<!-- wireframe: link-headings stacked -->', '![Login](screens/login.html)', '', '## 1. ID'), { wireframes: FILES });
     expect(html).toContain('<div class="seqnotes-pair seqnotes-pair-stacked" data-diagram="0">');
