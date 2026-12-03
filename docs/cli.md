@@ -51,7 +51,7 @@ md-design-doc export docs -o site
 | `--no-front-matter` | Hide the YAML front matter (shown as a table of metadata, or as a header with `type: design_doc`). |
 | `--no-sticky-table-header` | Do not keep the header row of a long table at the top while scrolling. |
 | `--no-table-tree-highlight` | Do not highlight the parents and children of the row under the pointer in the tables shown as trees (`level=` of the table options). |
-| `--no-toc` | Do not show the table of contents (headings h1-h3) that opens when hovering the right edge of the page. |
+| `--no-toc` | Do not show the table of contents (headings h1-h5) that opens when hovering the right edge of the page. |
 | `--details` | Open the ranges of the detailed design (`<!-- detail -->`) when the page is opened. By default, each of them is folded into a bar that opens it when clicked; a button at the bottom right of the page opens and folds them all. |
 | `--chrome <path>` | Chrome or Chromium to render the diagrams with. |
 | `--strict` | Fail when a document has a warning: a link warning (a broken `@ref`, a misplaced marker, or a label of a note defined twice or not found by a jump), table options that cannot be applied, or a selector of the parts of a wireframe (`item.<number>=`) that matches nothing. Arrows and headings that are only not linked do not fail. |
