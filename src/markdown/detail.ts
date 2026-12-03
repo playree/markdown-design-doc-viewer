@@ -283,7 +283,7 @@ type FootnoteMeta = { id: number; subId?: number };
  * Leaves the ranges of the detailed design out of an exported file (`omitDetails`): returns the indexes of the tokens
  * not to render (the ranges with their markers, and the footnotes only they refer to), after taking out what would point
  * into them. The arrows (nodes, parts of wireframes) linked to a heading or row left out are no longer linked, a link
- * written to a heading left out is left as its text, and the footnotes left are numbered again from 1. The tokens are
+ * written in Markdown to a heading left out is left as its text, and the footnotes left are numbered again from 1. The tokens are
  * changed (`tokens` and `diagrams` are those of one rendering).
  */
 export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[], diagrams: readonly DiagramInfo[]): Set<number> {
@@ -387,30 +387,33 @@ function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): vo
     }
   }
 
-  /** The references kept, as `id:subId`, and the footnotes they refer to, found from the text kept and then from those footnotes. */
-  const refs = new Set<string>();
-  const used = new Set<number>();
+  /** The references kept (their `subId`s) of the footnotes they refer to, found from the text kept and then from those footnotes. */
+  const refs = new Map<number, number[]>();
   const queue = tokens.slice(0, block).filter((_, i) => !omitted.has(i));
   while (queue.length > 0) {
     for (const ref of footnoteRefs(queue.shift()!)) {
       const { id, subId } = ref.meta as FootnoteMeta;
-      refs.add(`${id}:${subId ?? 0}`);
-      if (!used.has(id)) {
-        used.add(id);
+      if (!refs.has(id)) {
+        refs.set(id, []);
         queue.push(...(items.get(id) ?? []).map((i) => tokens[i]));
       }
+      refs.get(id)!.push(subId ?? 0);
     }
   }
 
-  const numbers = new Map([...items.keys()].filter((id) => used.has(id)).map((id, n) => [id, n]));
+  // The footnotes and their references are numbered again in their order: a reference numbered after one left out
+  // would otherwise show its number (`[1:1]`) as if there were several.
+  const numbers = new Map([...items.keys()].filter((id) => refs.has(id)).map((id, n) => [id, n]));
+  const subNumbers = new Map([...refs].map(([id, subs]) => [id, new Map([...subs].sort((a, b) => a - b).map((sub, n) => [sub, n]))]));
   const renumber = (token: Token): void => {
     const meta = token.meta as FootnoteMeta;
-    token.meta = { ...meta, id: numbers.get(meta.id) };
+    const subId = token.type === 'footnote_open' ? meta.subId : subNumbers.get(meta.id)?.get(meta.subId ?? 0);
+    token.meta = { ...meta, id: numbers.get(meta.id), subId };
   };
   for (const [id, indexes] of items) {
     for (const i of indexes) {
       const token = tokens[i];
-      if (!used.has(id) || (token.type === 'footnote_anchor' && !refs.has(`${id}:${(token.meta as FootnoteMeta).subId ?? 0}`))) {
+      if (!refs.has(id) || (token.type === 'footnote_anchor' && !subNumbers.get(id)!.has((token.meta as FootnoteMeta).subId ?? 0))) {
         omitted.add(i);
       } else if (token.type === 'footnote_open' || token.type === 'footnote_anchor') {
         renumber(token);
@@ -420,7 +423,7 @@ function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): vo
   for (const token of tokens.filter((_, i) => !omitted.has(i))) {
     footnoteRefs(token).forEach(renumber);
   }
-  if (used.size === 0) {
+  if (refs.size === 0) {
     for (let i = block; i < tokens.length; i++) {
       omitted.add(i);
       if (tokens[i].type === 'footnote_block_close') {

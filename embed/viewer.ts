@@ -617,8 +617,8 @@ export interface ExportOptions
   title?: string;
   /**
    * Leaves the ranges of the detailed design (`<!-- detail -->`) out of the exported file, rather than folding them:
-   * their headings are not in the table of contents, and the arrows and links to them are no longer linked. Not with
-   * `compareWith` (an error). false by default.
+   * their headings are not in the table of contents, and the arrows and Markdown links to them are no longer linked.
+   * `showDetails` has no effect with it. Not with `compareWith` (an error). false by default.
    */
   omitDetails?: boolean;
   /**

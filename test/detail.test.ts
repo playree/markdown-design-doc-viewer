@@ -376,6 +376,13 @@ describe('renderDocument with omitDetails', () => {
     expect(html).not.toContain('fn3');
   });
 
+  it('numbers the references kept of a footnote again', () => {
+    const html = omit(doc('<!-- detail -->', 'Detail[^a].', '<!-- detail:end -->', '', 'Text[^a] and[^a].', '', '[^a]: Note A'));
+    expect(html).toContain('Text<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup> and<sup class="footnote-ref"><a href="#fn1" id="fnref1:1">[1:1]</a></sup>.');
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note A <a href="#fnref1" class="footnote-backref">↩︎</a> <a href="#fnref1:1" class="footnote-backref">↩︎</a></p>');
+    expect(html).not.toContain('fnref1:2');
+  });
+
   it('keeps a footnote referred to by a footnote kept', () => {
     const html = omit(doc('Text[^b].', '', '<!-- detail -->', 'Detail[^a].', '<!-- detail:end -->', '', '[^a]: Note A', '[^b]: Note B[^c]', '[^c]: Note C'));
     expect(html).not.toContain('Note A');
