@@ -59,8 +59,8 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
   function build(enabled: boolean): void {
     const entries = enabled
       ? Array.from(root.querySelectorAll('h1, h2, h3, h4, h5'))
-          // Not those of the revision, gone from the document.
-          .filter((heading) => !heading.closest('[data-seqnotes-diff="deleted"]'))
+          // Diagram labels and headings deleted from the current revision are outside the document outline.
+          .filter((heading) => !heading.closest('svg, [data-seqnotes-diff="deleted"]'))
           .map((heading) => ({ heading, level: Number(heading.tagName[1]), text: headingText(heading) }))
           .filter((entry) => entry.text)
       : [];
