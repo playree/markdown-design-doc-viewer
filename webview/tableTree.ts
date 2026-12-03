@@ -1,5 +1,5 @@
 /**
- * Folding and highlighting of the rows of a table shown as a tree (`level=` of the table options in src/markdown/tables.ts),
+ * Folding of table groups, folding and highlighting of tree rows (`group=` and `level=` in src/markdown/tables.ts),
  * and the button showing a table with options as a plain table, shared by the preview (`preview.ts`) and exported HTML
  * (`export.ts`).
  */
@@ -8,6 +8,10 @@ const TOGGLE = '.seqnotes-tree-toggle';
 const FOLDED = 'seqnotes-tree-folded';
 /** Class of the rows hidden under a folded row. */
 const TREE_HIDDEN = 'seqnotes-tree-hidden';
+const GROUP = '.seqnotes-table-group';
+const GROUP_TOGGLE = '.seqnotes-table-group-toggle';
+const GROUP_FOLDED = 'seqnotes-table-group-folded';
+const GROUP_HIDDEN = 'seqnotes-group-hidden';
 const PLAIN_TOGGLE = '.seqnotes-table-plain-toggle';
 /** Class of a table shown as a plain table: all its columns, without the tree (in preview.css). */
 const PLAIN = 'seqnotes-table-plain';
@@ -20,28 +24,59 @@ const depthOf = (row: Element): number => {
   return Number.isInteger(depth) && depth >= 0 ? depth : 0;
 };
 
-/** The rows of the tree in a table (the body rows; also the deleted ones shown by the comparison with a revision). */
-const rowsOf = (table: Element): HTMLTableRowElement[] => Array.from(table.querySelectorAll<HTMLTableRowElement>(':scope > tbody > tr[data-seqnotes-depth]'));
+interface Section {
+  heading?: HTMLTableRowElement;
+  rows: HTMLTableRowElement[];
+}
 
-/** Hides the rows under a folded row, keeping the rows folded inside them folded when it is unfolded. */
-function updateRows(table: Element): void {
-  let foldedDepth = Infinity;
-  for (const row of rowsOf(table)) {
-    const depth = depthOf(row);
-    if (depth <= foldedDepth) {
-      foldedDepth = Infinity;
+/** Divides the body at its group headings, including deleted rows when comparing with a revision. */
+function sectionsOf(table: Element): Section[] {
+  const sections: Section[] = [];
+  for (const body of table.querySelectorAll<HTMLTableSectionElement>(':scope > tbody')) {
+    let section: Section = { rows: [] };
+    sections.push(section);
+    for (const row of body.rows) {
+      if (row.matches(GROUP)) {
+        section = { heading: row, rows: [] };
+        sections.push(section);
+      } else {
+        section.rows.push(row);
+      }
     }
-    const hidden = depth > foldedDepth;
-    row.classList.toggle(TREE_HIDDEN, hidden);
-    if (!hidden && row.classList.contains(FOLDED)) {
-      foldedDepth = depth;
+  }
+  return sections;
+}
+
+const treeRows = (rows: HTMLTableRowElement[]): HTMLTableRowElement[] =>
+  rows.filter((row) => row.hasAttribute('data-seqnotes-depth'));
+
+/** Updates the two kinds of folding independently, so expanding a group preserves its tree folds. */
+function updateRows(table: Element): void {
+  for (const { heading, rows } of sectionsOf(table)) {
+    if (heading) {
+      const folded = heading.classList.contains(GROUP_FOLDED);
+      rows.forEach((row) => row.classList.toggle(GROUP_HIDDEN, folded));
+    }
+    let foldedDepth = Infinity;
+    for (const row of treeRows(rows)) {
+      const depth = depthOf(row);
+      if (depth <= foldedDepth) {
+        foldedDepth = Infinity;
+      }
+      const hidden = depth > foldedDepth;
+      row.classList.toggle(TREE_HIDDEN, hidden);
+      if (!hidden && row.classList.contains(FOLDED)) {
+        foldedDepth = depth;
+      }
     }
   }
 }
 
+const foldedClass = (row: Element): string => row.matches(GROUP) ? GROUP_FOLDED : FOLDED;
+
 function setFolded(row: Element, folded: boolean): void {
-  row.classList.toggle(FOLDED, folded);
-  row.querySelector(TOGGLE)?.setAttribute('aria-expanded', String(!folded));
+  row.classList.toggle(foldedClass(row), folded);
+  row.querySelector(row.matches(GROUP) ? GROUP_TOGGLE : TOGGLE)?.setAttribute('aria-expanded', String(!folded));
 }
 
 /** The ancestors and descendants of a row. */
@@ -50,7 +85,8 @@ function relatives(row: HTMLTableRowElement): HTMLTableRowElement[] {
   if (!table) {
     return [];
   }
-  const rows = rowsOf(table);
+  const section = sectionsOf(table).find(({ rows }) => rows.includes(row));
+  const rows = treeRows(section?.rows ?? []);
   const index = rows.indexOf(row);
   const depth = depthOf(row);
   const related: HTMLTableRowElement[] = [];
@@ -69,7 +105,40 @@ function relatives(row: HTMLTableRowElement): HTMLTableRowElement[] {
 
 /** Whether `el` is in a row hidden under a folded row (shown in a plain table). */
 export function isFoldedAway(el: Element): boolean {
-  return el.closest(`.${TREE_HIDDEN}`) !== null && el.closest(`.${PLAIN}`) === null;
+  const row = el.closest(`.${TREE_HIDDEN}, .${GROUP_HIDDEN}`);
+  return row !== null && !row.closest('table')?.classList.contains(PLAIN);
+}
+
+/** Folded ancestors, from the innermost tree row to the group heading. */
+function foldedOwnersOf(el: Element): Element[] {
+  const row = el.closest<HTMLTableRowElement>(`tr.${TREE_HIDDEN}, tr.${GROUP_HIDDEN}`);
+  const table = row?.closest('table');
+  if (!row || !table || table.classList.contains(PLAIN)) {
+    return [];
+  }
+  const owners = row.classList.contains(TREE_HIDDEN)
+    ? relatives(row).filter((other) => depthOf(other) < depthOf(row) && other.classList.contains(FOLDED))
+    : [];
+  if (row.classList.contains(GROUP_HIDDEN)) {
+    const heading = sectionsOf(table).find(({ rows }) => rows.includes(row))?.heading;
+    if (heading) {
+      owners.push(heading);
+    }
+  }
+  return owners;
+}
+
+/** The visible heading or tree parent that stands for a hidden row. */
+export function tableRowShownAt(el: Element): Element {
+  return foldedOwnersOf(el).at(-1) ?? el;
+}
+
+export function revealTableRow(el: Element): void {
+  const owners = foldedOwnersOf(el);
+  if (owners.length > 0) {
+    owners.forEach((row) => setFolded(row, false));
+    updateRows(owners[0].closest('table')!);
+  }
 }
 
 function setPlain(table: Element, plain: boolean): void {
@@ -77,7 +146,7 @@ function setPlain(table: Element, plain: boolean): void {
   table.querySelector(PLAIN_TOGGLE)?.setAttribute('aria-pressed', String(plain));
 }
 
-/** Sets up the tables shown as trees in `root`. Its listeners are removed when `signal` aborts. */
+/** Sets up the groups, trees and plain-view buttons in `root`. Its listeners are removed when `signal` aborts. */
 export function setupTableTree(root: HTMLElement, signal?: AbortSignal): void {
   // In the capture phase, so that the click on the buttons does not also go to the handlers of the preview
   // (e.g. a double click jumping to the editor).
@@ -92,14 +161,17 @@ export function setupTableTree(root: HTMLElement, signal?: AbortSignal): void {
       }
       return;
     }
-    const row = target.closest(TOGGLE)?.closest('tr');
-    if (!row) {
+    const group = target.closest(GROUP);
+    const control = target.closest('a, button, input, label, select, textarea, summary, [contenteditable]');
+    const row = target.closest(TOGGLE)?.closest('tr') ?? (control && !control.matches(GROUP_TOGGLE) ? null : group);
+    const rowTable = row?.closest('table');
+    if (!row || !rowTable) {
       return;
     }
     e.stopPropagation();
     if (e.type === 'click') {
-      setFolded(row, !row.classList.contains(FOLDED));
-      updateRows(row.closest('table')!);
+      setFolded(row, !row.classList.contains(foldedClass(row)));
+      updateRows(rowTable);
     }
   };
   root.addEventListener('click', onToggle, { capture: true, signal });
@@ -135,20 +207,35 @@ const tablesOf = (root: HTMLElement, selector: string): Element[] =>
   Array.from(root.querySelectorAll(selector)).filter((table) => !table.closest('[data-seqnotes-diff="deleted"]'));
 
 /**
- * The rows of the trees in `root` with their keys: the table (among those of the document, not the deleted ones shown by
- * the comparison) and the names of the row and its ancestors, which stay the same while other rows are edited.
+ * Group headings and the rows of the trees with their keys: the table, the group and the names of the row and its ancestors.
  */
 function keyedRows(root: HTMLElement): { table: Element; row: HTMLTableRowElement; key: string }[] {
-  return tablesOf(root, '.seqnotes-tree-table').flatMap((table, index) => {
-    // The ancestors of the row, with their depths: those not above it are left out, even when the depths skip some.
-    const path: { depth: number; name: string }[] = [];
-    return rowsOf(table).map((row) => {
-      const depth = depthOf(row);
-      while (path.length > 0 && path[path.length - 1].depth >= depth) {
-        path.pop();
+  return tablesOf(root, '.seqnotes-item-table').flatMap((table, index) => {
+    const occurrences = new Map<string, number>();
+    return sectionsOf(table).flatMap(({ heading, rows }) => {
+      if (heading?.classList.contains('seqnotes-table-group-deleted')) {
+        return [];
       }
-      path.push({ depth, name: nameOf(row) });
-      return { table, row, key: [index, ...path.map((p) => p.name)].join('\n') };
+      const value = heading?.getAttribute('data-seqnotes-group') ?? '';
+      const occurrence = (occurrences.get(value) ?? 0) + 1;
+      const group = heading ? [value, occurrence] : null;
+      if (heading) {
+        occurrences.set(value, occurrence);
+      }
+      const keyed = heading ? [{ table, row: heading, key: JSON.stringify([index, group]) }] : [];
+      const path: { depth: number; name: string }[] = [];
+      for (const row of treeRows(rows)) {
+        if (row.dataset.seqnotesDiff === 'deleted') {
+          continue;
+        }
+        const depth = depthOf(row);
+        while (path.length > 0 && path[path.length - 1].depth >= depth) {
+          path.pop();
+        }
+        path.push({ depth, name: nameOf(row) });
+        keyed.push({ table, row, key: JSON.stringify([index, group, ...path.map((p) => p.name)]) });
+      }
+      return keyed;
     });
   });
 }
@@ -162,7 +249,7 @@ function nameOf(row: Element): string {
 
 /** Keys of the folded rows in `root`, to fold them again after its content is replaced (`restoreFolded`). */
 export function foldedRows(root: HTMLElement): Set<string> {
-  return new Set(keyedRows(root).flatMap(({ row, key }) => (row.classList.contains(FOLDED) ? [key] : [])));
+  return new Set(keyedRows(root).flatMap(({ row, key }) => (row.classList.contains(foldedClass(row)) ? [key] : [])));
 }
 
 export function restoreFolded(root: HTMLElement, keys: Set<string>): void {
@@ -171,7 +258,7 @@ export function restoreFolded(root: HTMLElement, keys: Set<string>): void {
   }
   const changed = new Set<Element>();
   for (const { table, row, key } of keyedRows(root)) {
-    if (row.classList.contains('seqnotes-tree-parent') && keys.has(key)) {
+    if (row.matches(`${GROUP}, .seqnotes-tree-parent`) && keys.has(key)) {
       setFolded(row, true);
       changed.add(table);
     }

@@ -13,6 +13,32 @@ owner: order-team
 Long tables keep their header row at the top of the preview while scrolling through them.
 The table of other metadata folded under the header above has no header row, so nothing stays at the top for it when it is opened.
 
+## Checkout screen fields
+
+Click a group heading to fold its rows. The button at the right of the table header shows the original table.
+
+<!-- table: group=Screen merge=Field,"Element name" -->
+| No | Screen | Field | Element name | Required |
+|---|---|---|---|---|
+| 1 | Order confirmation | Product name | `itemName` | Yes |
+| 2 | Order confirmation | Total | `totalPrice` | Yes |
+| 3 | Payment | Card number | `cardNumber` | Yes |
+| 4 | Payment | Error message | `errorMessage` | No |
+
+## Checkout message fields
+
+Fold a tree row, then fold and expand its group. The tree row stays folded.
+
+<!-- table: group=Message level=Level merge=Field,"Physical name" -->
+| Level | Message | Field | Physical name | Type |
+|---|---|---|---|---|
+| 1 | Request | Order | `order` | Object |
+| 2 | Request | Order ID | `orderId` | String |
+| 2 | Request | Total | `total` | Integer |
+| 1 | Response | Order | `order` | Object |
+| 2 | Response | Order ID | `orderId` | String |
+| 2 | Response | Status | `status` | String |
+
 ## Error codes
 
 | Code | HTTP status | Meaning | Client action |

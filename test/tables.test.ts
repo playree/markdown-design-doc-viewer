@@ -87,7 +87,7 @@ describe('table options', () => {
     expect(render(...table('merge=項目名,物理名'))).toContain('<th class="seqnotes-table-plain-cell">説明<button ');
     // Not to the hidden level when it is the last column.
     const html = render('<!-- table: level=L -->', '| Name | L |', '|---|---|', '| a | 1 |', '| b | 2 |');
-    expect(html).toContain('<th class="seqnotes-table-plain-cell seqnotes-tree-head">Name<button ');
+    expect(html).toContain('<th class="seqnotes-tree-head seqnotes-table-plain-cell">Name<button ');
     // Nor to a table whose options are not applied.
     expect(render('<!-- table: merge=a,x -->', '| a | b |', '|---|---|', '| 1 | 2 |')).not.toContain('seqnotes-');
   });
@@ -137,7 +137,7 @@ describe('table options', () => {
     const messages = [
       'No column "x" in the table.',
       'Write two or more columns to merge: "merge=<column>,<column>".',
-      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>" or "item=<column>".',
+      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>", "group=<column>" or "item=<column>".',
     ];
     expect(collectIssues(md, source)).toEqual([
       ...messages.map((message) => ({ line: 0, message, severity: 'warning' })),
@@ -173,5 +173,95 @@ describe('table options', () => {
     expect(html).toMatch(/<tr data-seqnotes-depth="1" data-seqnotes-diff="deleted">\n<td>12<\/td>\n<td class="seqnotes-cell-hidden">2<\/td>\n<td class="seqnotes-tree-cell"/);
     expect(html).toMatch(/<tr data-seqnotes-depth="1" data-line="\d+" data-seqnotes-diff="added">\n<td>14<\/td>/);
     expect(html).not.toContain('<td>1</td>');
+  });
+});
+
+describe('group=', () => {
+  const table = (...rows: string[]): string => doc('<!-- table: group=Screen -->', '| Screen | Item |', '|---|---|', ...rows);
+
+  it('groups consecutive values in order without adding source lines', () => {
+    const html = renderDocument(md, table('| **Order** | Name |', '| **Order** | Total |', '| | Note |', '| **Order** | Status |'));
+    expect(html).toContain('class="seqnotes-item-table seqnotes-group-table"');
+    expect(html.match(/<tr class="seqnotes-table-group" data-seqnotes-group="[^"]*">/g)).toEqual([
+      '<tr class="seqnotes-table-group" data-seqnotes-group="**Order**">',
+      '<tr class="seqnotes-table-group" data-seqnotes-group="">',
+      '<tr class="seqnotes-table-group" data-seqnotes-group="**Order**">',
+    ]);
+    expect(html.match(/<td colspan="1" class="seqnotes-table-group-cell">/g)).toHaveLength(3);
+    expect(html.match(/seqnotes-table-group-count">\d/g)).toEqual(['seqnotes-table-group-count">2', 'seqnotes-table-group-count">1', 'seqnotes-table-group-count">1']);
+    expect(html.match(/<t[hd] class="seqnotes-cell-hidden">/g)).toHaveLength(5);
+    expect(html.match(PLAIN_TOGGLE)).toHaveLength(1);
+    expect(html).toMatch(/<strong>Order<\/strong><span class="seqnotes-table-group-count">2<\/span>[^]*?<tr data-line="3">/);
+    expect(html).toContain('aria-expanded="true" aria-label="Rows of the group"');
+  });
+
+  it('keeps the plain-table button even if the group is the only column', () => {
+    const html = render('<!-- table: group=Screen -->', '| Screen |', '|---|', '| Order |');
+    expect(html).toContain('<th class="seqnotes-cell-hidden seqnotes-table-plain-cell seqnotes-group-only-head"><span class="seqnotes-group-only-label">Screen</span>');
+    expect(html.match(PLAIN_TOGGLE)).toHaveLength(1);
+    expect(html).toContain('<td colspan="1"');
+  });
+
+  it('lays out each tree independently and draws it in the merged column beside the hidden group column', () => {
+    const html = render(
+      '<!-- table: group=Screen level=L merge=Item,Name -->',
+      '| L | Screen | Item | Name | Required |',
+      '|---|---|---|---|---|',
+      '| 1 | Order | Address | address | Yes |',
+      '| 2 | Order | Street | street | Yes |',
+      '| 2 | Payment | Card | card | Yes |',
+      '| 3 | Payment | Number | number | Yes |',
+    );
+    expect(guidesOf(html)).toEqual(['stem', 'elbow', 'stem', 'elbow']);
+    expect(html.match(/data-seqnotes-depth="\d"/g)).toEqual([
+      'data-seqnotes-depth="0"', 'data-seqnotes-depth="1"', 'data-seqnotes-depth="0"', 'data-seqnotes-depth="1"',
+    ]);
+    expect(html.match(/<td colspan="2" class="seqnotes-table-group-cell">/g)).toHaveLength(2);
+    expect(html).toContain('<th class="seqnotes-tree-head"><span class="seqnotes-cell-main">Item</span><span class="seqnotes-cell-sub">Name</span>');
+  });
+
+  it('draws the tree to the left if the group and level occupy the final columns', () => {
+    const html = render('<!-- table: group=Screen level=L -->', '| Item | Screen | L |', '|---|---|---|', '| Order | A | 1 |', '| Total | A | 2 |');
+    expect(html).toContain('<th class="seqnotes-tree-head seqnotes-table-plain-cell">Item');
+    expect(guidesOf(html)).toEqual(['stem', 'elbow']);
+  });
+
+  it.each([
+    ['group=Missing', 'No column "Missing" in the table.'],
+    ['group=Screen level=Screen', 'Column "Screen" is given twice in the table options.'],
+    ['merge=Item,Screen group=Screen', 'Column "Screen" is given twice in the table options.'],
+    ['group=Screen item=Screen', 'Column "Screen" is given twice in the table options.'],
+    ['group=Screen group=Item', 'Write "group=" only once in the table options.'],
+    ['group=', 'Write one column for the groups: "group=<column>".'],
+    ['group=Screen,Item', 'Write one column for the groups: "group=<column>".'],
+  ])('warns about %s', (option, message) => {
+    const source = doc(`<!-- table: ${option} -->`, '| Screen | Item |', '|---|---|', '| 1 | Total |');
+    expect(collectIssues(md, source)).toEqual([{ line: 0, message, severity: 'warning' }]);
+    expect(renderDocument(md, source)).toContain('⚠ Line 1:');
+  });
+
+  it('keeps the last deleted row of a surviving group before the next group heading', () => {
+    const before = table('| Order | Name |', '| Order | Total |', '| Payment | Status |');
+    const after = table('| Order | Name |', '| Payment | Status |', '| Payment | Error |');
+    const { html, stats } = renderDiff(md, before, after);
+    expect(stats).toEqual({ added: 1, changed: 0, deleted: 1 });
+    expect(html.match(/class="seqnotes-table-group"/g)).toHaveLength(2);
+    expect(html).toMatch(/data-seqnotes-group="Order"[^]*?data-seqnotes-diff="deleted">\s*<td class="seqnotes-cell-hidden">Order<\/td>\s*<td>Total<\/td>[^]*?data-seqnotes-group="Payment"/);
+    expect(html).toMatch(/data-seqnotes-group="Payment"[^]*?seqnotes-table-group-count">2<[^]*?data-seqnotes-diff="added"/);
+  });
+
+  it('shows a deleted group with its own heading before the next group', () => {
+    const before = table('| Order | Name |', '| Payment | Status |', '| Payment | Error |', '| Review | Rating |');
+    const after = table('| Order | Name |', '| Review | Rating |');
+    const { html, stats } = renderDiff(md, before, after);
+    expect(stats).toEqual({ added: 0, changed: 0, deleted: 2 });
+    expect(html).toMatch(/seqnotes-table-group-deleted" data-seqnotes-group="Payment"[^]*?seqnotes-table-group-count">2<[^]*?data-seqnotes-diff="deleted"[^]*?data-seqnotes-diff="deleted"[^]*?data-seqnotes-group="Review"/);
+  });
+
+  it('keeps deleted group headings and rows in the table body when all rows are deleted', () => {
+    const before = table('| Order | Name |');
+    const { html, stats } = renderDiff(md, before, table());
+    expect(stats.deleted).toBe(1);
+    expect(html).toMatch(/<\/thead>\s*<tbody>\s*<tr class="seqnotes-table-group seqnotes-table-group-deleted"[^]*?data-seqnotes-diff="deleted"[^]*?<\/tbody>/);
   });
 });

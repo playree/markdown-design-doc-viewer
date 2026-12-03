@@ -2,6 +2,7 @@
  * The ranges of the detailed design (`<!-- detail -->`), rendered as `<details class="seqnotes-detail">` (render.ts):
  * opened or folded all at once (the setting `showDetails`), and opened when what they hide is shown.
  */
+import { revealTableRow } from './tableTree';
 
 export const DETAIL_SELECTOR = 'details.seqnotes-detail';
 
@@ -146,9 +147,10 @@ export function isHiddenByDetails(el: Element): boolean {
   return closedAround(el).length > 0;
 }
 
-/** Opens the closed `<details>` that hide `el` (`closedAround`), so that it can be scrolled to. */
+/** Opens the closed details and table rows that hide `el`, so it can be scrolled to. */
 export function revealHidden(el: Element): void {
   closedAround(el).forEach((details) => (details.open = true));
+  revealTableRow(el);
 }
 
 /**

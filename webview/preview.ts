@@ -529,7 +529,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     const filterFocus = filter && document.activeElement === filter ? { start: filter.selectionStart, end: filter.selectionEnd } : undefined;
     // The folded metadata of the header stays open while the document is edited.
     const metadataOpen = keep && root.querySelector<HTMLDetailsElement>('.seqnotes-doc-more')?.open === true;
-    // So do the folded rows of the tables shown as trees, and the tables shown as plain tables.
+    // So do the folded groups and tree rows, and the tables shown as plain tables.
     const folded = keep ? foldedRows(root) : new Set<string>();
     const plain = keep ? plainTables(root) : new Set<number>();
     // And the ranges of the detailed design opened or folded one by one.
@@ -1317,7 +1317,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     let found: HTMLElement | undefined;
     for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
       if (isFoldedAway(el)) {
-        // A row of a folded table: its folded parent before it is marked instead.
+        // Skip rows hidden by a folded group or tree row.
         continue;
       }
       if (!reveal && isHiddenByDetails(el)) {

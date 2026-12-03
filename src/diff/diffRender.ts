@@ -7,6 +7,7 @@ import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
 import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
+import { GROUPED_TABLE_COLUMNS, TABLE_ROW_GROUP, type TableRowGroup } from '../markdown/tables';
 import { similarity, wordSegmenter } from './textDiff';
 
 /** `data-seqnotes-diff` of a block. A changed one has `data-seqnotes-diff-old`, the index of the revision's block in `DiffRender.old`. */
@@ -267,6 +268,85 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   const wrapped = (mark: DiffMark, html: string): string => `<div class="seqnotes-diff-block" data-seqnotes-diff="${mark}">\n${html}</div>\n`;
 
   const renderBefore = (unit: Unit): string => md.renderer.render(beforeTokens.slice(unit.start, unit.end), md.options, beforeEnv);
+
+  /** Places removed rows within the group they belonged to, or under the heading of a removed group. */
+  const compareGroupedRows = (ops: Op[], rows: Unit[], table: Unit, columns: number): void => {
+    const oldGroup = (row: Unit): TableRowGroup | undefined => beforeTokens[row.start].meta?.[TABLE_ROW_GROUP] as TableRowGroup | undefined;
+    const newGroup = (index: number): TableRowGroup | undefined => afterTokens[index]?.meta?.[TABLE_ROW_GROUP] as TableRowGroup | undefined;
+    const ranges = new Map<TableRowGroup, { start: number; end: number }>();
+    for (const row of rows) {
+      const group = newGroup(row.start);
+      if (!group) {
+        continue;
+      }
+      const range = ranges.get(group);
+      if (range) {
+        range.end = row.end;
+      } else {
+        ranges.set(group, { start: row.start - group.heading.length, end: row.end });
+      }
+    }
+    const matches = new Map<TableRowGroup, Set<TableRowGroup>>();
+    for (const op of ops) {
+      if (op.type === 'equal' || op.type === 'changed') {
+        const old = oldGroup(op.before);
+        const next = newGroup(op.after.start);
+        if (old && next && old.value === next.value) {
+          const groups = matches.get(old) ?? new Set<TableRowGroup>();
+          groups.add(next);
+          matches.set(old, groups);
+        }
+      }
+    }
+
+    // A table without source body rows has no tbody to insert deletions into.
+    const end = ranges.size > 0 ? rows.at(-1)!.end : table.end - 1;
+    const removed = new Map<TableRowGroup, { at: number; rows: Token[] }>();
+    const place = (unit: Unit, rendered: Token, index: number, previous: Unit | undefined): void => {
+      const old = oldGroup(unit);
+      if (!old) {
+        insert(index, rendered);
+        return;
+      }
+      const next = newGroup(index);
+      const prior = previous && newGroup(previous.start);
+      const matched = matches.get(old);
+      const fits = (group: TableRowGroup): boolean => matched ? matched.has(group) : old.value === group.value;
+      if (next && fits(next)) {
+        insert(index, rendered);
+      } else if (prior && fits(prior)) {
+        insert(ranges.get(prior)!.end, rendered);
+      } else if (matched) {
+        insert(ranges.get(matched.values().next().value!)!.end, rendered);
+      } else {
+        const nextRange = next && ranges.get(next)!;
+        const at = nextRange ? (nextRange.start + next!.heading.length === index ? nextRange.start : nextRange.end) : end;
+        const group = removed.get(old) ?? { at, rows: [] as Token[] };
+        group.rows.push(rendered);
+        removed.set(old, group);
+      }
+    };
+
+    const bodyLevel = afterTokens[table.start].level + 1;
+    const needsBody = ranges.size === 0 && ops.some((op) => op.type === 'deleted' && oldGroup(op.before));
+    if (needsBody) {
+      insert(end, htmlToken('<tbody>\n', bodyLevel));
+    }
+    compare(ops, end, bodyLevel + 1, place);
+    // Insert these after deletions in surviving groups that end at the same position.
+    for (const [group, { at, rows: deleted }] of removed) {
+      group.heading[0].attrJoin('class', 'seqnotes-table-group-deleted');
+      group.heading[1].attrSet('colspan', String(columns));
+      insert(at, htmlToken(md.renderer.render(group.heading, md.options, beforeEnv), bodyLevel + 1));
+      for (const row of deleted) {
+        insert(at, row);
+      }
+    }
+    if (needsBody) {
+      insert(end, htmlToken('</tbody>\n', bodyLevel));
+    }
+  };
+
   const mark = (unit: Unit, value: DiffMark, oldIndex?: number): void => {
     const token = afterTokens[unit.start];
     if (isWrapped(token)) {
@@ -288,9 +368,13 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
 
   /** Marks the blocks of `after` against those of `before`, which are at `level` of their tokens. */
-  const compare = (ops: Op[], end: number, level: number): void => {
+  const compare = (
+    ops: Op[], end: number, level: number,
+    placeDeleted?: (unit: Unit, rendered: Token, index: number, previous: Unit | undefined) => void,
+  ): void => {
     // A deleted block goes before the block after it, or after the last block.
     let deleted: Unit[] = [];
+    let previous: Unit | undefined;
     const flushDeleted = (index: number): void => {
       const range = level === 0 ? detailsAt.get(index) : undefined;
       const endHeading = range?.end === index && range.heading !== undefined ? afterTokens[range.heading] : undefined;
@@ -312,7 +396,9 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
         const inDetail = range && endHeading
           ? detailOwner === endHeading || detailOwner === afterTokens[range.start]
           : detailOwners.has(unit.start);
-        if (range && !inDetail) {
+        if (placeDeleted) {
+          placeDeleted(unit, rendered, index, previous);
+        } else if (range && !inDetail) {
           // Keep basic design visible, and preserve the order of all deletions outside an implicit range's end.
           if (index === range.end) {
             outside.push(rendered);
@@ -338,6 +424,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
         continue;
       }
       flushDeleted(op.after.start);
+      previous = op.after;
       if (op.after.hidden) {
         continue;
       }
@@ -355,7 +442,13 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
             numberItems(beforeTokens, op.before, beforeItems);
             numberItems(afterTokens, op.after, afterItems);
           }
-          compare(align(beforeItems, afterItems, alike), afterItems.at(-1)?.end ?? 0, level + depth);
+          const items = align(beforeItems, afterItems, alike);
+          const columns = afterTokens[op.after.start].meta?.[GROUPED_TABLE_COLUMNS] as number | undefined;
+          if (columns !== undefined) {
+            compareGroupedRows(items, afterItems, op.after, columns);
+          } else {
+            compare(items, afterItems.at(-1)?.end ?? 0, level + depth);
+          }
         } else {
           old.push(renderBefore(op.before));
           mark(op.after, 'changed', old.length - 1);
