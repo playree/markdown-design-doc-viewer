@@ -318,6 +318,35 @@ describe('renderDocument', () => {
     expect(renderDocument(md, src, { headingNumbers: false })).not.toContain('&quot;number&quot;');
   });
 
+  it('shows the range of the numbers of the sequence diagrams of a sequence split into several', () => {
+    const fence = (autonumber: string, ...arrows: string[]): string[] => ['```mermaid', '%% @link-headings', 'sequenceDiagram', autonumber, ...arrows.map((a) => `A->>B: ${a}`), '```', ...arrows.map((a) => `## ${a}`)];
+    const ranges = (html: string): string[] => [...html.matchAll(/<div class="seqnotes-number-range">([^<]*)<\/div>/g)].map((m) => m[1]);
+    const split = doc(...fence('autonumber', '一', '二'), ...fence('autonumber 3', '三'), ...fence('%% none', '四'), ...fence('autonumber 10 5', '五', '六', '七'));
+    expect(ranges(renderDocument(md, split))).toEqual(['Numbers 1–2', 'Number 3', 'Numbers 10–20']);
+    expect(ranges(renderDocument(md, split, { forExport: true, headingNumbers: false }))).toEqual(['Numbers 1–2', 'Number 3', 'Numbers 10–20']);
+    expect(renderDocument(md, split, { t: (m, ...args) => `${m}|${args.join(',')}` })).toContain('<div class="seqnotes-number-range">Numbers {0}–{1}|1,2</div>');
+    // A single diagram with numbers, or diagrams numbered on their own.
+    expect(ranges(renderDocument(md, doc(...fence('autonumber 3', '一', '二'), ...fence('%% none', '三'))))).toEqual([]);
+    expect(ranges(renderDocument(md, doc(...fence('autonumber', '一', '二'), ...fence('autonumber 1', '三'))))).toEqual([]);
+    // A first diagram starting above 1 continues nothing.
+    expect(ranges(renderDocument(md, doc(...fence('autonumber 100', '一', '二'), ...fence('autonumber', '三'))))).toEqual([]);
+    // Not a range for a diagram that numbers its arrows again.
+    const third = fence('autonumber', '三', '四');
+    third.splice(third.indexOf('A->>B: 四'), 0, 'autonumber 1');
+    const restarted = doc(...fence('autonumber', '一'), ...fence('autonumber 2', '二'), ...third);
+    expect(ranges(renderDocument(md, restarted))).toEqual(['Number 1', 'Number 2']);
+  });
+
+  it('uses drawn arrows for the number range on a split sequence diagram', () => {
+    const src = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber', 'A->>B: First; B->>A: Second',
+      '# A->>B: Disabled', 'autonumber 50', '```', '## First', '## Second',
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber 3', 'A->>B: Third', '```', '## Third',
+    );
+    const html = renderDocument(md, src, { forExport: true });
+    expect([...html.matchAll(/seqnotes-number-range">([^<]*)/g)].map((m) => m[1])).toEqual(['Numbers 1–2', 'Number 3']);
+  });
+
   it('escapes the mermaid source and embedded metadata', () => {
     const html = renderDocument(md, doc('```mermaid', 'sequenceDiagram', 'A->>B: "</pre><b>', '```'));
     expect(html).not.toMatch(/<b>/);

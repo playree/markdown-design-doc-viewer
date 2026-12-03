@@ -386,6 +386,7 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     html += '</div>\n';
   }
 
+  const ranges = numberRanges(diagrams, t);
   let pos = 0;
   for (const diagram of diagrams) {
     if (!diagram.paired) {
@@ -394,13 +395,38 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     html += render(pos, diagram.fenceIndex);
     // A horizontal diagram is too wide to be put beside its overview.
     html += `<div class="seqnotes-pair${diagram.stacked ? ' seqnotes-pair-stacked' : ''}" data-diagram="${diagram.id}">`;
-    html += `<div class="seqnotes-seq-col">${render(diagram.fenceIndex, diagram.fenceIndex + 1)}</div>`;
+    const range = ranges.get(diagram);
+    const rangeHtml = range === undefined ? '' : `<div class="seqnotes-number-range">${escapeHtml(range)}</div>`;
+    html += `<div class="seqnotes-seq-col">${rangeHtml}${render(diagram.fenceIndex, diagram.fenceIndex + 1)}</div>`;
     html += `<div class="seqnotes-overview-col">${render(diagram.fenceIndex + 1, diagram.rangeEnd)}</div>`;
     html += '</div>\n';
     pos = diagram.rangeEnd;
   }
   html += render(pos, tokens.length);
   return html;
+}
+
+/**
+ * The text showing the range of the `autonumber` numbers of each sequence diagram laid out with its overview, when the
+ * document has a long sequence split into such diagrams: one of them continues the numbers of the one before (starts
+ * with `autonumber <start>` above 1). Not for a diagram that numbers its arrows again in the middle, whose numbers are
+ * not a range.
+ */
+function numberRanges(diagrams: DiagramInfo[], t: Translate): Map<DiagramInfo, string> {
+  if (!diagrams.some((d) => d.numbers?.continues)) {
+    return new Map();
+  }
+  const numbered = diagrams
+    .filter((d) => d.numbers && !d.numbers.restarts)
+    .map((d) => [d, d.messages.map((m) => m.number).filter((n) => n !== undefined)] as const)
+    .filter(([, numbers]) => numbers.length > 0);
+  return new Map(
+    numbered.map(([d, numbers]) => {
+      const first = numbers[0];
+      const last = numbers[numbers.length - 1];
+      return [d, first === last ? t('Number {0}', first) : t('Numbers {0}–{1}', first, last)];
+    }),
+  );
 }
 
 /**

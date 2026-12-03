@@ -140,6 +140,99 @@ describe('collectIssues', () => {
     expect(collectIssues(md, label)).toEqual([]);
   });
 
+  describe('autonumber of a sequence split into diagrams', () => {
+    /** A part with its diagram (starting with `autonumber`), with the arrows `<name>1`… and their headings. */
+    const part = (name: string, autonumber: string, arrows: number, marker = '%% @link-headings'): string[] => {
+      const labels = Array.from({ length: arrows }, (_, i) => `${name}${i + 1}`);
+      return [`## ${name}`, '', '```mermaid', marker, 'sequenceDiagram', `    ${autonumber}`, ...labels.map((l) => `    A->>B: ${l}`), '```', '', ...labels.map((l) => `### ${l}`), '', '<!-- link-headings:end -->', ''];
+    };
+    const issues = (...parts: string[][]) => collectIssues(md, doc(...parts.flat()), (m, ...args) => `${m}|${args.join(';')}`);
+    const lineOf = (parts: string[][], text: string): number => parts.flat().indexOf(text);
+
+    it('reports a start number that does not continue the diagram before it', () => {
+      const parts = [part('一', 'autonumber', 3), part('二', 'autonumber 5', 2), part('三', 'autonumber 6', 2)];
+      // The third continues the second as if it were corrected (4, 5): not reported.
+      expect(issues(...parts)).toEqual([
+        { line: lineOf(parts, '    autonumber 5'), message: expect.stringMatching(/^autonumber \{0\} does not continue .*\|5;4$/), severity: 'warning' },
+      ]);
+      expect(issues(part('一', 'autonumber', 3), part('二', 'autonumber 4', 2), part('三', 'autonumber 6', 2))).toEqual([]);
+    });
+
+    it('follows the arrows added to or removed from the diagrams before', () => {
+      const added = [part('一', 'autonumber', 4), part('二', 'autonumber 4', 2), part('三', 'autonumber 6 2', 2)];
+      expect(issues(...added).map((i) => [i.line, i.message.split('|')[1]])).toEqual([
+        [lineOf(added, '    autonumber 4'), '4;5'],
+        [lineOf(added, '    autonumber 6 2'), '6;7'],
+      ]);
+      const removed = [part('一', 'autonumber 10', 1), part('二', 'autonumber 13', 2)];
+      expect(issues(...removed).map((i) => i.message.split('|')[1])).toEqual(['13;11']);
+      expect(issues(part('一', 'autonumber 1 0.5', 3), part('二', 'autonumber 2.5', 1))).toEqual([]);
+      // A start without a step numbers by 1 again, as mermaid does.
+      const stepReset = part('一', 'autonumber 1 2', 2);
+      stepReset.splice(stepReset.indexOf('    A->>B: 一2'), 0, '    autonumber 10');
+      expect(issues(stepReset, part('二', 'autonumber 11', 1))).toEqual([]);
+    });
+
+    it('does not check the diagrams that number their arrows again or have nothing to continue', () => {
+      // A single diagram, `autonumber` and `autonumber 1`.
+      expect(issues(part('一', 'autonumber 5', 2))).toEqual([]);
+      expect(issues(part('一', 'autonumber', 3), part('二', 'autonumber', 2), part('三', 'autonumber 1', 2))).toEqual([]);
+      // The diagram before has no numbers, or not at its end.
+      expect(issues(part('一', '%% none', 3), part('二', 'autonumber 9', 2))).toEqual([]);
+      const off = part('一', 'autonumber', 3);
+      off.splice(off.indexOf('```', 3), 0, '    autonumber off');
+      expect(issues(off, part('二', 'autonumber 9', 2))).toEqual([]);
+      // Not laid out with its overview: neither checked nor continued.
+      expect(issues(part('一', 'autonumber', 3), part('二', 'autonumber 9', 2, '%% none'))).toEqual([]);
+      expect(issues(part('一', 'autonumber', 3), part('二', 'autonumber 9', 2, '%% none'), part('三', 'autonumber 4', 1))).toEqual([]);
+    });
+
+    it('checks the start of the first numbered arrow only', () => {
+      const off = part('二', 'autonumber 5', 2);
+      off.splice(off.indexOf('    A->>B: 二1'), 0, '    autonumber off');
+      expect(issues(part('一', 'autonumber', 2), off)).toEqual([]);
+      const later = part('二', '%% none', 2);
+      later.splice(later.indexOf('    A->>B: 二2'), 0, '    autonumber 9');
+      expect(issues(part('一', 'autonumber', 3), later).map((i) => i.message.split('|')[1])).toEqual(['9;4']);
+    });
+
+    it('compares with the sequence diagram before, past the other diagrams', () => {
+      const flow = ['## 流れ', '', '```mermaid', '%% @link-headings', 'flowchart TD', '    X[X1] --> Y[Y1]', '```', '', '### X1', '', '### Y1', ''];
+      expect(issues(part('一', 'autonumber', 3), flow, part('二', 'autonumber 4', 1))).toEqual([]);
+      expect(issues(part('一', 'autonumber', 3), flow, part('二', 'autonumber 5', 1)).map((i) => i.message.split('|')[1])).toEqual(['5;4']);
+    });
+
+    it('takes the numbers restarted in the diagram before as they are', () => {
+      const restarted = part('一', 'autonumber 5', 2);
+      restarted.splice(restarted.indexOf('    A->>B: 一2'), 0, '    autonumber 20');
+      // 一1 is 5, 一2 is 20: continued from 21, even when the start 5 is wrong.
+      expect(issues(part('〇', 'autonumber', 2), restarted, part('二', 'autonumber 21', 1)).map((i) => i.message.split('|')[1])).toEqual(['5;3']);
+    });
+
+    it('requires a drawn number before checking the next diagram', () => {
+      const notes = part('一', 'autonumber', 0);
+      notes.splice(notes.indexOf('```', 3), 0, '    Note over A: Review');
+      const unnumbered = part('二', '%% unnumbered', 1);
+      unnumbered.splice(unnumbered.indexOf('```', 3), 0, '    autonumber');
+      expect(issues(notes, part('三', 'autonumber 12', 1))).toEqual([]);
+      expect(issues(unnumbered, part('三', 'autonumber 12', 1))).toEqual([]);
+    });
+
+    it('ignores a trailing reset even while calculating corrected starts for later diagrams', () => {
+      const middle = part('二', 'autonumber 5 2', 1);
+      middle.splice(middle.indexOf('```', 3), 0, '    autonumber 20 5');
+      expect(issues(part('一', 'autonumber', 2), middle, part('三', 'autonumber 5', 1)).map((i) => i.message.split('|')[1])).toEqual(['5;3']);
+    });
+
+    it('counts arrows in semicolon-separated statements and skips comments for continuation', () => {
+      const first = part('一', 'autonumber', 2);
+      const arrow = first.indexOf('    A->>B: 一1');
+      first.splice(arrow, 2, '    A->>B: 一1; A->>B: 一2', '    # A->>B: Skipped; A->>B: Skipped');
+      expect(issues(first, part('二', 'autonumber 3', 1))).toEqual([]);
+      expect(issues(first, part('二', 'autonumber 4', 1)).map((i) => i.message.split('|')[1])).toEqual(['4;3']);
+    });
+  });
+
   it('ignores diagrams without the marker', () => {
     expect(collectIssues(md, doc('```mermaid', 'sequenceDiagram', '    A->>B: 一', '```'))).toEqual([]);
   });
