@@ -102,6 +102,11 @@ describe('parseSequence', () => {
     // After the first message, it numbers the next ones again.
     expect(parse('autonumber', 'A->>B: a', 'autonumber 20', 'A->>B: b')).toEqual({ startNumber: undefined, restartsNumbers: true, nextNumber: 21 });
     expect(parse('autonumber 5', 'A->>B: a', 'autonumber 0 2', 'A->>B: b').restartsNumbers).toBeUndefined();
+    // The start of the first numbered message, after unnumbered ones.
+    expect(parse('A->>B: a', 'autonumber 9', 'A->>B: b')).toEqual({ startNumber: { line: 12, value: 9 }, restartsNumbers: undefined, nextNumber: 10 });
+    // Not the number of the first numbered message.
+    expect(parse('autonumber 5', 'autonumber off', 'A->>B: a', 'A->>B: b').startNumber).toBeUndefined();
+    expect(parse('autonumber 5', 'autonumber off', 'A->>B: a', 'autonumber', 'A->>B: b').startNumber).toBeUndefined();
     // Not numbering at the end.
     expect(parse('autonumber 5', 'A->>B: a', 'autonumber off', 'A->>B: b').nextNumber).toBeUndefined();
     expect(parse('A->>B: a').nextNumber).toBeUndefined();

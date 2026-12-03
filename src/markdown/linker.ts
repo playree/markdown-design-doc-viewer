@@ -85,12 +85,14 @@ export interface ItemRow {
 
 /** The `autonumber` numbers of a sequence diagram with a `%% @link-headings` marker, which may continue those of the one before it. */
 export interface DiagramNumbers {
-  /** The `autonumber <start>` before its first arrow. */
+  /** The `autonumber <start>` that numbers its first numbered arrow. */
   start?: SequenceStartNumber;
   /** true when an `autonumber <start>` after its first arrow numbers the next ones from `<start>`. */
   restarts: boolean;
   /** The number an arrow after its last one would have, when numbering is on at its end. */
   next?: number;
+  /** true when its `start` (above 1) is checked against the numbers of the sequence diagram before it. */
+  continues?: boolean;
   /** The start it should have to continue the numbers of the sequence diagram before it, when `start` differs from it. */
   expected?: number;
 }
@@ -321,7 +323,10 @@ function numbersBetweenDiagrams(diagrams: DiagramInfo[], translate: Translate, w
     }
     const { start } = numbers;
     let shift = 0;
-    if (start && start.value > 1 && next !== undefined && start.value !== next) {
+    if (start && start.value > 1 && next !== undefined) {
+      numbers.continues = true;
+    }
+    if (start && next !== undefined && numbers.continues && start.value !== next) {
       numbers.expected = next;
       shift = next - start.value;
       warnings.push({
@@ -333,7 +338,7 @@ function numbersBetweenDiagrams(diagrams: DiagramInfo[], translate: Translate, w
         ),
       });
     }
-    // Numbered again by an `autonumber <start>` after its first arrow, its last numbers do not move with its start.
+    // Numbered again by an `autonumber <start>` after its first numbered arrow, its last numbers do not move with its start.
     next = numbers.next === undefined ? undefined : roundNumber(numbers.next + (numbers.restarts ? 0 : shift));
   }
 }

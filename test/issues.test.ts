@@ -183,6 +183,15 @@ describe('collectIssues', () => {
       expect(issues(part('一', 'autonumber', 3), part('二', 'autonumber 9', 2, '%% none'), part('三', 'autonumber 4', 1))).toEqual([]);
     });
 
+    it('checks the start of the first numbered arrow only', () => {
+      const off = part('二', 'autonumber 5', 2);
+      off.splice(off.indexOf('    A->>B: 二1'), 0, '    autonumber off');
+      expect(issues(part('一', 'autonumber', 2), off)).toEqual([]);
+      const later = part('二', '%% none', 2);
+      later.splice(later.indexOf('    A->>B: 二2'), 0, '    autonumber 9');
+      expect(issues(part('一', 'autonumber', 3), later).map((i) => i.message.split('|')[1])).toEqual(['9;4']);
+    });
+
     it('compares with the sequence diagram before, past the other diagrams', () => {
       const flow = ['## 流れ', '', '```mermaid', '%% @link-headings', 'flowchart TD', '    X[X1] --> Y[Y1]', '```', '', '### X1', '', '### Y1', ''];
       expect(issues(part('一', 'autonumber', 3), flow, part('二', 'autonumber 4', 1))).toEqual([]);

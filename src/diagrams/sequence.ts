@@ -83,9 +83,12 @@ export interface ParsedSequence {
   markerLine?: number;
   /** 0-based document line of an old `%% @seq-notes` marker, if present. */
   legacyMarkerLine?: number;
-  /** The last `autonumber <start>` (other than 0, which keeps the number) before the first message. */
+  /**
+   * The last `autonumber <start>` (other than 0, which keeps the number) before the first numbered message, when that
+   * message has the number `<start>`.
+   */
   startNumber?: SequenceStartNumber;
-  /** true when an `autonumber <start>` after the first message numbers the next ones from `<start>`. */
+  /** true when an `autonumber <start>` after the first numbered message numbers the next ones from `<start>`. */
   restartsNumbers?: boolean;
   /** The number a message after the last one would have, when numbering is on at the end of the diagram. */
   nextNumber?: number;
@@ -251,7 +254,10 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   let sequenceIndex = 1;
   let sequenceStep = 1;
   let numbering = false;
+  /** The last `autonumber <start>` before the first numbered message, which becomes `startNumber` if it numbers it. */
+  let pendingStart: SequenceStartNumber | undefined;
   let startNumber: SequenceStartNumber | undefined;
+  let numbered = false;
   let restartsNumbers = false;
 
   const lines = source.split(/\r?\n/);
@@ -339,8 +345,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (autonumber) {
       // mermaid keeps the previous value for 0 (`start || sequenceIndex`).
       const start = Number(autonumber[2] ?? 0);
-      if (start !== 0 && messages.length === 0) {
-        startNumber = { line: firstLine + i, value: start };
+      if (start !== 0 && !numbered) {
+        pendingStart = { line: firstLine + i, value: start };
       } else if (start !== 0) {
         restartsNumbers = true;
       }
@@ -359,6 +365,11 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     const message: SequenceMessage = { index: messages.length, line: firstLine + i, text: m[4].trim() };
     if (numbering) {
       message.number = sequenceIndex;
+      // Turned off and on again (`autonumber`) after it, the start no longer gives the first number.
+      if (!numbered && pendingStart?.value === sequenceIndex) {
+        startNumber = pendingStart;
+      }
+      numbered = true;
     }
     sequenceIndex = roundNumber(sequenceIndex + sequenceStep);
     if (pendingRef) {

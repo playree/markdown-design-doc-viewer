@@ -180,9 +180,9 @@ sequenceDiagram
 
 To continue the numbers of `autonumber` from the diagram before, start the diagram with the number that comes next: `autonumber 6` after a diagram numbered 1–5 (`autonumber 6 2` keeps a step of 2). GitHub shows the same numbers.
 
-- A diagram that starts with `autonumber N` (N above 1, before its first arrow) is checked against the sequence diagram before it with `%% @link-headings`: when N is not the number that comes after its last arrow, a warning is shown in the preview, the Problems panel and the command line, with a quick fix that changes N. Adding or removing an arrow thus reports the diagrams after it, all at once (each one is checked as if the ones before were fixed).
+- A diagram that starts its numbers with `autonumber N` (N above 1, before its first numbered arrow) is checked against the sequence diagram before it with `%% @link-headings`: when N is not the number that comes after its last arrow, a warning is shown in the preview, the Problems panel and the command line, with a quick fix that changes N. Adding or removing an arrow thus reports the diagrams after it, all at once (each one is checked as if the ones before were fixed).
 - `autonumber` and `autonumber 1` number the arrows again from 1 and are not checked, nor is a diagram after one that is not numbered at its end (`autonumber off`). A diagram that numbers its arrows again in the middle (`autonumber 20` after an arrow) is continued from its last numbers.
-- When a numbered sequence diagram with `%% @link-headings` continues the numbers of another one (starts with `autonumber N`, N above 1), the range of the numbers of each numbered one of the document (`Numbers 6–10`) is shown above it, in the preview and in exported HTML.
+- When a numbered sequence diagram with `%% @link-headings` continues the numbers of another one (starts with `autonumber N`, N above 1), the range of the numbers of each numbered one of the document (`Numbers 6–10`) is shown above it, in the preview and in exported HTML (not for a diagram that numbers its arrows again in the middle).
 
 ### Flowcharts
 

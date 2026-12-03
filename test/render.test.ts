@@ -328,6 +328,13 @@ describe('renderDocument', () => {
     // A single diagram with numbers, or diagrams numbered on their own.
     expect(ranges(renderDocument(md, doc(...fence('autonumber 3', '一', '二'), ...fence('%% none', '三'))))).toEqual([]);
     expect(ranges(renderDocument(md, doc(...fence('autonumber', '一', '二'), ...fence('autonumber 1', '三'))))).toEqual([]);
+    // A first diagram starting above 1 continues nothing.
+    expect(ranges(renderDocument(md, doc(...fence('autonumber 100', '一', '二'), ...fence('autonumber', '三'))))).toEqual([]);
+    // Not a range for a diagram that numbers its arrows again.
+    const third = fence('autonumber', '三', '四');
+    third.splice(third.indexOf('A->>B: 四'), 0, 'autonumber 1');
+    const restarted = doc(...fence('autonumber', '一'), ...fence('autonumber 2', '二'), ...third);
+    expect(ranges(renderDocument(md, restarted))).toEqual(['Number 1', 'Number 2']);
   });
 
   it('escapes the mermaid source and embedded metadata', () => {

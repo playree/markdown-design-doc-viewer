@@ -408,17 +408,18 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
 
 /**
  * The text showing the range of the `autonumber` numbers of each sequence diagram laid out with its overview, when the
- * document has a long sequence split into such diagrams: more than one has numbers, and one of them continues the numbers
- * of the one before (starts with `autonumber <start>` above 1).
+ * document has a long sequence split into such diagrams: one of them continues the numbers of the one before (starts
+ * with `autonumber <start>` above 1). Not for a diagram that numbers its arrows again in the middle, whose numbers are
+ * not a range.
  */
 function numberRanges(diagrams: DiagramInfo[], t: Translate): Map<DiagramInfo, string> {
-  const numbered = diagrams
-    .filter((d) => d.paired && d.kind === 'sequence')
-    .map((d) => [d, d.messages.map((m) => m.number).filter((n) => n !== undefined)] as const)
-    .filter(([, numbers]) => numbers.length > 0);
-  if (numbered.length < 2 || !numbered.some(([d]) => (d.numbers?.start?.value ?? 1) > 1)) {
+  if (!diagrams.some((d) => d.numbers?.continues)) {
     return new Map();
   }
+  const numbered = diagrams
+    .filter((d) => d.numbers && !d.numbers.restarts)
+    .map((d) => [d, d.messages.map((m) => m.number).filter((n) => n !== undefined)] as const)
+    .filter(([, numbers]) => numbers.length > 0);
   return new Map(
     numbered.map(([d, numbers]) => {
       const first = numbers[0];
