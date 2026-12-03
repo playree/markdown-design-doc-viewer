@@ -1,5 +1,5 @@
 /**
- * The table of contents at the right edge of the page: a short line per heading (h1-h3), opened into the list on
+ * The table of contents at the right edge of the page: a short line per heading (h1-h5), opened into the list on
  * hover by the CSS. Shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
 import { isHiddenByDetails, revealHidden } from './details';
@@ -58,9 +58,9 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
 
   function build(enabled: boolean): void {
     const entries = enabled
-      ? Array.from(root.querySelectorAll('h1, h2, h3'))
-          // Not those of the revision, gone from the document.
-          .filter((heading) => !heading.closest('[data-seqnotes-diff="deleted"]'))
+      ? Array.from(root.querySelectorAll('h1, h2, h3, h4, h5'))
+          // Diagram labels and headings deleted from the current revision are outside the document outline.
+          .filter((heading) => !heading.closest('svg, [data-seqnotes-diff="deleted"]'))
           .map((heading) => ({ heading, level: Number(heading.tagName[1]), text: headingText(heading) }))
           .filter((entry) => entry.text)
       : [];

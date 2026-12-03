@@ -2,6 +2,11 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- The table of contents also lists h4 and h5 headings.
+- The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
+
 ## 1.5.8
 
 - The ranges of the detailed design are folded into bars, so that a design document that also holds parts of the detailed design for its implementation reads at the level of the basic design: `<!-- detail -->` … `<!-- detail:end -->`, or `<!-- detail -->` right before a heading for its section. `<!-- detail: label -->` names the bar, which also shows the number of lines folded. Click a bar to open its range; **Show Details** / **Hide Details** in the preview's title bar (the setting `mdDesignDoc.showDetails`) opens or folds them all. A range is opened when you go to what it holds (a linked arrow, the table of contents, a link to a heading). The ranges that cannot be told are reported as warnings. On GitHub, the whole text is shown. See [Folding the detailed design](README.md#folding-the-detailed-design).
