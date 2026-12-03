@@ -284,7 +284,7 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle)[aria-pressed="true"] { background: var(--seqnotes-accent-bg); }
 /* The columns of the detailed design (`detail=`), folded until shown, but printed. */
 @media not print {
-  table.seqnotes-detail-table:not(.seqnotes-detail-open) :is(th, td).seqnotes-cell-detail { display: none; }
+  table.seqnotes-detail-table:not(.seqnotes-detail-open) .seqnotes-cell-detail { display: none; }
 }
 /* A plain table: all the columns, without the merged lines, the tree and its highlight; the folded rows are shown. */
 .seqnotes-table-plain :is(th, td).seqnotes-cell-hidden { display: table-cell; }
@@ -297,7 +297,7 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 @media print {
   :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
   :is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle) { visibility: hidden; }
-  :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle) { display: none; }
+  .seqnotes-table-plain-cell > :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle) { display: none; }
   .seqnotes-table-plain-cell, .seqnotes-table-plain-cell.seqnotes-table-buttons-2 { padding-right: 10px; }
   .seqnotes-tree-folded .seqnotes-tree-stem { display: block; }
   .seqnotes-tree-parent :is(.seqnotes-tree-tee, .seqnotes-tree-elbow)::after { width: calc(1.5 * var(--seqnotes-tree-indent) - 4px); }

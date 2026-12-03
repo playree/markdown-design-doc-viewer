@@ -40,30 +40,26 @@ export function setDetailColumns(table: HTMLTableElement, open: boolean): void {
 
 const detailColumnsOpen = (table: Element): boolean => table.classList.contains(DETAIL_TABLE_OPEN);
 
-/** Whether the columns of the detailed design of a table were shown, and what tells it from the others: the text of its header. */
-export interface DetailColumnState {
-  header: string;
-  open: boolean;
+function tableStateOf(table: HTMLTableElement): DetailState {
+  const rows = Array.from(table.tBodies).flatMap((body) => Array.from(body.rows));
+  return {
+    label: table.tHead?.textContent?.trim() ?? '',
+    content: rows.filter((row) => row.dataset.seqnotesDiff !== 'deleted').map((row) => row.textContent?.trim()).join('\n'),
+    line: table.dataset.line,
+    open: detailColumnsOpen(table),
+  };
 }
-
-const headerOf = (table: HTMLTableElement): string => table.tHead?.textContent?.trim() ?? '';
 
 /** Whether the columns of the detailed design of each table of `root` are shown, to show them so again (`restoreDetailColumns`). */
-export function detailColumnStates(root: ParentNode): DetailColumnState[] {
-  return detailTablesOf(root).map((table) => ({ header: headerOf(table), open: detailColumnsOpen(table) }));
+export function detailColumnStates(root: ParentNode): DetailState[] {
+  return detailTablesOf(root).map(tableStateOf);
 }
 
-/**
- * Shows the columns of the detailed design of the tables of `root` as they were (`detailColumnStates`): those of a table
- * as those of the first table left with the same header, and those of the others with `open`.
- */
-export function restoreDetailColumns(root: ParentNode, states: readonly DetailColumnState[] | undefined, open: boolean): void {
-  const left = [...(states ?? [])];
-  for (const table of detailTablesOf(root)) {
-    const header = headerOf(table);
-    const index = left.findIndex((state) => state.header === header);
-    setDetailColumns(table, index < 0 ? open : left.splice(index, 1)[0].open);
-  }
+/** Restores the columns of the detailed design, matching table contents before falling back to the header. */
+export function restoreDetailColumns(root: ParentNode, states: DetailState[] | undefined, open: boolean): void {
+  const tables = detailTablesOf(root);
+  const restored = states?.length ? matchDetailStates(states, tables.map(tableStateOf), open) : undefined;
+  tables.forEach((table, index) => setDetailColumns(table, restored?.[index] ?? open));
 }
 
 /**

@@ -7,6 +7,7 @@ import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
 import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
+import { alignDetailCells, tableDetailLayout } from '../markdown/tables';
 import { similarity, wordSegmenter } from './textDiff';
 
 /** `data-seqnotes-diff` of a block. A changed one has `data-seqnotes-diff-old`, the index of the revision's block in `DiffRender.old`. */
@@ -266,7 +267,13 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
   const wrapped = (mark: DiffMark, html: string): string => `<div class="seqnotes-diff-block" data-seqnotes-diff="${mark}">\n${html}</div>\n`;
 
-  const renderBefore = (unit: Unit): string => md.renderer.render(beforeTokens.slice(unit.start, unit.end), md.options, beforeEnv);
+  const renderBefore = (unit: Unit, layout?: ReturnType<typeof tableDetailLayout>): string => {
+    const tokens = beforeTokens.slice(unit.start, unit.end);
+    if (layout) {
+      alignDetailCells(tokens, layout);
+    }
+    return md.renderer.render(tokens, md.options, beforeEnv);
+  };
   const mark = (unit: Unit, value: DiffMark, oldIndex?: number): void => {
     const token = afterTokens[unit.start];
     if (isWrapped(token)) {
@@ -288,7 +295,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   };
 
   /** Marks the blocks of `after` against those of `before`, which are at `level` of their tokens. */
-  const compare = (ops: Op[], end: number, level: number): void => {
+  const compare = (ops: Op[], end: number, level: number, layout?: ReturnType<typeof tableDetailLayout>): void => {
     // A deleted block goes before the block after it, or after the last block.
     let deleted: Unit[] = [];
     const flushDeleted = (index: number): void => {
@@ -302,7 +309,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
           html = wrapped('deleted', renderBefore(unit));
         } else {
           token.attrSet('data-seqnotes-diff', 'deleted');
-          html = renderBefore(unit);
+          html = renderBefore(unit, layout);
         }
         const rendered = htmlToken(html, level);
         const detailOwner = detailOwners.get(unit.start);
@@ -355,9 +362,14 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
             numberItems(beforeTokens, op.before, beforeItems);
             numberItems(afterTokens, op.after, afterItems);
           }
-          compare(align(beforeItems, afterItems, alike), afterItems.at(-1)?.end ?? 0, level + depth);
+          const tableHasDetails = kind === 'table_open' && [beforeTokens[op.before.start], afterTokens[op.after.start]].some(
+            (table) => String(table.attrGet('class') ?? '').split(/\s+/).includes('seqnotes-detail-table'),
+          );
+          const header = afterItems[0];
+          const tableLayout = tableHasDetails && header ? tableDetailLayout(afterTokens.slice(header.start, header.end)) : undefined;
+          compare(align(beforeItems, afterItems, alike), afterItems.at(-1)?.end ?? 0, level + depth, tableLayout);
         } else {
-          old.push(renderBefore(op.before));
+          old.push(renderBefore(op.before, layout));
           mark(op.after, 'changed', old.length - 1);
           stats.changed++;
         }

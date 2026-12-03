@@ -25,8 +25,11 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
  */
 const ITEM_COLUMN = 'seqNotesItemColumn';
 const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
+const GROUP_COLUMN = 'seqNotesGroupColumn';
+const MERGED_COLUMN = 'seqNotesMergedColumn';
 /** In the `meta` of the `th_open`/`td_open` of a cell of a column of the detailed design, with `omitDetails`. */
 const DETAIL_CELL = 'seqNotesDetailCell';
+export const DETAIL_CELL_CLASS = 'seqnotes-cell-detail';
 
 export interface TableOption {
   key: string;
@@ -398,7 +401,9 @@ function formatTable(
       for (const other of others) {
         const cell = row.cells[other];
         if (!isEmpty(cell)) {
-          children.push(span('<span class="seqnotes-cell-sub">'), ...(cell.inline.children ?? []), span('</span>'));
+          const sub = span('<span class="seqnotes-cell-sub">');
+          sub.meta = { [MERGED_COLUMN]: other };
+          children.push(sub, ...(cell.inline.children ?? []), span('</span>'));
         }
         hide(cell);
       }
@@ -429,7 +434,7 @@ function formatTable(
       if (omitDetails) {
         tokens[cell.open].meta = { ...tokens[cell.open].meta, [DETAIL_CELL]: true };
       } else {
-        tokens[cell.open].attrJoin('class', 'seqnotes-cell-detail');
+        tokens[cell.open].attrJoin('class', DETAIL_CELL_CLASS);
       }
     }
   }
@@ -466,7 +471,9 @@ function formatTable(
         row.cells.forEach(hide);
         const tr = tokens[row.open];
         tr.attrJoin('class', 'seqnotes-table-group');
-        headings.set(row.close, groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length + foldable, foldable, section.rows.length, toggle));
+        const heading = groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length + foldable, foldable, section.rows.length, toggle);
+        heading[0].meta = { [GROUP_COLUMN]: row.cells.indexOf(cell) };
+        headings.set(row.close, heading);
       }
     }
   }
@@ -600,6 +607,50 @@ export function detailCells(tokens: Token[]): number[] {
   return tokens.flatMap((token, i) =>
     (token.type === 'th_open' || token.type === 'td_open') && (token.meta as Record<string, boolean> | null)?.[DETAIL_CELL] ? [i, i + 1, i + 2] : [],
   );
+}
+
+const classesOf = (token: Token): string[] => String(token.attrGet('class') ?? '').split(/\s+/).filter(Boolean);
+
+/** The columns of a table used to display rows from the previous revision. */
+export function tableDetailLayout(header: readonly Token[]): { details: ReadonlySet<number>; columns: number } {
+  const cells = header.filter((token) => token.type === 'th_open').map(classesOf);
+  return {
+    details: new Set(cells.flatMap((classes, index) => classes.includes(DETAIL_CELL_CLASS) ? [index] : [])),
+    columns: cells.filter((classes) => !classes.includes('seqnotes-cell-hidden')).length,
+  };
+}
+
+/** Folds the cells of an old row according to the columns of the table it is shown in. */
+export function alignDetailCells(row: Token[], { details, columns }: ReturnType<typeof tableDetailLayout>): void {
+  let index = 0;
+  for (const cell of row) {
+    // A formerly merged detail column can also have a copy in a cell that stays visible.
+    for (const child of cell.children ?? []) {
+      const mergedColumn = child.meta?.[MERGED_COLUMN];
+      if (typeof mergedColumn === 'number' && details.has(mergedColumn)) {
+        child.content = `<span class="seqnotes-cell-sub ${DETAIL_CELL_CLASS}">`;
+      }
+    }
+    if (cell.type !== 'td_open' && cell.type !== 'th_open') {
+      continue;
+    }
+    const groupColumn = cell.meta?.[GROUP_COLUMN] as number | undefined;
+    const classes = classesOf(cell).filter((name) => name !== DETAIL_CELL_CLASS);
+    if (details.has(groupColumn ?? index)) {
+      classes.push(DETAIL_CELL_CLASS);
+    }
+    if (classes.length) {
+      cell.attrSet('class', classes.join(' '));
+    } else if (cell.attrs) {
+      cell.attrs = cell.attrs.filter(([name]) => name !== 'class');
+    }
+    if (groupColumn === undefined) {
+      index++;
+    } else {
+      cell.attrSet('colspan', String(columns));
+      cell.attrSet('data-seqnotes-detail-columns', String(details.size));
+    }
+  }
 }
 
 /** The warnings of the table options in a document's tokens. */

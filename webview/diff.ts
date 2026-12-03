@@ -5,6 +5,7 @@
  */
 import type { DiffView } from '../src/shared/protocol';
 import { diffWordLists, groupChanges, splitWords, wordSegmenter } from '../src/diff/textDiff';
+import { DETAIL_CELL_CLASS } from '../src/markdown/tables';
 import { DETAIL_SELECTOR } from './details';
 import { format } from './diffBar';
 
@@ -19,6 +20,7 @@ const SKIPPED = '.seqnotes-mermaid, .seqnotes-wireframe, .seqnotes-table-group-c
  */
 const HIDDEN = '.seqnotes-cell-hidden';
 const FORMATTED_COPY = '.seqnotes-cell-sub, .seqnotes-table-group-cell';
+const DETAIL_CELL = `.${DETAIL_CELL_CLASS}`;
 /** Beyond this many words, a changed block is only marked as a whole. */
 const MAX_WORDS = 20_000;
 
@@ -38,11 +40,17 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
     if (block.matches('.seqnotes-mermaid')) {
       addOldDiagram(block, before, oldDiagramTitle);
     } else {
+      const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
+      const beforeRow = before.querySelector('tr');
+      for (const cell of detailCells) {
+        markWords(cell, beforeRow?.cells.item(cell.cellIndex) ?? null, SKIPPED);
+      }
+      const skipped = detailCells.length ? `${SKIPPED}, ${DETAIL_CELL}` : SKIPPED;
       if (block.querySelector(HIDDEN)) {
         // As shown in a plain table (webview/tableTree.ts), marked in the hidden cells only: the others are marked next.
-        markWords(block, before, `${SKIPPED}, ${FORMATTED_COPY}`, HIDDEN);
+        markWords(block, before, `${skipped}, ${FORMATTED_COPY}`, HIDDEN);
       }
-      markWords(block, before, `${SKIPPED}, ${HIDDEN}`);
+      markWords(block, before, `${skipped}, ${HIDDEN}`);
     }
   }
 }
@@ -101,10 +109,10 @@ type Edit = { at: number; end: number; text?: undefined } | { at: number; end?: 
  * Marks the words added to a block with `<ins>`, and puts those removed from it back in `<del>`, comparing the texts
  * outside `skipped`. With `only`, only the texts in it are marked.
  */
-function markWords(after: HTMLElement, before: HTMLElement, skipped: string, only?: string): void {
+function markWords(after: HTMLElement, before: HTMLElement | null, skipped: string, only?: string): void {
   const afterNodes = textNodes(after, skipped);
   const afterWords = wordsOf(afterNodes);
-  const beforeWords = wordsOf(textNodes(before, skipped));
+  const beforeWords = before ? wordsOf(textNodes(before, skipped)) : [];
   if (afterWords.length + beforeWords.length > MAX_WORDS) {
     return;
   }
@@ -114,6 +122,10 @@ function markWords(after: HTMLElement, before: HTMLElement, skipped: string, onl
   );
   if (!changes) {
     return;
+  }
+  // A deletion from a now-empty detail cell still belongs to that cell.
+  if (afterNodes.length === 0 && after.matches(DETAIL_CELL)) {
+    afterNodes.push(after.appendChild(document.createTextNode('')));
   }
   const edits = new Map<number, Edit[]>();
   const edit = (node: number, e: Edit): void => {

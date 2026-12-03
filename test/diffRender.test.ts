@@ -50,6 +50,32 @@ describe('renderDiff', () => {
     expect(stats).toEqual({ added: 2, changed: 0, deleted: 1 });
   });
 
+  it('uses the current detail columns for the previous cells of changed and deleted rows', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc(...columns, '| Account name is required | Previous rule |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', ...columns, '| Account name is required | |');
+    const { html, old } = renderDiff(md, before, after);
+    expect(old[0]).toContain('<td class="seqnotes-cell-detail">Previous rule</td>');
+    expect(html).toMatch(/<tr data-seqnotes-diff="deleted">\n<td>B<\/td>\n<td class="seqnotes-cell-detail">Deleted rule<\/td>/);
+  });
+
+  it('folds a deleted group heading whose label comes from a new detail column', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc('<!-- table: group -->', ...columns, '| | Old heading |', '| Account | Required |');
+    const after = doc('<!-- table: group detail=Rule -->', ...columns, '| Account | Required |');
+    const { html } = renderDiff(md, before, after);
+    expect(html).toMatch(/<td colspan="2" class="seqnotes-table-group-cell seqnotes-cell-detail" data-seqnotes-detail-columns="1">[^]*Old heading/);
+  });
+
+  it('folds a deleted cell and its formerly merged copy', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc('<!-- table: merge=Item,Rule -->', ...columns, '| A | Required |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', ...columns, '| A | Required |');
+    const { html } = renderDiff(md, before, after);
+    expect(html).toContain('<span class="seqnotes-cell-sub seqnotes-cell-detail">Deleted rule</span>');
+    expect(html).toContain('<td class="seqnotes-cell-hidden seqnotes-cell-detail">Deleted rule</td>');
+  });
+
   it('does not take numbering the items of a list again as a change', () => {
     const { html } = renderDiff(md, doc('1. a', '2. b'), doc('1. new', '2. a', '3. b'));
     expect(marks(html)).toEqual(['li:added']);
