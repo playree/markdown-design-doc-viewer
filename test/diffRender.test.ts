@@ -59,6 +59,22 @@ describe('renderDiff', () => {
     expect(html).toMatch(/<tr data-seqnotes-diff="deleted">\n<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
   });
 
+  it('finds a detail column moved to another index, or after a column removed, in the previous cells', () => {
+    const rows = ['| A | Old rule |', '| B | Deleted rule |'];
+    // Moved from the second column to the first one.
+    const moved = renderDiff(md, doc('| Item | Rule |', '| --- | --- |', ...rows), doc('<!-- table: detail=Rule -->', '| Rule | Item |', '| --- | --- |', '| New rule | A |'));
+    expect(moved.old[1]).toMatch(/<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="0">Old rule<\/td>/);
+    expect(moved.html).toMatch(/<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="0">Deleted rule<\/td>/);
+    // The third column now the second one; the removed column is not folded.
+    const removed = renderDiff(
+      md,
+      doc('| Note | Item | Rule |', '| --- | --- | --- |', '| x | A | Old rule |', '| y | B | Deleted rule |'),
+      doc('<!-- table: detail=Rule -->', '| Item | Rule |', '| --- | --- |', '| A | New rule |'),
+    );
+    expect(removed.old[1]).toMatch(/<td>x<\/td>\n<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Old rule<\/td>/);
+    expect(removed.html).toMatch(/<td>y<\/td>\n<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
+  });
+
   it('finds the detail columns in the previous cells by their headers when columns are moved or added', () => {
     const before = doc('| Item | Rule |', '| --- | --- |', '| A | Old rule |', '| B | Deleted rule |');
     const after = doc('<!-- table: detail=Rule -->', '| Note | Rule | Item |', '| --- | --- | --- |', '| x | New rule | A |');
