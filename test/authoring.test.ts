@@ -194,6 +194,23 @@ describe('quickFixes', () => {
     expect(quickFixes(md, src, 12, (m, ...args) => `${m}|${args.join(',')}`)[0].title).toBe('Change to autonumber {0}|3');
   });
 
+  it.each([
+    ['participant A;', []],
+    ['};', ['    participant A@{', '    type: actor', '    alias: "Alias; A->>B: Not an arrow"']],
+  ])('replaces only the autonumber value after %s', (prefix, declaration) => {
+    const line = `    ${prefix} autonumber 9 2 ; A->>B: Third`;
+    const src = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber', 'A->>B: First; A->>B: Second', '```',
+      '## First', '## Second', '',
+      '  ```mermaid', '  %% @link-headings', '  sequenceDiagram', ...declaration, line, '  ```', '## Third',
+    );
+    const lineNumber = src.split('\n').indexOf(line);
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([lineNumber]);
+    const [fix] = quickFixes(md, src, lineNumber);
+    expect(fix.title).toBe('Change to autonumber 3');
+    expect(apply(src, fix.edit).split('\n')[lineNumber]).toBe(line.replace('9', '3'));
+  });
+
   it('offers nothing for linked lines and translates the titles', () => {
     expect(quickFixes(md, base, 3)).toEqual([]);
     expect(quickFixes(md, base, 9)).toEqual([]);

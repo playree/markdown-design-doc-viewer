@@ -29,8 +29,6 @@ export interface LinkedMessage extends SequenceMessage {
   nodeId?: string;
   /** false for a flowchart node without a label of its own. */
   labeled?: boolean;
-  /** false for a node that a `%% @ref` above its line would not go to (another node on the line gets it). */
-  refable?: boolean;
   /** id of the heading this message is linked to. */
   target?: string;
   /** true when the message has no target although other messages of the diagram have one. */
@@ -89,7 +87,7 @@ export interface DiagramNumbers {
   start?: SequenceStartNumber;
   /** true when an `autonumber <start>` after its first arrow numbers the next ones from `<start>`. */
   restarts: boolean;
-  /** The number an arrow after its last one would have, when numbering is on at its end. */
+  /** The last number drawn plus its step, when numbering is on at the end of the diagram. */
   next?: number;
   /** true when its `start` (above 1) is checked against the numbers of the sequence diagram before it. */
   continues?: boolean;
@@ -309,7 +307,8 @@ function jumpsBetweenDiagrams(diagrams: DiagramInfo[], translate: Translate, war
 /**
  * Checks that a sequence diagram (laid out with its overview) starting with `autonumber <start>` above 1 continues the
  * numbers of the one before it in the document, as a long sequence split into diagrams does: `<start>` is the number an
- * arrow after the last one of the diagram before would have. A diagram starting with `autonumber` or `autonumber 1`
+ * arrow after the last numbered arrow of the diagram before would have used, with the same step. A diagram starting
+ * with `autonumber` or `autonumber 1`
  * numbers its arrows again, and is not checked. The numbers of a diagram whose start differs are taken as if it were
  * corrected, so that all the diagrams after an arrow added or removed are reported at once.
  */

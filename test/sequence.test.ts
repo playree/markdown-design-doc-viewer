@@ -94,16 +94,16 @@ describe('parseSequence', () => {
       const { startNumber, restartsNumbers, nextNumber } = parseSequence(['sequenceDiagram', ...lines].join('\n'), 10);
       return { startNumber, restartsNumbers, nextNumber };
     };
-    expect(parse('autonumber 6', 'A->>B: a', 'A->>B: b')).toEqual({ startNumber: { line: 11, value: 6 }, restartsNumbers: undefined, nextNumber: 8 });
+    expect(parse('autonumber 6', 'A->>B: a', 'A->>B: b')).toEqual({ startNumber: { line: 11, fromLineEnd: 'autonumber 6'.length, value: 6 }, restartsNumbers: undefined, nextNumber: 8 });
     expect(parse('autonumber', 'A->>B: a')).toEqual({ startNumber: undefined, restartsNumbers: undefined, nextNumber: 2 });
     // The last one before the first message; 0 keeps the number.
-    expect(parse('autonumber 3', 'autonumber 7 2 %% c', 'autonumber 0', 'A->>B: a').startNumber).toEqual({ line: 12, value: 7 });
+    expect(parse('autonumber 3', 'autonumber 7 2 %% c', 'autonumber 0', 'A->>B: a').startNumber).toEqual({ line: 12, fromLineEnd: 'autonumber 7 2 %% c'.length, value: 7 });
     expect(parse('autonumber 1 0.1', 'A->>B: a', 'A->>B: b').nextNumber).toBe(1.2);
     // After the first message, it numbers the next ones again.
     expect(parse('autonumber', 'A->>B: a', 'autonumber 20', 'A->>B: b')).toEqual({ startNumber: undefined, restartsNumbers: true, nextNumber: 21 });
     expect(parse('autonumber 5', 'A->>B: a', 'autonumber 0 2', 'A->>B: b').restartsNumbers).toBeUndefined();
     // The start of the first numbered message, after unnumbered ones.
-    expect(parse('A->>B: a', 'autonumber 9', 'A->>B: b')).toEqual({ startNumber: { line: 12, value: 9 }, restartsNumbers: undefined, nextNumber: 10 });
+    expect(parse('A->>B: a', 'autonumber 9', 'A->>B: b')).toEqual({ startNumber: { line: 12, fromLineEnd: 'autonumber 9'.length, value: 9 }, restartsNumbers: undefined, nextNumber: 10 });
     // Not the number of the first numbered message.
     expect(parse('autonumber 5', 'autonumber off', 'A->>B: a', 'A->>B: b').startNumber).toBeUndefined();
     expect(parse('autonumber 5', 'autonumber off', 'A->>B: a', 'autonumber', 'A->>B: b').startNumber).toBeUndefined();
@@ -118,6 +118,61 @@ describe('parseSequence', () => {
     expect(autonumberStartRange('autonumber')).toBeUndefined();
     expect(autonumberStartRange('autonumber off')).toBeUndefined();
     expect(autonumberStartRange('autonumber 12x')).toBeUndefined();
+  });
+
+  it('continues from the last drawn number and its step', () => {
+    const parse = (...lines: string[]) => parseSequence(['sequenceDiagram', ...lines].join('\n'), 0);
+    const trailing = parse('autonumber 1 2', 'A->>B: a', 'autonumber 20 5');
+    expect(trailing.nextNumber).toBe(3);
+    expect(trailing.restartsNumbers).toBeUndefined();
+    expect(parse('autonumber', 'A->>B: a', 'autonumber 0 5').nextNumber).toBe(2);
+    expect(parse('autonumber', 'A->>B: a', 'autonumber 20', 'autonumber off').nextNumber).toBeUndefined();
+    expect(parse('autonumber', 'Note over A: review').nextNumber).toBeUndefined();
+    expect(parse('A->>B: a', 'autonumber 20').nextNumber).toBeUndefined();
+  });
+
+  it('reads semicolon-separated statements in order and ignores commented-out arrows', () => {
+    const parsed = parseSequence([
+      'sequenceDiagram',
+      'participant A@{ "type": "actor", "alias": "A; B" }; autonumber 3 2 ;',
+      '%% @ref Latency; result',
+      'A#1->>B#2: 100% done #59; OK; B#2->>A#1: Back # ignored; B->>A: No',
+      '  # A->>B: Disabled; A->>B: No',
+      'Note over A: Note; %% B->>A: No',
+      'autonumber 0 5 %% B->>A: No; B->>A: No',
+      'B->>A: Last',
+    ].join('\n'), 10);
+    expect(parsed.startNumber).toEqual({ line: 11, fromLineEnd: ' autonumber 3 2 ;'.length, value: 3 });
+    expect(parsed.messages).toEqual([
+      { index: 0, line: 13, text: '100% done #59; OK', number: 3, ref: 'Latency; result', refLine: 12 },
+      { index: 1, line: 13, text: 'Back', number: 5, refable: false },
+      { index: 2, line: 17, text: 'Last', number: 7 },
+    ]);
+    expect(parsed.nextNumber).toBe(12);
+    const line = '   participant A;  autonumber 12 2 ; B->>A: Next';
+    const range = autonumberStartRange(line, line.indexOf(';') + 1);
+    expect(range && line.slice(range.start, range.end)).toBe('12');
+    expect(autonumberStartRange(line)).toBeUndefined();
+  });
+
+  it('does not read statements from accessibility text or actor configuration', () => {
+    const { messages, nextNumber } = parseSequence([
+      'sequenceDiagram',
+      'autonumber',
+      'accTitle: This is a title; A->>B: Not an arrow',
+      'accDescr: This is a description; A->>B: Not an arrow',
+      'accDescr {',
+      '  A title; A->>B: Not an arrow',
+      '} ; A->>B: First',
+      'accDescr{ A->>B: Not an arrow; description } ; A->>B: Second',
+      'participant A@{ "type": "actor" } % comment; A->>B: Not an arrow',
+      'participant A@{',
+      'type: actor',
+      'alias: "Alias; A->>B: Not an arrow"',
+      '} ; A->>B: Third',
+    ].join('\n'), 0);
+    expect(messages.map(({ text, number }) => [text, number])).toEqual([['First', 1], ['Second', 2], ['Third', 3]]);
+    expect(nextNumber).toBe(4);
   });
 
   it('ignores the marker inside frontmatter and does not attach it as a @ref', () => {

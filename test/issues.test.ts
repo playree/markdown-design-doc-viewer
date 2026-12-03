@@ -204,6 +204,29 @@ describe('collectIssues', () => {
       // 一1 is 5, 一2 is 20: continued from 21, even when the start 5 is wrong.
       expect(issues(part('〇', 'autonumber', 2), restarted, part('二', 'autonumber 21', 1)).map((i) => i.message.split('|')[1])).toEqual(['5;3']);
     });
+
+    it('requires a drawn number before checking the next diagram', () => {
+      const notes = part('一', 'autonumber', 0);
+      notes.splice(notes.indexOf('```', 3), 0, '    Note over A: Review');
+      const unnumbered = part('二', '%% unnumbered', 1);
+      unnumbered.splice(unnumbered.indexOf('```', 3), 0, '    autonumber');
+      expect(issues(notes, part('三', 'autonumber 12', 1))).toEqual([]);
+      expect(issues(unnumbered, part('三', 'autonumber 12', 1))).toEqual([]);
+    });
+
+    it('ignores a trailing reset even while calculating corrected starts for later diagrams', () => {
+      const middle = part('二', 'autonumber 5 2', 1);
+      middle.splice(middle.indexOf('```', 3), 0, '    autonumber 20 5');
+      expect(issues(part('一', 'autonumber', 2), middle, part('三', 'autonumber 5', 1)).map((i) => i.message.split('|')[1])).toEqual(['5;3']);
+    });
+
+    it('counts arrows in semicolon-separated statements and skips comments for continuation', () => {
+      const first = part('一', 'autonumber', 2);
+      const arrow = first.indexOf('    A->>B: 一1');
+      first.splice(arrow, 2, '    A->>B: 一1; A->>B: 一2', '    # A->>B: Skipped; A->>B: Skipped');
+      expect(issues(first, part('二', 'autonumber 3', 1))).toEqual([]);
+      expect(issues(first, part('二', 'autonumber 4', 1)).map((i) => i.message.split('|')[1])).toEqual(['4;3']);
+    });
   });
 
   it('ignores diagrams without the marker', () => {

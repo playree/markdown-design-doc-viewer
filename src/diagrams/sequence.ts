@@ -18,6 +18,8 @@ export interface SequenceMessage {
   ref?: string;
   /** 0-based line of the `%% @ref` comment. */
   refLine?: number;
+  /** false when a `%% @ref` above this line would apply to an earlier arrow or node on the same line. */
+  refable?: boolean;
   /** Number drawn by `autonumber`, if numbering is on for this message. */
   number?: number;
 }
@@ -65,10 +67,12 @@ export interface StrayNoteDirective {
   directive: 'anchor' | 'goto' | 'gotoOnLabel';
 }
 
-/** An `autonumber <start>` before the first message of a diagram, which numbers its messages from `value`. */
+/** The `autonumber <start>` that gives the diagram's first numbered message its number. */
 export interface SequenceStartNumber {
   /** 0-based line in the Markdown document. */
   line: number;
+  /** The number of characters from the start of the statement to the end of its source line. */
+  fromLineEnd: number;
   value: number;
 }
 
@@ -90,7 +94,7 @@ export interface ParsedSequence {
   startNumber?: SequenceStartNumber;
   /** true when an `autonumber <start>` after the first numbered message numbers the next ones from `<start>`. */
   restartsNumbers?: boolean;
-  /** The number a message after the last one would have, when numbering is on at the end of the diagram. */
+  /** The last number drawn plus its step, when numbering is on at the end of the diagram. */
   nextNumber?: number;
 }
 
@@ -149,19 +153,83 @@ export const LEGACY_MARKER_RE = /^\s*%%\s*@seq-notes\s*$/;
 
 // Numbers as mermaid's lexer reads them: up to two decimals.
 const NUM = '(\\d+(?:\\.\\d{1,2})?|\\.\\d{1,2})';
-// mermaid's lexer drops trailing `%%` and `#` comments.
-const AUTONUMBER_RE = new RegExp(`^\\s*autonumber(?:\\s+(off)|\\s+${NUM}(?:\\s+${NUM})?)?\\s*(?:(?:%%|#).*)?$`, 'i');
+const AUTONUMBER_RE = new RegExp(`^\\s*autonumber(?:\\s+(off)|\\s+${NUM}(?:\\s+${NUM})?)?\\s*$`, 'i');
 
 /** The start number of an `autonumber <start>` line, with what precedes it. */
 const AUTONUMBER_START_RE = new RegExp(`^(\\s*autonumber\\s+)${NUM}`, 'i');
 
-/** The character range of the start number of an `autonumber <start>` line, for replacing it. */
-export function autonumberStartRange(line: string): { start: number; end: number } | undefined {
-  if (!AUTONUMBER_RE.test(line)) {
-    return undefined;
+/** The statements of one line, preserving the source offsets and Mermaid entity codes such as `#59;`. */
+function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ text: string; offset: number }> {
+  const delimiter = /#\w+;|[;#%]/g;
+  const block = /\s*(?:(?:create\s+)?(?:participant|actor)\s+[^<>:,;@\s]+\s*@\{|accDescr\s*\{)/iy;
+  const textLine = /\s*(?:accTitle|accDescr)\s*:/iy;
+  let offset = 0;
+  if (state.inBlock) {
+    const close = line.indexOf('}');
+    if (close < 0) {
+      return;
+    }
+    state.inBlock = false;
+    offset = close + 1;
   }
-  const m = AUTONUMBER_START_RE.exec(line);
-  return m ? { start: m[1].length, end: m[1].length + m[2].length } : undefined;
+  while (offset < line.length) {
+    textLine.lastIndex = offset;
+    if (textLine.test(line)) {
+      // A one-line accessibility title or description takes the rest of the line.
+      yield { text: line.slice(offset), offset };
+      return;
+    }
+    block.lastIndex = offset;
+    let scanFrom = offset;
+    const opensBlock = block.test(line);
+    const contentStart = block.lastIndex;
+    if (opensBlock) {
+      const close = line.indexOf('}', contentStart);
+      if (close < 0) {
+        state.inBlock = true;
+        yield { text: line.slice(offset, contentStart), offset };
+        return;
+      }
+      scanFrom = close + 1;
+    }
+    delimiter.lastIndex = scanFrom;
+    let match: RegExpExecArray | null;
+    while ((match = delimiter.exec(line))) {
+      const token = match[0];
+      if (token === ';') {
+        break;
+      }
+      if (token === '#' || token === '%') {
+        const beforeComment = line.slice(scanFrom, match.index);
+        // A hash in a participant ID precedes the colon and stays part of the ID.
+        const afterLabel = token === '#' && beforeComment.includes(':');
+        if (beforeComment.trim() === '' || afterLabel || (scanFrom === offset && AUTONUMBER_RE.test(beforeComment))) {
+          break;
+        }
+      }
+    }
+    const text = line.slice(offset, opensBlock ? contentStart : match?.index);
+    if (text.trim()) {
+      // A hash-prefixed arrow label can be the text of a linked heading.
+      const hashLabel = match?.[0] === '#' && MESSAGE_RE.exec(text)?.[4].trim() === '';
+      yield { text: hashLabel ? line.slice(offset) : text, offset };
+    }
+    if (match?.[0] !== ';') {
+      return;
+    }
+    offset = match.index + 1;
+  }
+}
+
+/** The character range of the start number of an `autonumber <start>` statement, for replacing it. */
+export function autonumberStartRange(line: string, offset = 0): { start: number; end: number } | undefined {
+  const entry = statementsOf(line.slice(offset), { inBlock: false }).next().value;
+  const match = entry?.offset === 0 && AUTONUMBER_RE.test(entry.text) ? AUTONUMBER_START_RE.exec(entry.text) : null;
+  if (match) {
+    const start = offset + match[1].length;
+    return { start, end: start + match[2].length };
+  }
+  return undefined;
 }
 
 /** A number of `autonumber` as mermaid draws it: with up to two decimals. */
@@ -257,47 +325,15 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   /** The last `autonumber <start>` before the first numbered message, which becomes `startNumber` if it numbers it. */
   let pendingStart: SequenceStartNumber | undefined;
   let startNumber: SequenceStartNumber | undefined;
-  let numbered = false;
+  let nextNumber: number | undefined;
+  let pendingRestart = false;
   let restartsNumbers = false;
 
-  const lines = source.split(/\r?\n/);
-  const start = skipFrontmatter(lines);
-  lines.forEach((raw, i) => {
-    if (i < start) {
-      return;
-    }
-    if (LINK_HEADINGS_RE.test(raw)) {
-      markerLine ??= firstLine + i;
-      return;
-    }
-    if (LEGACY_MARKER_RE.test(raw)) {
-      legacyMarkerLine ??= firstLine + i;
-      return;
-    }
-    const ref = REF_RE.exec(raw);
-    if (ref) {
-      pendingRef = { text: ref[1], line: firstLine + i };
-      return;
-    }
-    const anchorDirective = ANCHOR_RE.exec(raw);
-    if (anchorDirective) {
-      dropPending(false, true);
-      pendingAnchor = { name: normalizeLabel(anchorDirective[1]), line: firstLine + i };
-      return;
-    }
-    const gotoDirective = GOTO_RE.exec(raw);
-    if (gotoDirective) {
-      dropPending(true, false);
-      pendingGoto = { name: normalizeLabel(gotoDirective[1]), line: firstLine + i };
-      return;
-    }
-    if (raw.trim() === '' || raw.trim().startsWith('%%')) {
-      return;
-    }
+  const readStatement = (raw: string, line: number, fromLineEnd: number): void => {
     const note = NOTE_RE.exec(raw);
     if (note) {
       const text = note[1].trim();
-      const entry: SequenceNote = { index: notes.length, line: firstLine + i, text };
+      const entry: SequenceNote = { index: notes.length, line, text };
       // A `%% @goto` makes it a jump, even when its text is only a label.
       const name = pendingAnchor?.name ?? (pendingGoto ? undefined : labelOfNote(text));
       if (name !== undefined) {
@@ -324,13 +360,13 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     const open = BLOCK_OPEN_RE.exec(raw);
     if (open) {
       blocks.push([]);
-      sectionLabel(open[1], open[2], firstLine + i);
+      sectionLabel(open[1], open[2], line);
       return;
     }
     const section = BLOCK_SECTION_RE.exec(raw);
     if (section) {
       endSection();
-      sectionLabel(section[1], section[2], firstLine + i);
+      sectionLabel(section[1], section[2], line);
       return;
     }
     dropPending(false, false);
@@ -345,39 +381,83 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (autonumber) {
       // mermaid keeps the previous value for 0 (`start || sequenceIndex`).
       const start = Number(autonumber[2] ?? 0);
-      if (start !== 0 && !numbered) {
-        pendingStart = { line: firstLine + i, value: start };
+      if (start !== 0 && nextNumber === undefined) {
+        pendingStart = { line, fromLineEnd, value: start };
       } else if (start !== 0) {
-        restartsNumbers = true;
+        pendingRestart = true;
       }
       sequenceIndex = start || sequenceIndex;
       sequenceStep = Number(autonumber[3] ?? 0) || sequenceStep;
       numbering = autonumber[1] === undefined;
       return;
     }
-    if (raw.trim().startsWith('%%') || NON_MESSAGE_KEYWORDS.test(raw)) {
+    if (NON_MESSAGE_KEYWORDS.test(raw)) {
       return;
     }
     const m = MESSAGE_RE.exec(raw);
     if (!m) {
       return;
     }
-    const message: SequenceMessage = { index: messages.length, line: firstLine + i, text: m[4].trim() };
+    const message: SequenceMessage = { index: messages.length, line, text: m[4].trim() };
+    if (messages.at(-1)?.line === line) {
+      message.refable = false;
+    }
+    const next = roundNumber(sequenceIndex + sequenceStep);
     if (numbering) {
       message.number = sequenceIndex;
-      // Turned off and on again (`autonumber`) after it, the start no longer gives the first number.
-      if (!numbered && pendingStart?.value === sequenceIndex) {
+      if (nextNumber === undefined && pendingStart?.value === sequenceIndex) {
         startNumber = pendingStart;
       }
-      numbered = true;
+      // A reset or step change only affects continuation once a numbered arrow uses it.
+      restartsNumbers ||= pendingRestart;
+      nextNumber = next;
     }
-    sequenceIndex = roundNumber(sequenceIndex + sequenceStep);
+    sequenceIndex = next;
     if (pendingRef) {
       message.ref = pendingRef.text;
       message.refLine = pendingRef.line;
       pendingRef = undefined;
     }
     messages.push(message);
+  };
+
+  const lines = source.split(/\r?\n/);
+  const start = skipFrontmatter(lines);
+  const state = { inBlock: false };
+  lines.forEach((raw, i) => {
+    if (i < start) {
+      return;
+    }
+    if (!state.inBlock) {
+      if (LINK_HEADINGS_RE.test(raw)) {
+        markerLine ??= firstLine + i;
+        return;
+      }
+      if (LEGACY_MARKER_RE.test(raw)) {
+        legacyMarkerLine ??= firstLine + i;
+        return;
+      }
+      const ref = REF_RE.exec(raw);
+      if (ref) {
+        pendingRef = { text: ref[1], line: firstLine + i };
+        return;
+      }
+      const anchorDirective = ANCHOR_RE.exec(raw);
+      if (anchorDirective) {
+        dropPending(false, true);
+        pendingAnchor = { name: normalizeLabel(anchorDirective[1]), line: firstLine + i };
+        return;
+      }
+      const gotoDirective = GOTO_RE.exec(raw);
+      if (gotoDirective) {
+        dropPending(true, false);
+        pendingGoto = { name: normalizeLabel(gotoDirective[1]), line: firstLine + i };
+        return;
+      }
+    }
+    for (const { text, offset } of statementsOf(raw, state)) {
+      readStatement(text, firstLine + i, raw.length - offset);
+    }
   });
   dropPending(false, false);
   while (blocks.length > 0) {
@@ -403,8 +483,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   if (restartsNumbers) {
     parsed.restartsNumbers = true;
   }
-  if (numbering) {
-    parsed.nextNumber = sequenceIndex;
+  if (numbering && nextNumber !== undefined) {
+    parsed.nextNumber = nextNumber;
   }
   return parsed;
 }

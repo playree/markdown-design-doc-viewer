@@ -337,6 +337,16 @@ describe('renderDocument', () => {
     expect(ranges(renderDocument(md, restarted))).toEqual(['Number 1', 'Number 2']);
   });
 
+  it('uses drawn arrows for the number range on a split sequence diagram', () => {
+    const src = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber', 'A->>B: First; B->>A: Second',
+      '# A->>B: Disabled', 'autonumber 50', '```', '## First', '## Second',
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber 3', 'A->>B: Third', '```', '## Third',
+    );
+    const html = renderDocument(md, src, { forExport: true });
+    expect([...html.matchAll(/seqnotes-number-range">([^<]*)/g)].map((m) => m[1])).toEqual(['Numbers 1–2', 'Number 3']);
+  });
+
   it('escapes the mermaid source and embedded metadata', () => {
     const html = renderDocument(md, doc('```mermaid', 'sequenceDiagram', 'A->>B: "</pre><b>', '```'));
     expect(html).not.toMatch(/<b>/);

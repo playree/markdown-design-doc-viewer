@@ -271,8 +271,14 @@ function removeNumberFix(
 /** Replaces the start number of the `autonumber <start>` of a sequence diagram that does not continue the one before it. */
 function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate): QuickFix | undefined {
   const { start, expected } = diagram.numbers ?? {};
-  const range = start && expected !== undefined ? autonumberStartRange(lines[start.line] ?? '') : undefined;
-  if (!start || expected === undefined || !range) {
+  if (!start || expected === undefined) {
+    return undefined;
+  }
+  const line = lines[start.line] ?? '';
+  // markdown-it strips the leading fence indentation, so the statement's offset from the end is stable.
+  const offset = line.length - start.fromLineEnd;
+  const range = offset >= 0 ? autonumberStartRange(line, offset) : undefined;
+  if (!range || Number(line.slice(range.start, range.end)) !== start.value) {
     return undefined;
   }
   return {
@@ -310,7 +316,7 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   );
 }
 
-/** false for a node whose `%% @ref`, written above its line, would go to another node of the line. */
+/** false when a `%% @ref` written above the line would go to another arrow or node on it. */
 const canWriteRef = (message: LinkedMessage): boolean => message.refLine !== undefined || message.refable !== false;
 
 function fixesAt(lines: string[], tokens: ReturnType<MarkdownIt['parse']>, diagrams: (DiagramInfo & { kind: MermaidKind })[], line: number, t: Translate): QuickFix[] {
