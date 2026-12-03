@@ -8,7 +8,8 @@ import type { Translate } from '../shared/l10n';
 import { headingText } from '../markdown/linker';
 import { frontMatterValue, parseFrontMatter, type FrontMatterEntry } from '../markdown/markdownExtras';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
-import { escapeHtml, renderDocument, type RenderEnv } from '../markdown/render';
+import { escapeHtml, renderTokenContent, type RenderEnv } from '../markdown/render';
+import { wireframeOf } from '../markdown/wireframe';
 
 export const IMAGE_TYPES: Record<string, string> = {
   apng: 'image/apng',
@@ -55,12 +56,12 @@ export function frontMatterEntries(tokens: Token[]): FrontMatterEntry[] {
 }
 
 /** `documentTitle` of the parsed document. */
-export function titleOf(tokens: Token[], fallback: string): string {
+export function titleOf(tokens: Token[], fallback: string, omitted?: ReadonlySet<number>): string {
   const title = frontMatterValue(frontMatterEntries(tokens), 'title')?.trim();
   if (title) {
     return title;
   }
-  const h1 = tokens.findIndex((t) => t.type === 'heading_open' && t.tag === 'h1');
+  const h1 = tokens.findIndex((t, i) => t.type === 'heading_open' && t.tag === 'h1' && !omitted?.has(i));
   return (h1 >= 0 && headingText(tokens[h1 + 1]).trim()) || fallback;
 }
 
@@ -103,18 +104,34 @@ async function withImages<T>(
 }
 
 /**
- * Renders the document for an exported file (`forExport`). The local images (not `isExternalUrl`) are given to
+ * Renders the document and finds its title among the tokens kept. The local images (not `isExternalUrl`) are given to
  * `resolveImage`, which returns their data URI or a link to them. A link keeps the query and fragment of `src`
- * (such as `icons.svg#save`).
+ * (such as `icons.svg#save`). The CLI can also request the omitted wireframes with part selectors for validation.
  */
 export async function renderForExport(
   md: MarkdownIt,
   source: string,
   env: Omit<RenderEnv, 'forExport' | 'resolveResource'>,
   resolveImage: (src: string) => Promise<string>,
-): Promise<string> {
-  const { result, resolve } = await withImages((resolveResource) => renderDocument(md, source, { ...env, forExport: true, resolveResource }), resolveImage);
-  return resolve(result);
+  { checkOmittedWireframes = false } = {},
+): Promise<{ html: string; title: string; omittedWireframes: string }> {
+  const { result, resolve } = await withImages((resolveResource) => {
+    const exportEnv: RenderEnv = { ...env, forExport: true, resolveResource };
+    const tokens = md.parse(source, exportEnv);
+    const { html, omitted } = renderTokenContent(md, tokens, exportEnv);
+    const title = titleOf(tokens, '', omitted);
+    const wireframes = checkOmittedWireframes && omitted?.size
+      ? tokens.filter((token, i) => {
+          if (!omitted.has(i)) {
+            return false;
+          }
+          const wireframe = wireframeOf(token);
+          return wireframe?.file && wireframe.options.items?.length;
+        })
+      : [];
+    return { html, title, omittedWireframes: md.renderer.render(wireframes, md.options, exportEnv) };
+  }, resolveImage);
+  return { ...result, html: resolve(result.html), omittedWireframes: resolve(result.omittedWireframes) };
 }
 
 /**

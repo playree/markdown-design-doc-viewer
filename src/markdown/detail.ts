@@ -286,7 +286,12 @@ type FootnoteMeta = { id: number; subId?: number };
  * written in Markdown to a heading left out is left as its text, and the footnotes left are numbered again from 1. The tokens are
  * changed (`tokens` and `diagrams` are those of one rendering).
  */
-export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[], diagrams: readonly DiagramInfo[]): Set<number> {
+export function omitDetailRanges(
+  tokens: Token[],
+  ranges: readonly DetailRange[],
+  diagrams: readonly DiagramInfo[],
+  footnoteAnchorName: (token: Token) => string,
+): Set<number> {
   const omitted = new Set<number>();
   for (const range of ranges) {
     // An end marker is left out with its range; the end of a section is the block after it.
@@ -298,18 +303,20 @@ export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[]
     return omitted;
   }
 
-  // The ids of the headings kept and left out.
-  const kept = new Set<string>();
-  const left = new Set<string>();
+  const footnoteBlock = tokens.findIndex((token) => token.type === 'footnote_block_open');
+  const footnoteIds = footnoteBlock < 0 ? undefined : omitFootnotes(tokens, omitted, footnoteBlock, footnoteAnchorName);
+
+  // All heading ids, with whether their token was omitted (including headings inside omitted footnotes).
+  const headings = new Map<string, boolean>();
   for (const [i, token] of tokens.entries()) {
     const id = token.type === 'heading_open' ? token.attrGet('id') : null;
     if (id !== null) {
-      (omitted.has(i) ? left : kept).add(String(id));
+      headings.set(String(id), omitted.has(i));
     }
   }
 
   // What the diagrams highlight: a heading, or the rows of an item table with the number of a part.
-  const targets = new Set(kept);
+  const targets = new Set([...headings].filter(([, leftOut]) => !leftOut).map(([id]) => id));
   for (const diagram of diagrams) {
     diagram.rows.filter((row) => row.target !== undefined && !omitted.has(row.index)).forEach((row) => targets.add(row.target!));
   }
@@ -325,19 +332,24 @@ export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[]
     }
   }
 
-  // The links to a heading left out, resolved as the webview does (`scrollToFragment`): with or without the prefix of
-  // the ids of the headings, or by the text of the heading.
-  const linksOut = (href: string): boolean => {
+  // Resolve against the original document, in the order of the webview's `scrollToFragment`. A null target is omitted.
+  const linkTarget = (href: string): string | null => {
+    if (!href.startsWith('#')) {
+      return href;
+    }
     let name = href.slice(1);
     try {
       name = decodeURIComponent(name);
     } catch {
       // keep the raw fragment
     }
-    const ids = [name, HEADING_ID_PREFIX + name, HEADING_ID_PREFIX + slugify(name)];
-    return !ids.some((id) => kept.has(id)) && ids.some((id) => left.has(id));
+    const footnoteId = footnoteIds?.get(name);
+    if (footnoteId !== undefined) {
+      return footnoteId === null ? null : footnoteId === name ? href : `#${footnoteId}`;
+    }
+    const heading = headings.get(HEADING_ID_PREFIX + name) ?? headings.get(HEADING_ID_PREFIX + slugify(name)) ?? headings.get(name);
+    return heading === true ? null : href;
   };
-  const footnoteBlock = tokens.findIndex((token) => token.type === 'footnote_block_open');
   for (const [i, token] of tokens.entries()) {
     if (omitted.has(i) || token.type !== 'inline' || !token.children) {
       continue;
@@ -346,7 +358,11 @@ export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[]
     token.children = token.children.filter((child) => {
       if (child.type === 'link_open') {
         const href = String(child.attrGet('href') ?? '');
-        unlinked = href.startsWith('#') && linksOut(href);
+        const target = linkTarget(href);
+        unlinked = target === null;
+        if (target !== null && target !== href) {
+          child.attrSet('href', target);
+        }
         return !unlinked;
       }
       if (child.type === 'link_close' && unlinked) {
@@ -355,9 +371,6 @@ export function omitDetailRanges(tokens: Token[], ranges: readonly DetailRange[]
       }
       return true;
     });
-  }
-  if (footnoteBlock >= 0) {
-    omitFootnotes(tokens, omitted, footnoteBlock);
   }
   return omitted;
 }
@@ -369,9 +382,15 @@ function footnoteRefs(token: Token): Token[] {
 
 /**
  * Leaves out the footnotes only referred to in the tokens `omitted`, and the back links of their references there: adds
- * them to `omitted`, and numbers the footnotes left again in their order.
+ * them to `omitted`, and numbers the footnotes left again in their order. Returns the new fragment ids of the footnotes
+ * and their references, by the old id, with null for those left out.
  */
-function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): void {
+function omitFootnotes(
+  tokens: Token[],
+  omitted: Set<number>,
+  block: number,
+  anchorName: (token: Token) => string,
+): Map<string, string | null> {
   /** The tokens of each footnote in the block (from its `footnote_open` to its `footnote_close`), by its id. */
   const items = new Map<number, number[]>();
   let item: number[] | undefined;
@@ -390,8 +409,8 @@ function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): vo
   /** The references kept (their `subId`s) of the footnotes they refer to, found from the text kept and then from those footnotes. */
   const refs = new Map<number, number[]>();
   const queue = tokens.slice(0, block).filter((_, i) => !omitted.has(i));
-  while (queue.length > 0) {
-    for (const ref of footnoteRefs(queue.shift()!)) {
+  for (let i = 0; i < queue.length; i++) {
+    for (const ref of footnoteRefs(queue[i])) {
       const { id, subId } = ref.meta as FootnoteMeta;
       if (!refs.has(id)) {
         refs.set(id, []);
@@ -410,13 +429,26 @@ function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): vo
     const subId = token.type === 'footnote_open' ? meta.subId : subNumbers.get(meta.id)?.get(meta.subId ?? 0);
     token.meta = { ...meta, id: numbers.get(meta.id), subId };
   };
+  // Match the ids rendered by markdown-it-footnote, using its own numbering (including any document prefix).
+  const fragmentId = (token: Token): string => {
+    const { subId = 0 } = token.meta as FootnoteMeta;
+    const prefix = token.type === 'footnote_open' ? 'fn' : 'fnref';
+    return prefix + anchorName(token) + (subId > 0 ? `:${subId}` : '');
+  };
+  const ids = new Map<string, string | null>();
   for (const [id, indexes] of items) {
     for (const i of indexes) {
       const token = tokens[i];
-      if (!refs.has(id) || (token.type === 'footnote_anchor' && !subNumbers.get(id)!.has((token.meta as FootnoteMeta).subId ?? 0))) {
+      const hasFragment = token.type === 'footnote_open' || token.type === 'footnote_anchor';
+      const oldId = hasFragment ? fragmentId(token) : undefined;
+      if (!refs.has(id) || (token.type === 'footnote_anchor' && !subNumbers.get(id)?.has((token.meta as FootnoteMeta).subId ?? 0))) {
         omitted.add(i);
-      } else if (token.type === 'footnote_open' || token.type === 'footnote_anchor') {
+        if (oldId !== undefined) {
+          ids.set(oldId, null);
+        }
+      } else if (oldId !== undefined) {
         renumber(token);
+        ids.set(oldId, fragmentId(token));
       }
     }
   }
@@ -431,4 +463,5 @@ function omitFootnotes(tokens: Token[], omitted: Set<number>, block: number): vo
       }
     }
   }
+  return ids;
 }

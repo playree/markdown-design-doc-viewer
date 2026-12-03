@@ -26,7 +26,7 @@ async function renderWithImages(
   settings: Settings,
   comparison: Comparison | undefined,
   omitDetails: boolean,
-): Promise<{ html: string; diff?: DiffView }> {
+): Promise<{ html: string; title: string; diff?: DiffView }> {
   const folders = await realEmbeddableFolders(uri);
   const { files: wireframes } = await readWireframes(md, uri, source);
   const env = { t: vscode.l10n.t, frontMatter: settings.frontMatter, headingNumbers: settings.headingNumbers, messageWrapWidth: settings.messageWrapWidth, wireframes };
@@ -47,10 +47,10 @@ async function renderWithImages(
     return linkFrom(target, image);
   };
   if (!comparison) {
-    return { html: await renderForExport(md, source, { ...env, omitDetails }, resolveImage) };
+    return renderForExport(md, source, { ...env, omitDetails }, resolveImage);
   }
   const { html, old, stats } = await renderDiffForExport(md, comparison.source, source, env, resolveImage);
-  return { html, diff: { label: comparison.exportLabel, old, stats } };
+  return { html, title: documentTitle(md, source, ''), diff: { label: comparison.exportLabel, old, stats } };
 }
 
 async function readDist(extensionUri: vscode.Uri, name: string): Promise<string> {
@@ -96,7 +96,7 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         // Another one if it was closed meanwhile, with the differences it showed.
         const preview = shown && !shown.closed ? shown : await manager.readyPreview(uri);
         const comparison = omitDetails ? undefined : (shown ?? preview).comparison;
-        const { html, diff } = await renderWithImages(md, source, uri, target, settings, comparison, omitDetails);
+        const { html, title, diff } = await renderWithImages(md, source, uri, target, settings, comparison, omitDetails);
         const [body, style, exportStyle, script] = await Promise.all([
           preview.renderForExport(html, settings.diagramLook, diff),
           readDist(extensionUri, 'webview.css'),
@@ -105,7 +105,7 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         ]);
         const page = exportPage({
           lang: vscode.env.language,
-          title: documentTitle(md, source, uri.path.split('/').pop() ?? ''),
+          title: title || (uri.path.split('/').pop() ?? ''),
           body,
           styles: [style, exportStyle],
           script,

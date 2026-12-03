@@ -315,12 +315,19 @@ export function renderDocument(md: MarkdownIt, source: string, env: RenderEnv = 
 
 /** Renders the tokens of a document parsed with `env` (`renderDocument`, or `renderDiff` with the blocks of the revision added). */
 export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): string {
+  return renderTokenContent(md, tokens, env).html;
+}
+
+/** Renders the document and tells the exporter which tokens were left out of the body. */
+export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderEnv): { html: string; omitted?: ReadonlySet<number> } {
   const t = env.t ?? formatMessage;
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
   const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings].sort((a, b) => a.line - b.line);
   // Found in the whole document, as the warnings and links are: what is left out does not change them.
-  const omitted = env.omitDetails ? omitDetailRanges(tokens, details.ranges, diagrams) : undefined;
+  const omitted = env.omitDetails
+    ? omitDetailRanges(tokens, details.ranges, diagrams, (token) => md.renderer.rules.footnote_anchor_name!([token], 0, md.options, env, md.renderer))
+    : undefined;
   for (const diagram of diagrams) {
     const fence = tokens[diagram.fenceIndex];
     fence.meta = { ...fence.meta, seqNotes: diagram };
@@ -414,7 +421,7 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
     pos = diagram.rangeEnd;
   }
   html += render(pos, tokens.length);
-  return html;
+  return { html, omitted };
 }
 
 /**

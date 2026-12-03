@@ -1017,8 +1017,8 @@ function readAsset(name: string): Promise<string> {
  */
 async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<string | undefined> {
   // Chosen in a dialog of the app (not of the webview), which writes only to that file (write_export, open_export).
-  const title = t(omitDetails ? 'Export Design Doc as HTML without Details' : 'Export Design Doc as HTML');
-  const target = await invoke<string | null>('choose_export_target', { dir: doc.dir, name: exportFileName(doc.name), title });
+  const dialogTitle = t(omitDetails ? 'Export Design Doc as HTML without Details' : 'Export Design Doc as HTML');
+  const target = await invoke<string | null>('choose_export_target', { dir: doc.dir, name: exportFileName(doc.name), title: dialogTitle });
   if (!target) {
     return undefined;
   }
@@ -1027,18 +1027,20 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
   // With the differences from the commit it is compared with, if any, as the window shows it.
   const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
   let html: string;
+  let title: string;
   let diff: DiffView | undefined;
   if (compared) {
     const result = await renderDiffForExport(md, compared.source, doc.text, env, image);
     html = result.html;
+    title = documentTitle(md, doc.text, doc.name);
     diff = { label: compared.exportLabel, old: result.old, stats: result.stats };
   } else {
-    html = await renderForExport(md, doc.text, { ...env, omitDetails }, image);
+    ({ html, title } = await renderForExport(md, doc.text, { ...env, omitDetails }, image));
   }
   const [body, style, exportStyle, script] = await Promise.all([renderInWebview(html, diff), readAsset('webview.css'), readAsset('export.css'), readAsset('export.js')]);
   const page = exportPage({
     lang,
-    title: documentTitle(md, doc.text, doc.name),
+    title: title || doc.name,
     body,
     styles: [style, exportStyle],
     script,

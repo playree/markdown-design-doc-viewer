@@ -47,7 +47,7 @@ describe('images', () => {
 describe('renderForExport', () => {
   it('resolves the local images and leaves the external ones', async () => {
     const seen: string[] = [];
-    const html = await renderForExport(md, doc('![a](a.png) ![b](https://example.com/b.png) ![c](c%20d.png)'), {}, async (src) => {
+    const { html } = await renderForExport(md, doc('![a](a.png) ![b](https://example.com/b.png) ![c](c%20d.png)'), {}, async (src) => {
       seen.push(src);
       return `resolved/${src}?"`;
     });
@@ -58,7 +58,7 @@ describe('renderForExport', () => {
   });
 
   it('resolves the local images of raw HTML', async () => {
-    const html = await renderForExport(md, doc('<p><img src="a.png" width="49%"></p>', '', 'text <img src="https://example.com/b.png">'), {}, async (src) =>
+    const { html } = await renderForExport(md, doc('<p><img src="a.png" width="49%"></p>', '', 'text <img src="https://example.com/b.png">'), {}, async (src) =>
       src === 'a.png' ? 'data:image/png;base64,AA' : src,
     );
     expect(html).toContain('<img src="data:image/png;base64,AA" width="49%">');
@@ -66,7 +66,7 @@ describe('renderForExport', () => {
   });
 
   it('keeps the query and fragment of a link, not of a data URI', async () => {
-    const html = await renderForExport(md, '![a](icons.svg#save) ![b](a.png?v=1) ![c](c.png#x)', {}, async (src) =>
+    const { html } = await renderForExport(md, '![a](icons.svg#save) ![b](a.png?v=1) ![c](c.png#x)', {}, async (src) =>
       src.startsWith('c') ? 'data:image/png;base64,AA' : `../${imagePath(src)}`,
     );
     expect(html).toContain('src="../icons.svg#save"');
@@ -75,8 +75,45 @@ describe('renderForExport', () => {
   });
 
   it('renders without the source lines', async () => {
-    const html = await renderForExport(md, '# Title', {}, async (src) => src);
+    const { html } = await renderForExport(md, '# Title', {}, async (src) => src);
     expect(html).not.toContain('data-line');
+  });
+
+  it('uses a heading left in the body as the title, with front matter still taking priority', async () => {
+    const first = doc('<!-- detail -->', '# Hidden', '', 'Detail.', '<!-- detail:end -->');
+    const kept = doc(first, '', '# Visible');
+    const image = async (src: string): Promise<string> => src;
+    expect((await renderForExport(md, kept, {}, image)).title).toBe('Hidden');
+    expect(await renderForExport(md, kept, { omitDetails: true }, image)).toMatchObject({
+      title: 'Visible',
+      html: '<h1 id="sn-visible">Visible</h1>\n',
+    });
+    expect((await renderForExport(md, first, { omitDetails: true }, image)).title).toBe('');
+    expect((await renderForExport(md, doc('---', 'title: Template', '---', '', kept), { omitDetails: true }, image)).title).toBe('Template');
+  });
+
+  it('gives the CLI the omitted wireframes with selectors for checking outside the exported body', async () => {
+    const source = doc(
+      '<!-- detail -->', '', '<!-- wireframe: item.1="#absent" -->', '', '![Omitted](omit.html)', '',
+      '![No selectors](plain.html)', '', '<!-- detail:end -->', '', '![Kept](keep.html)',
+    );
+    const env = {
+      omitDetails: true,
+      wireframes: {
+        'omit.html': { html: '<img src="icon.svg">', stylesheets: {} },
+        'plain.html': { html: '<p>Also omitted</p>', stylesheets: {} },
+        'keep.html': { html: '<p>Visible</p>', stylesheets: {} },
+      },
+    };
+    const image = async (src: string): Promise<string> => `resolved/${src}`;
+    const { html, omittedWireframes } = await renderForExport(md, source, env, image, { checkOmittedWireframes: true });
+    expect(html).toContain('aria-label="Kept"');
+    expect(html).not.toContain('Omitted');
+    expect(omittedWireframes).toContain('data-seqnotes-item-line="2"');
+    expect(omittedWireframes).toContain('resolved/icon.svg');
+    expect(omittedWireframes).not.toContain('Also omitted');
+    expect(omittedWireframes).not.toContain('Visible');
+    expect((await renderForExport(md, source, env, image)).omittedWireframes).toBe('');
   });
 });
 

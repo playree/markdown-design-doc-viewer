@@ -383,6 +383,27 @@ describe('renderDocument with omitDetails', () => {
     expect(html).not.toContain('fnref1:2');
   });
 
+  it('rewrites Markdown links to a renumbered footnote and its references and unlinks omitted ones', () => {
+    const html = omit(doc(
+      '<!-- detail -->', 'Detail[^a] and[^b].', '<!-- detail:end -->', '',
+      'Text[^b] and[^b] with [a note](#fn2), [a reference](#fnref2%3A2), [a removed reference](#fnref2), and [a removed note](#fn1).', '',
+      '[^a]: Note A', '[^b]: Note B',
+    ));
+    expect(html).toContain('with <a href="#fn1">a note</a>, <a href="#fnref1:1">a reference</a>, a removed reference, and a removed note.');
+    expect(html).toContain('id="fnref1:1"');
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note B');
+  });
+
+  it('resolves a footnote before a heading with the same fragment and unlinks headings in omitted footnotes', () => {
+    const html = omit(doc(
+      'Text[^a] with [its footnote](#fn1) and [extra notes](#extra-notes).', '',
+      '<!-- detail -->', '## fn1', '', 'Detail[^b].', '<!-- detail:end -->', '',
+      '[^a]: Note A', '[^b]: Note B', '', '    ## Extra notes',
+    ));
+    expect(html).toContain('with <a href="#fn1">its footnote</a> and extra notes.');
+    expect(html).not.toContain('id="sn-extra-notes"');
+  });
+
   it('keeps a footnote referred to by a footnote kept', () => {
     const html = omit(doc('Text[^b].', '', '<!-- detail -->', 'Detail[^a].', '<!-- detail:end -->', '', '[^a]: Note A', '[^b]: Note B[^c]', '[^c]: Note C'));
     expect(html).not.toContain('Note A');

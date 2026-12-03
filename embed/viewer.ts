@@ -712,18 +712,20 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
   const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes };
   // With the differences from `compareWith`, if any, as the viewer shows them.
   let html: string;
+  let title: string;
   let diff: DiffView | undefined;
   if (options.compareWith !== undefined) {
     const result = await renderDiffForExport(md, options.compareWith, markdown, env, image);
     html = result.html;
+    title = documentTitle(md, markdown, '');
     diff = diffView(result, options.compareLabel);
   } else {
-    html = await renderForExport(md, markdown, { ...env, omitDetails: options.omitDetails }, image);
+    ({ html, title } = await renderForExport(md, markdown, { ...env, omitDetails: options.omitDetails }, image));
   }
   const body = await renderExportBody(html, t, options.diagramLook ?? 'neo', diff, options.restrictHtml === true);
   return exportPage({
     lang,
-    title: documentTitle(md, markdown, options.title ?? ''),
+    title: title || (options.title ?? ''),
     body,
     styles: assets.styles,
     script: assets.script,
