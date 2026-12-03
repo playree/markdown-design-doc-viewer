@@ -116,7 +116,8 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
       const row = tableRowShownAt(el);
       const at = shownAt(row);
       // In a closed `<details>`, check the summary's boxes. Chromium may still give the hidden target its own boxes.
-      const displayed = at.getClientRects().length > 0 && (at === row || displayedIn(row, at.closest('details')!));
+      const details = at.closest('details');
+      const displayed = at.getClientRects().length > 0 && (at === row || !details || displayedIn(row, details));
       return displayed ? [{ el, at }] : [];
     });
 
@@ -143,6 +144,16 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
     current?.classList.remove('seqnotes-diff-focus');
     current = target;
     revealHidden(target);
+    // The changed words of a row in its folded columns of the detailed design, or the text there of a row added or deleted.
+    const kind = target.dataset.seqnotesDiff;
+    const inColumns =
+      target.querySelector('.seqnotes-cell-detail :is(.seqnotes-diff-ins, .seqnotes-diff-del)') ??
+      (target.matches('tr') && (kind === 'added' || kind === 'deleted')
+        ? Array.from(target.querySelectorAll('.seqnotes-cell-detail')).find((cell) => cell.textContent?.trim())
+        : undefined);
+    if (inColumns) {
+      revealHidden(inColumns);
+    }
     target.classList.add('seqnotes-diff-focus');
     scroll.reveal(target, 'start');
     currentScroll = scroll.top();

@@ -174,6 +174,7 @@ A design document is the input of its implementation, so it may hold parts of th
 - Unlike `<details>`, a range may hold headings, tables, lists, code blocks and diagrams, without blank lines around the markers.
 - Do not nest ranges, do not write the markers in lists or blockquotes, and end a range in the step descriptions before `<!-- link-headings:end -->`. Such markers are reported as warnings, and their content is not folded.
 - Keep the text outside the ranges readable on its own: a step should still say what it does when its details are folded.
+- To fold only some columns of a table of items (for example the detailed validation rules), use `detail=` in its table options (see Tables of items) rather than a range around the whole table.
 
 ## Tables of items
 
@@ -194,6 +195,7 @@ For tables of the items of a message, a file or a screen (item name, physical na
 - Write the level of every row as an integer, and make a child one level deeper than its parent. A row more than one level deeper than the row above is also taken as its child, but do not skip levels.
 - Write `group` without a value to divide one table into groups. Write each group heading in a row with exactly one nonempty cell, preferably in bold so it stands out on GitHub too. The viewer spans the heading across the table and shows the number of rows before the next heading. Click the heading to fold or expand the group. With `level=`, make a separate tree under each heading and leave its level cell empty.
 - `item=N` links the rows to the parts of the wireframe before the table with the numbers of column N (see Wireframe).
+- `detail=A,B` folds columns A and B as detailed design, like a detail range: use it for the columns only the implementation needs (detailed validation rules, internal notes), and keep the columns a reviewer must agree on (item, type, required) shown. A column of `detail=` cannot also be in `level=`, `merge=` or `item=`, nor be the column of the tree, and at least one column must stay shown.
 - Name the columns with the text of their header. Quote a name with spaces or commas (`"Physical name"`).
 - Options that cannot be applied (a column that does not exist, a level that is not an integer, a comment not followed by a table) are reported as warnings.
 

@@ -23,7 +23,7 @@
   "mdDesignDoc.editor.displayName": "設計書プレビュー",
   "mdDesignDoc.splitMinWidth.description": "シーケンス図・フローチャートと処理概要を横並びで表示する最小のプレビュー幅 (px)。横向き（LR / RL）のフローチャートは常に処理概要を下に表示します。",
   "mdDesignDoc.limitContentWidth.description": "プレビューの幅が広いとき、本文を最大 1280px の中央のカラムに収めます。処理概要と横並びにした図は全幅で表示します。HTML エクスポートにも適用されます。プレビューのタイトルバーのボタンでも切り替えられます。",
-  "mdDesignDoc.showDetails.description": "詳細設計の範囲（`<!-- detail -->` から `<!-- detail:end -->` まで、または見出しの直前の `<!-- detail -->`）をプレビューで開いて表示します。オフのときは、それぞれをクリックで開く 1 行のバーに畳み、基本設計のレベルで読めるようにします。HTML エクスポートにも適用されます。プレビューのタイトルバーのボタンでも切り替えられます。",
+  "mdDesignDoc.showDetails.description": "詳細設計の範囲（`<!-- detail -->` から `<!-- detail:end -->` まで、または見出しの直前の `<!-- detail -->`）をプレビューで開き、表のオプションに `detail=` を書いた表の列を表示します。オフのときは、範囲をそれぞれクリックで開く 1 行のバーに畳み、列を隠して、基本設計のレベルで読めるようにします。HTML エクスポートにも適用されます。プレビューのタイトルバーのボタンでも切り替えられます。",
   "mdDesignDoc.stickyTableHeader.description": "長い表をスクロールしても、ヘッダ行をプレビューの上端に固定して表示します。HTML エクスポートにも適用されます。",
   "mdDesignDoc.tableTreeHighlight.description": "ツリーとして表示する表（表のオプションの `level=`）で、マウスを乗せた行の親と子をハイライトします。HTML エクスポートにも適用されます。",
   "mdDesignDoc.syncEditor.description": "エディタのカーソル・スクロール位置にプレビューを追従させ、プレビューのダブルクリックでエディタの該当行へ移動します。",

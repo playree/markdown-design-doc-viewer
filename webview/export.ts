@@ -2,7 +2,19 @@
  * Script of an exported HTML file: the side-by-side layout and the arrow ⇔ step highlighting of the preview,
  * without the parts that talk to VS Code.
  */
-import { detailStates, DETAIL_SELECTOR, hasDetails, restoreDetails, setDetailsOpen, type DetailState } from './details';
+import {
+  allDetailsOpen,
+  DETAIL_COLUMNS_EVENT,
+  detailColumnStates,
+  detailStates,
+  DETAIL_SELECTOR,
+  hasDetails,
+  restoreDetailColumns,
+  restoreDetails,
+  setDetailsOpen,
+  setupDetailColumns,
+  type DetailState,
+} from './details';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -22,8 +34,8 @@ const splitMinWidth = Number.isFinite(width) ? width : 1000;
 
 let pinned: Active | undefined;
 let printing = false;
-/** Whether each range of the detailed design was open before printing, which opens them all. */
-let detailsBeforePrint: DetailState[] | undefined;
+/** Whether each range of the detailed design (and the columns of it of each table) was open before printing, which opens them all. */
+let detailsBeforePrint: { ranges: DetailState[]; columns: DetailState[] } | undefined;
 
 trackPresses();
 
@@ -45,7 +57,7 @@ window.addEventListener('resize', applyLayout);
 window.addEventListener('beforeprint', () => {
   printing = true;
   // The whole document is printed: the wireframes of the ranges are laid out once they are shown.
-  detailsBeforePrint = detailStates(root);
+  detailsBeforePrint = { ranges: detailStates(root), columns: detailColumnStates(root) };
   setDetailsOpen(root, true);
   applyLayout();
   // At once, so that the parts are boxed where they are printed.
@@ -53,44 +65,50 @@ window.addEventListener('beforeprint', () => {
 });
 window.addEventListener('afterprint', () => {
   printing = false;
-  restoreDetails(root, detailsBeforePrint, false);
+  restoreDetails(root, detailsBeforePrint?.ranges, false);
+  restoreDetailColumns(root, detailsBeforePrint?.columns, false);
   detailsBeforePrint = undefined;
   applyLayout();
 });
 
-// The ranges of the detailed design (`<!-- detail -->`): folded, or open with the setting `showDetails` (`--details`), and
-// opened and folded all at once with a button at the bottom right.
+// The ranges of the detailed design (`<!-- detail -->`), and the columns of it of the tables (`detail=`): folded, or open
+// with the setting `showDetails` (`--details`), and opened and folded all at once with a button at the bottom right.
 if (hasDetails(root)) {
   setDetailsOpen(root, titles.seqnotesShowDetails !== undefined);
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'seqnotes-details-toggle';
-  const allOpen = (): boolean => Array.from(root.querySelectorAll<HTMLDetailsElement>(DETAIL_SELECTOR)).every((details) => details.open);
   const showState = (): void => {
-    const open = allOpen();
+    const open = allDetailsOpen(root);
     button.textContent = (open ? titles.seqnotesDetailsHideTitle : titles.seqnotesDetailsShowTitle) ?? '';
     button.setAttribute('aria-pressed', String(open));
   };
   button.addEventListener('click', () => {
-    setDetailsOpen(root, !allOpen());
+    setDetailsOpen(root, !allDetailsOpen(root));
     showState();
   });
   // Also when one of them is opened or folded by itself (`toggle` does not bubble): once a frame, as all of them fire it
   // when they are opened or folded all at once.
   let stateQueued = false;
+  const queueState = (): void => {
+    if (!printing && !stateQueued) {
+      stateQueued = true;
+      requestAnimationFrame(() => {
+        stateQueued = false;
+        showState();
+      });
+    }
+  };
   root.addEventListener(
     'toggle',
     (e) => {
-      if ((e.target as Element).matches(DETAIL_SELECTOR) && !printing && !stateQueued) {
-        stateQueued = true;
-        requestAnimationFrame(() => {
-          stateQueued = false;
-          showState();
-        });
+      if ((e.target as Element).matches(DETAIL_SELECTOR)) {
+        queueState();
       }
     },
     true,
   );
+  root.addEventListener(DETAIL_COLUMNS_EVENT, queueState);
   showState();
   document.body.append(button);
 }
@@ -114,6 +132,7 @@ setupFootnotePopup(
 );
 
 setupTableTree(root);
+setupDetailColumns(root);
 
 // With the `toc` setting of the export (`exportPage` in src/export/exportPage.ts).
 if (titles.seqnotesToc !== undefined) {

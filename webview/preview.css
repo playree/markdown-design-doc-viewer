@@ -273,12 +273,19 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 /* With mdDesignDoc.tableTreeHighlight, the row under the pointer, with its ancestors and descendants (also over the marks of the comparison). */
 .seqnotes-table-tree-highlight .seqnotes-tree-table:not(.seqnotes-table-plain) > tbody > .seqnotes-tree-related > td { background: color-mix(in srgb, var(--seqnotes-accent) 6%, transparent); }
 .seqnotes-table-tree-highlight .seqnotes-tree-table:not(.seqnotes-table-plain) > tbody > .seqnotes-tree-current > td { background: var(--seqnotes-accent-bg); }
-/* The button at the right of the header showing the table as it is (webview/tableTree.ts), while hovering the table,
-   with room for it so that it does not cover the header. */
+/* The buttons at the right of the header: showing the columns of the detailed design (webview/details.ts), always,
+   and the table as it is (webview/tableTree.ts), while hovering the table, with room for them so that they do not cover
+   the header. */
 .seqnotes-table-plain-cell { position: relative; padding-right: 34px; }
-.seqnotes-table-plain-cell > .seqnotes-table-plain-toggle { top: 50%; right: 4px; transform: translateY(-50%); }
-.seqnotes-item-table:hover .seqnotes-table-plain-toggle { opacity: 1; }
-.seqnotes-table-plain-toggle[aria-pressed="true"] { background: var(--seqnotes-accent-bg); }
+.seqnotes-table-plain-cell.seqnotes-table-buttons-2 { padding-right: 62px; }
+.seqnotes-table-plain-cell > :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle) { top: 50%; right: 4px; transform: translateY(-50%); }
+.seqnotes-table-buttons-2 > .seqnotes-table-detail-toggle { right: 32px; }
+.seqnotes-item-table:hover .seqnotes-table-plain-toggle, .seqnotes-table-plain-cell > .seqnotes-table-detail-toggle { opacity: 1; }
+:is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle)[aria-pressed="true"] { background: var(--seqnotes-accent-bg); }
+/* The columns of the detailed design (`detail=`), folded until shown, but printed and shown in a plain table. */
+@media not print {
+  table.seqnotes-detail-table:not(.seqnotes-detail-open, .seqnotes-table-plain) .seqnotes-cell-detail { display: none; }
+}
 /* A plain table: all the columns, without the merged lines, the tree and its highlight; the folded rows are shown. */
 .seqnotes-table-plain :is(th, td).seqnotes-cell-hidden { display: table-cell; }
 .seqnotes-table-plain :is(.seqnotes-cell-sub, .seqnotes-tree-guides, .seqnotes-tree-toggle) { display: none; }
@@ -290,8 +297,8 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 @media print {
   :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
   :is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle) { visibility: hidden; }
-  .seqnotes-table-plain-toggle { display: none; }
-  .seqnotes-table-plain-cell { padding-right: 10px; }
+  .seqnotes-table-plain-cell > :is(.seqnotes-table-plain-toggle, .seqnotes-table-detail-toggle) { display: none; }
+  .seqnotes-table-plain-cell, .seqnotes-table-plain-cell.seqnotes-table-buttons-2 { padding-right: 10px; }
   .seqnotes-tree-folded .seqnotes-tree-stem { display: block; }
   .seqnotes-tree-parent :is(.seqnotes-tree-tee, .seqnotes-tree-elbow)::after { width: calc(1.5 * var(--seqnotes-tree-indent) - 4px); }
 }
@@ -628,7 +635,8 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 
 .seqnotes-zoom-button,
 .seqnotes-zoom-toolbar button,
-.seqnotes-table-plain-toggle {
+.seqnotes-table-plain-toggle,
+.seqnotes-table-detail-toggle {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -646,14 +654,17 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 }
 .seqnotes-zoom-button:hover,
 .seqnotes-zoom-toolbar button:hover,
-.seqnotes-table-plain-toggle:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
+.seqnotes-table-plain-toggle:hover,
+.seqnotes-table-detail-toggle:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
 .seqnotes-zoom-button:focus-visible,
 .seqnotes-zoom-toolbar button:focus-visible,
-.seqnotes-table-plain-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
+.seqnotes-table-plain-toggle:focus-visible,
+.seqnotes-table-detail-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 
 /* Shown over the top right corner of a diagram (or of the header of a table with options) while hovering it. */
 .seqnotes-zoom-button,
-.seqnotes-table-plain-toggle {
+.seqnotes-table-plain-toggle,
+.seqnotes-table-detail-toggle {
   position: absolute;
   top: 0;
   right: 0;

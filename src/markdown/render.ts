@@ -8,7 +8,7 @@ import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type Diagr
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
-import { tableOptions, tableWarnings } from './tables';
+import { detailCells, tableOptions, tableWarnings } from './tables';
 import { composeWireframe, sourcePath, WIREFRAME_TOKEN, wireframeOf, wireframes, type WireframeFiles } from './wireframe';
 
 export { HEADING_ID_PREFIX, slugify };
@@ -38,8 +38,8 @@ export type RenderEnv = Env & {
    */
   forExport?: boolean;
   /**
-   * Leaves the ranges of the detailed design (`<!-- detail -->`) out, rather than folding them, with what points into
-   * them (`omitDetailRanges`). For an exported file without them (`--no-details`); not with the differences of a revision.
+   * Leaves the ranges of the detailed design (`<!-- detail -->`) and the columns of the tables with `detail=` out, rather
+   * than folding them, with what points into them (`omitDetailRanges`). For an exported file without them (`--no-details`); not with the differences of a revision.
    */
   omitDetails?: boolean;
 };
@@ -326,7 +326,13 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
   const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings].sort((a, b) => a.line - b.line);
   // Found in the whole document, as the warnings and links are: what is left out does not change them.
   const omitted = env.omitDetails
-    ? omitDetailRanges(tokens, details.ranges, diagrams, (token) => md.renderer.rules.footnote_anchor_name!([token], 0, md.options, env, md.renderer))
+    ? omitDetailRanges(
+        tokens,
+        details.ranges,
+        diagrams,
+        (token) => md.renderer.rules.footnote_anchor_name!([token], 0, md.options, env, md.renderer),
+        detailCells(tokens),
+      )
     : undefined;
   for (const diagram of diagrams) {
     const fence = tokens[diagram.fenceIndex];

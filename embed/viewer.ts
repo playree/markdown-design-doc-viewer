@@ -65,7 +65,7 @@ export interface ViewerOptions {
   stickyTableHeader?: boolean;
   /** Highlights the parent and children of a row of a table shown as a tree. true by default. */
   tableTreeHighlight?: boolean;
-  /** Opens the ranges of the detailed design (`<!-- detail -->`), else folded into bars. false by default. */
+  /** Opens the ranges of the detailed design (`<!-- detail -->`) and shows the columns of tables with `detail=`, else folded. false by default. */
   showDetails?: boolean;
   /** Shows the front matter (as the header of a design document, or as a table). true by default. */
   frontMatter?: boolean;
@@ -616,9 +616,9 @@ export interface ExportOptions
   /** The title of the page when the document has none (neither `title` in its front matter nor a `#` heading). */
   title?: string;
   /**
-   * Leaves the ranges of the detailed design (`<!-- detail -->`) out of the exported file, rather than folding them:
-   * their headings are not in the table of contents, and the arrows and Markdown links to them are no longer linked.
-   * `showDetails` has no effect with it. Not with `compareWith` (an error). false by default.
+   * Leaves the ranges of the detailed design (`<!-- detail -->`), and the columns of tables with `detail=`, out of the
+   * exported file, rather than folding them: the headings of the ranges are not in the table of contents, and the arrows
+   * and Markdown links to them are no longer linked. `showDetails` has no effect with it. Not with `compareWith` (an error). false by default.
    */
   omitDetails?: boolean;
   /**

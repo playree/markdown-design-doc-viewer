@@ -135,7 +135,7 @@ describe('allowedControl', () => {
     expect(allowedControl('input', attrs)).toBe(false);
   });
 
-  it.each(['seqnotes-table-plain-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle'])('keeps the button of a table: %s', (className) => {
+  it.each(['seqnotes-table-plain-toggle', 'seqnotes-table-detail-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle'])('keeps the button of a table: %s', (className) => {
     expect(allowedControl('button', { type: 'button', className })).toBe(true);
     expect(allowedControl('BUTTON', { type: 'BUTTON', className: `${className} extra` })).toBe(true);
   });

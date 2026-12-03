@@ -137,7 +137,7 @@ describe('table options', () => {
     const messages = [
       'No column "x" in the table.',
       'Write two or more columns to merge: "merge=<column>,<column>".',
-      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>", "item=<column>" or "group".',
+      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>", "item=<column>", "detail=<column>,<column>" or "group".',
     ];
     expect(collectIssues(md, source)).toEqual([
       ...messages.map((message) => ({ line: 0, message, severity: 'warning' })),
@@ -305,5 +305,102 @@ describe('group', () => {
     expect(edited.stats).toEqual({ added: 0, changed: 1, deleted: 0 });
     expect(edited.html).toMatch(/<tr class="seqnotes-table-group" data-line="\d+" data-seqnotes-diff="changed"/);
     expect(edited.old[0]).toContain('Order confirmation');
+  });
+});
+
+describe('detail', () => {
+  const table = (options: string, ...rows: string[]): string =>
+    doc(`<!-- table: ${options} -->`, '| No | Item | Name | Rule |', '|---|---|---|---|', ...rows, '| 1 | a | `a` | 1-9 |');
+  /** The button showing the columns of the detailed design. */
+  const DETAIL_TOGGLE = /<button type="button" class="seqnotes-table-detail-toggle" aria-pressed="false" aria-label="([^"]*)" title="\1"><svg [^]*?<\/svg><\/button>/g;
+  const withoutButtons = (html: string): string => withoutToggle(html).replace(DETAIL_TOGGLE, '');
+
+  it('folds the columns with a button in the header of the last column left', () => {
+    const html = render(table('detail=Rule,Name'));
+    expect(html).toContain('<table class="seqnotes-detail-table seqnotes-item-table">');
+    expect(cells(withoutButtons(html))).toEqual([
+      ['No', 'Item', 'Name', 'Rule'],
+      ['1', 'a', '<code>a</code>', '1-9'],
+    ]);
+    expect(html.match(/<t[hd] class="seqnotes-cell-detail">/g)).toHaveLength(4);
+    expect(html).toContain('<th class="seqnotes-table-plain-cell">Item<button type="button" class="seqnotes-table-detail-toggle"');
+    expect(html.match(DETAIL_TOGGLE)).toHaveLength(1);
+    // Nothing else to show as a plain table.
+    expect(html).not.toContain('seqnotes-table-plain-toggle');
+  });
+
+  it('puts the button with the one showing the table as it is, and spans the group headings over the folded columns', () => {
+    const html = render(table('group merge=Item,Name detail=Rule', '| Head | | | |'));
+    expect(html).toContain('<th class="seqnotes-table-plain-cell seqnotes-table-buttons-2"><span class="seqnotes-cell-main">Item</span>');
+    expect(html).toMatch(/<button type="button" class="seqnotes-table-detail-toggle"[^]*<\/button><button type="button" class="seqnotes-table-plain-toggle"/);
+    // Taken out of the span by the webview while they are folded.
+    expect(html).toContain('<td colspan="3" data-seqnotes-detail-columns="1" class="seqnotes-table-group-cell">');
+    expect(html).toContain('<td class="seqnotes-cell-detail seqnotes-cell-hidden"></td>');
+  });
+
+  it('does not take a row with only a cell of the columns as a group heading', () => {
+    const html = render(table('group detail=Rule', '| **Head** | | | |', '| | | | More rules |'));
+    expect(html.match(/class="seqnotes-table-group"/g)).toHaveLength(1);
+    expect(html).toContain('<span class="seqnotes-table-group-count">2</span>');
+    expect(html).toContain('<td class="seqnotes-cell-detail">More rules</td>');
+    expect(renderDocument(md, table('group detail=Rule', '| | | | More rules |'), { forExport: true, omitDetails: true })).not.toContain('More rules');
+  });
+
+  it('leaves the columns out with omitDetails, and the footnotes only they refer to', () => {
+    const source = doc(
+      table('group detail=Rule', '| Head | | | |').replace('| Rule |', '| Rule[^r] |').replace('| 1-9 |', '| 1-9[^n] |'),
+      '',
+      'Text[^n].',
+      '',
+      '[^r]: Only in the rule.',
+      '[^n]: Also in the text.',
+    );
+    const html = renderDocument(md, source, { forExport: true, omitDetails: true });
+    expect(cells(withoutButtons(html))).toEqual([
+      ['No', 'Item', 'Name'],
+      ['Head', '', '', expect.stringContaining('Head')],
+      ['1', 'a', '<code>a</code>'],
+    ]);
+    expect(html).not.toContain('seqnotes-detail');
+    expect(html).not.toContain('seqnotes-cell-detail');
+    expect(html).toContain('<td colspan="3" class="seqnotes-table-group-cell">');
+    expect(html).not.toContain('Only in the rule.');
+    // Numbered again from 1, with one reference.
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Also in the text.');
+    expect(html).not.toContain('fnref1:1');
+  });
+
+  it('leaves out with omitDetails the footnotes only the columns of a table in a footnote refer to', () => {
+    const source = doc('Text[^a].', '', '[^a]: Note.', '', '    <!-- table: detail=Rule -->', '    | Item | Rule |', '    |---|---|', '    | x | y[^b] |', '', '[^b]: Only in the rule.');
+    const html = renderDocument(md, source, { forExport: true, omitDetails: true });
+    expect(html).toContain('<li id="fn1" class="footnote-item"><p>Note.</p>');
+    expect(html).not.toContain('Only in the rule.');
+    expect(html).not.toContain('id="fn2"');
+  });
+
+  it('warns of the columns it cannot fold', () => {
+    const messages = (options: string): string[] =>
+      collectIssues(md, table(options)).map((issue) => issue.message);
+    expect(messages('detail=Missing')).toEqual(['No column "Missing" in the table.']);
+    expect(messages('merge=Item,Name detail=Name')).toEqual(['Column "Name" is given twice in the table options.']);
+    expect(messages('detail=Item level=Item')).toEqual(['Column "Item" is given twice in the table options.']);
+    expect(messages('item=No detail=No')).toEqual(['Column "No" is given twice in the table options.']);
+    expect(messages('detail=Rule detail=Name')).toEqual(['Write "detail=" only once in the table options.']);
+    expect(messages('detail')).toEqual(['Write the columns to fold as the detailed design: "detail=<column>,<column>".']);
+    expect(messages('detail=No,Item,Name,Rule')).toEqual([
+      'Leave at least one column of the table shown: not all of them can be folded as the detailed design.',
+    ]);
+    expect(render(table('detail=No,Item,Name,Rule'))).not.toContain('seqnotes-');
+    const tree = collectIssues(md, doc('<!-- table: level=L detail=Name -->', '| L | Name | Rule |', '|---|---|---|', '| 1 | a | x |'));
+    expect(tree.map((issue) => issue.message)).toEqual([
+      'Column "Name" shows the tree of the rows: it cannot be folded as the detailed design.',
+    ]);
+    // The columns it can fold are folded.
+    expect(render(table('detail=Missing,Rule'))).toContain('<th class="seqnotes-cell-detail">Rule</th>');
+  });
+
+  it('translates the label of the button', () => {
+    const t = (message: string): string => `[${message}]`;
+    expect(renderDocument(md, table('detail=Rule'), { t })).toContain('aria-label="[Show the columns of the detailed design]"');
   });
 });

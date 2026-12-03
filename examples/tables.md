@@ -16,17 +16,18 @@ The table of other metadata folded under the header above has no header row, so 
 ## Checkout screen fields
 
 A row with one filled cell starts a group. Click its heading to fold the rows. The button at the right of the table header shows the original table.
+The validation rules are folded as detailed design (`detail=`): the other button at the right of the header shows them, as does **Show Details** in the title bar of the preview.
 
-<!-- table: group merge=Field,"Element name" -->
-| No | Field | Element name | Required |
-|---|---|---|---|
-| 1 | Back | `back` | Yes |
-| **Order confirmation** | | | |
-| 2 | Product name | `itemName` | Yes |
-| 3 | Total | `totalPrice` | Yes |
-| **Payment** | | | |
-| 4 | Card number | `cardNumber` | Yes |
-| 5 | Error message | `errorMessage` | No |
+<!-- table: group merge=Field,"Element name" detail=Validation -->
+| No | Field | Element name | Required | Validation |
+|---|---|---|---|---|
+| 1 | Back | `back` | Yes | |
+| **Order confirmation** | | | | |
+| 2 | Product name | `itemName` | Yes | |
+| 3 | Total | `totalPrice` | Yes | |
+| **Payment** | | | | |
+| 4 | Card number | `cardNumber` | Yes | 14–16 digits, checked with the Luhn algorithm. |
+| 5 | Error message | `errorMessage` | No | |
 
 ## Checkout message fields
 

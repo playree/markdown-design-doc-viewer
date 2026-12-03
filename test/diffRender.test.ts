@@ -50,6 +50,57 @@ describe('renderDiff', () => {
     expect(stats).toEqual({ added: 2, changed: 0, deleted: 1 });
   });
 
+  it('uses the current detail columns for the previous cells of changed and deleted rows', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc(...columns, '| Account name is required | Previous rule |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', ...columns, '| Account name is required | |');
+    const { html, old } = renderDiff(md, before, after);
+    expect(old[0]).toContain('<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Previous rule</td>');
+    expect(html).toMatch(/<tr data-seqnotes-diff="deleted">\n<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
+  });
+
+  it('finds a detail column moved to another index, or after a column removed, in the previous cells', () => {
+    const rows = ['| A | Old rule |', '| B | Deleted rule |'];
+    // Moved from the second column to the first one.
+    const moved = renderDiff(md, doc('| Item | Rule |', '| --- | --- |', ...rows), doc('<!-- table: detail=Rule -->', '| Rule | Item |', '| --- | --- |', '| New rule | A |'));
+    expect(moved.old[1]).toMatch(/<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="0">Old rule<\/td>/);
+    expect(moved.html).toMatch(/<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="0">Deleted rule<\/td>/);
+    // The third column now the second one; the removed column is not folded.
+    const removed = renderDiff(
+      md,
+      doc('| Note | Item | Rule |', '| --- | --- | --- |', '| x | A | Old rule |', '| y | B | Deleted rule |'),
+      doc('<!-- table: detail=Rule -->', '| Item | Rule |', '| --- | --- |', '| A | New rule |'),
+    );
+    expect(removed.old[1]).toMatch(/<td>x<\/td>\n<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Old rule<\/td>/);
+    expect(removed.html).toMatch(/<td>y<\/td>\n<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
+  });
+
+  it('finds the detail columns in the previous cells by their headers when columns are moved or added', () => {
+    const before = doc('| Item | Rule |', '| --- | --- |', '| A | Old rule |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', '| Note | Rule | Item |', '| --- | --- | --- |', '| x | New rule | A |');
+    const { html, old } = renderDiff(md, before, after);
+    // The header row is changed too.
+    expect(old[1]).toMatch(/<td>A<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Old rule<\/td>/);
+    expect(html).toMatch(/<td>B<\/td>\n<td class="seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule<\/td>/);
+  });
+
+  it('folds a deleted group heading whose label comes from a new detail column', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc('<!-- table: group -->', ...columns, '| | Old heading |', '| Account | Required |');
+    const after = doc('<!-- table: group detail=Rule -->', ...columns, '| Account | Required |');
+    const { html } = renderDiff(md, before, after);
+    expect(html).toMatch(/<td colspan="2" class="seqnotes-table-group-cell seqnotes-cell-detail" data-seqnotes-detail-columns="1">[^]*Old heading/);
+  });
+
+  it('folds a deleted cell and its formerly merged copy', () => {
+    const columns = ['| Item | Rule |', '| --- | --- |'];
+    const before = doc('<!-- table: merge=Item,Rule -->', ...columns, '| A | Required |', '| B | Deleted rule |');
+    const after = doc('<!-- table: detail=Rule -->', ...columns, '| A | Required |');
+    const { html } = renderDiff(md, before, after);
+    expect(html).toContain('<span class="seqnotes-cell-sub seqnotes-cell-detail">Deleted rule</span>');
+    expect(html).toContain('<td class="seqnotes-cell-hidden seqnotes-cell-detail" data-seqnotes-detail-column="1">Deleted rule</td>');
+  });
+
   it('does not take numbering the items of a list again as a change', () => {
     const { html } = renderDiff(md, doc('1. a', '2. b'), doc('1. new', '2. a', '3. b'));
     expect(marks(html)).toEqual(['li:added']);
