@@ -223,11 +223,9 @@ const tablesOf = (root: HTMLElement, selector: string): Element[] =>
 /** Groups with the same value in the same table, in source order. */
 function keyedSections(root: HTMLElement): Map<string, { table: Element; section: Section }[]> {
   const keyed = new Map<string, { table: Element; section: Section }[]>();
-  // Not with `:has()` in the selector, which older browsers of an embedded viewer reject.
-  const tables = tablesOf(root, '.seqnotes-tree-table, .seqnotes-item-table').filter(
-    (table) => table.matches('.seqnotes-tree-table') || table.querySelector(`:scope > tbody > tr${GROUP}`) !== null,
-  );
-  tables.forEach((table, index) => {
+  // All the tables with options (those with a tree or groups among them), so that the index of a table stays the same
+  // when a table before it gets its first group heading or loses its last one.
+  tablesOf(root, '.seqnotes-item-table').forEach((table, index) => {
     for (const section of sectionsOf(table)) {
       const { heading, rows } = section;
       // Skip the empty section before a table's first group.
@@ -312,7 +310,21 @@ function matchRuns(sections: Section[], previous: SectionFolds[]): (SectionFolds
     }
   });
   const used = new Set<number>();
-  return sections.map((section) => {
+  const sameRows = (a: Set<string>, b: Set<string>): boolean => a.size === b.size && [...a].every((text) => b.has(text));
+  // First the groups whose rows are unchanged, so that a group added with some of their rows does not take their state.
+  const exact = sections.map((section) => {
+    const texts = rowTexts(section);
+    const candidates = previous.flatMap((p, i) => (!used.has(i) && sameRows(texts, p.texts) ? [i] : []));
+    if (candidates.length !== 1) {
+      return undefined;
+    }
+    used.add(candidates[0]);
+    return previous[candidates[0]];
+  });
+  return sections.map((section, i) => {
+    if (exact[i]) {
+      return exact[i];
+    }
     const counts = new Map<number, number>();
     for (const text of rowTexts(section)) {
       for (const i of byText.get(text) ?? []) {
