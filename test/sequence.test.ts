@@ -126,6 +126,12 @@ describe('parseSequence', () => {
     expect(trailing.nextNumber).toBe(3);
     expect(trailing.restartsNumbers).toBeUndefined();
     expect(parse('autonumber', 'A->>B: a', 'autonumber 0 5').nextNumber).toBe(2);
+    // Like mermaid, a start without a step resets the step to 1; bare autonumber and 0 keep it.
+    const restarted = parse('autonumber 1 2', 'A->>B: a', 'autonumber 10', 'A->>B: b');
+    expect(restarted.messages.map(m => m.number)).toEqual([1, 10]);
+    expect(restarted.nextNumber).toBe(11);
+    expect(parse('autonumber 1 2', 'A->>B: a', 'autonumber off', 'autonumber', 'A->>B: b').nextNumber).toBe(5);
+    expect(parse('autonumber 1 2', 'A->>B: a', 'autonumber 5 0', 'A->>B: b').nextNumber).toBe(7);
     expect(parse('autonumber', 'A->>B: a', 'autonumber 20', 'autonumber off').nextNumber).toBeUndefined();
     expect(parse('autonumber', 'Note over A: review').nextNumber).toBeUndefined();
     expect(parse('A->>B: a', 'autonumber 20').nextNumber).toBeUndefined();

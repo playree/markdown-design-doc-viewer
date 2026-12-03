@@ -167,6 +167,10 @@ describe('collectIssues', () => {
       const removed = [part('一', 'autonumber 10', 1), part('二', 'autonumber 13', 2)];
       expect(issues(...removed).map((i) => i.message.split('|')[1])).toEqual(['13;11']);
       expect(issues(part('一', 'autonumber 1 0.5', 3), part('二', 'autonumber 2.5', 1))).toEqual([]);
+      // A start without a step numbers by 1 again, as mermaid does.
+      const stepReset = part('一', 'autonumber 1 2', 2);
+      stepReset.splice(stepReset.indexOf('    A->>B: 一2'), 0, '    autonumber 10');
+      expect(issues(stepReset, part('二', 'autonumber 11', 1))).toEqual([]);
     });
 
     it('does not check the diagrams that number their arrows again or have nothing to continue', () => {

@@ -387,7 +387,10 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
         pendingRestart = true;
       }
       sequenceIndex = start || sequenceIndex;
-      sequenceStep = Number(autonumber[3] ?? 0) || sequenceStep;
+      // A start without a step resets the step to 1; a step of 0 keeps the previous one.
+      if (autonumber[2] !== undefined) {
+        sequenceStep = autonumber[3] === undefined ? 1 : Number(autonumber[3]) || sequenceStep;
+      }
       numbering = autonumber[1] === undefined;
       return;
     }

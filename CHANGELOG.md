@@ -5,6 +5,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 ## Unreleased
 
 - A sequence diagram of a long sequence split into several that starts with `autonumber N` (N above 1) is checked against the sequence diagram before it: when N does not continue its numbers, a warning is shown (in the Problems panel too, with a quick fix that changes N, and on the command line). In a document with such a diagram, the range of the numbers of each numbered sequence diagram is shown above it, in the preview and in exported HTML. See [Splitting a long sequence](README.md#splitting-a-long-sequence).
+- `autonumber N` without a step numbers the arrows after it by 1 again, as mermaid does, also after `autonumber N S` with another step: the numbers of these arrows are no longer miscounted when checked against the numbers of their headings.
 - The `group` table option makes rows with a single nonempty cell into foldable headings with row counts. It works with `level=` and `merge=` and in exported HTML. See [Tables of items](README.md#tables-of-items).
 - The table of contents also lists h4 and h5 headings.
 - The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
