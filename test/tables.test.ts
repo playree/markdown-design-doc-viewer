@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderDiff } from '../src/diff/diffRender';
 import { collectIssues } from '../src/authoring/issues';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
-import { parseTableOptions, rowDepths, treeGuides } from '../src/markdown/tables';
+import { itemRows, parseTableOptions, rowDepths, treeGuides } from '../src/markdown/tables';
 
 const md = createMarkdown();
 const doc = (...lines: string[]): string => lines.join('\n');
@@ -24,16 +24,16 @@ const guidesOf = (html: string): string[] =>
 describe('parseTableOptions', () => {
   it('reads keys and comma separated values, quoted or not', () => {
     expect(parseTableOptions(' level=階層 merge=項目名, 物理名 merge="桁 最小","桁 最大" ')).toEqual([
-      { key: 'level', values: ['階層'] },
-      { key: 'merge', values: ['項目名', '物理名'] },
-      { key: 'merge', values: ['桁 最小', '桁 最大'] },
+      { key: 'level', values: ['階層'], assigned: true },
+      { key: 'merge', values: ['項目名', '物理名'], assigned: true },
+      { key: 'merge', values: ['桁 最小', '桁 最大'], assigned: true },
     ]);
   });
 
   it('keeps a word without a value as an option without values', () => {
     expect(parseTableOptions('tree level=')).toEqual([
       { key: 'tree', values: [] },
-      { key: 'level', values: [] },
+      { key: 'level', values: [], assigned: true },
     ]);
   });
 });
@@ -87,7 +87,7 @@ describe('table options', () => {
     expect(render(...table('merge=項目名,物理名'))).toContain('<th class="seqnotes-table-plain-cell">説明<button ');
     // Not to the hidden level when it is the last column.
     const html = render('<!-- table: level=L -->', '| Name | L |', '|---|---|', '| a | 1 |', '| b | 2 |');
-    expect(html).toContain('<th class="seqnotes-table-plain-cell seqnotes-tree-head">Name<button ');
+    expect(html).toContain('<th class="seqnotes-tree-head seqnotes-table-plain-cell">Name<button ');
     // Nor to a table whose options are not applied.
     expect(render('<!-- table: merge=a,x -->', '| a | b |', '|---|---|', '| 1 | 2 |')).not.toContain('seqnotes-');
   });
@@ -137,7 +137,7 @@ describe('table options', () => {
     const messages = [
       'No column "x" in the table.',
       'Write two or more columns to merge: "merge=<column>,<column>".',
-      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>" or "item=<column>".',
+      'Unknown table option "tree". Write "level=<column>", "merge=<column>,<column>", "item=<column>" or "group".',
     ];
     expect(collectIssues(md, source)).toEqual([
       ...messages.map((message) => ({ line: 0, message, severity: 'warning' })),
@@ -173,5 +173,137 @@ describe('table options', () => {
     expect(html).toMatch(/<tr data-seqnotes-depth="1" data-seqnotes-diff="deleted">\n<td>12<\/td>\n<td class="seqnotes-cell-hidden">2<\/td>\n<td class="seqnotes-tree-cell"/);
     expect(html).toMatch(/<tr data-seqnotes-depth="1" data-line="\d+" data-seqnotes-diff="added">\n<td>14<\/td>/);
     expect(html).not.toContain('<td>1</td>');
+  });
+});
+
+describe('group', () => {
+  const table = (...rows: string[]): string => doc('<!-- table: group -->', '| No | Item |', '|---|---|', ...rows);
+
+  it('adds a single spanning cell to each written heading and keeps the source lines', () => {
+    const html = renderDocument(md, table(
+      '| 0 | Back |',
+      '| **Order** | |',
+      '| 1 | Name |',
+      '| 2 | Total |',
+      '| | Payment |',
+      '| 3 | Status |',
+    ));
+    expect(html).toContain('class="seqnotes-item-table"');
+    expect(html.match(/<tr class="seqnotes-table-group" data-line="\d+">/g)).toEqual([
+      '<tr class="seqnotes-table-group" data-line="4">',
+      '<tr class="seqnotes-table-group" data-line="7">',
+    ]);
+    expect(html.match(/<td colspan="2" class="seqnotes-table-group-cell">/g)).toHaveLength(2);
+    expect(html.match(/<td class="seqnotes-cell-hidden">/g)).toHaveLength(4);
+    expect(html.match(PLAIN_TOGGLE)).toHaveLength(1);
+    expect(html).toMatch(/<tr data-line="3">\s*<td>0<\/td>\s*<td>Back<\/td>\s*<\/tr>/);
+    expect(html).toMatch(/<strong>Order<\/strong><\/span><span class="seqnotes-table-group-count">2<\/span>/);
+    expect(html).toMatch(/>Payment<\/span><span class="seqnotes-table-group-count">1<\/span>/);
+    expect(html).toContain('aria-expanded="true" aria-label="Rows of the group"');
+  });
+
+  it('keeps fully empty and multi-cell rows as data and counts them under their heading', () => {
+    const html = renderDocument(md, table('| Order | |', '| | |', '| 1 | Name |'));
+    expect(html.match(/seqnotes-table-group-cell/g)).toHaveLength(1);
+    expect(html).toContain('seqnotes-table-group-count">2</span>');
+    expect(html).toMatch(/<tr data-line="4">\s*<td><\/td>\s*<td><\/td>\s*<\/tr>/);
+  });
+
+  it('keeps the original heading when the directive is omitted', () => {
+    const markdown = table('| **Order** | |', '| 1 | Name |').split('\n').slice(1).join('\n');
+    const html = renderDocument(md, markdown, { forExport: true });
+    expect(cells(html)[1]).toEqual(['<strong>Order</strong>', '']);
+    expect(html).not.toContain('seqnotes-table-group');
+  });
+
+  it('applies the same heading rule to a table with just one column', () => {
+    const html = render('<!-- table: group -->', '| Item |', '|---|', '| Order |', '| Payment |');
+    expect(html.match(/seqnotes-table-group-count">0<\/span>/g)).toHaveLength(2);
+    expect(html.match(PLAIN_TOGGLE)).toHaveLength(1);
+    expect(html.match(/<td colspan="1" class="seqnotes-table-group-cell">/g)).toHaveLength(2);
+  });
+
+  it('resolves the original image path in the group heading and source cell', () => {
+    const html = renderDocument(md, table('| ![Order](order.png) | |', '| 1 | Name |'), { resolveResource: (path) => `preview/${path}` });
+    expect(html.match(/src="preview\/order\.png"/g)).toHaveLength(2);
+  });
+
+  it('keeps anchor IDs on the source cell when copying the formatted group name', () => {
+    const html = renderDocument(md, table('| <span id="checkout" title="Checkout">Order</span> | |', '| 1 | Name |'));
+    expect(html.match(/id="checkout"/g)).toHaveLength(1);
+    expect(html).toMatch(/seqnotes-table-group-cell">[^]*?<span\s+title="Checkout">Order<\/span>/);
+  });
+
+  it('normalizes entities and escapes in both copies of the heading', () => {
+    const html = renderDocument(md, table('| A &amp; B \\* C | |', '| 1 | Name |'));
+    expect(html.match(/A &amp; B \* C/g)).toHaveLength(2);
+  });
+
+  it('shows the heading footnote link in both views with just one reference anchor', () => {
+    const html = renderDocument(md, doc(table('| Order[^order] | |', '| 1 | Name |'), '', '[^order]: Includes tax.'));
+    expect(html.match(/href="#fn1"/g)).toHaveLength(2);
+    expect(html.match(/id="fnref1"/g)).toHaveLength(1);
+    expect(html).toContain('href="#fnref1"');
+  });
+
+  it('formats the trees separately and keeps group headings outside merge, level and item processing', () => {
+    const source = doc(
+      '<!-- table: item=No group level=L merge=Item,Name -->',
+      '| No | L | Item | Name | Required |',
+      '|---|---|---|---|---|',
+      '| 10 | | | | |',
+      '| 1 | 1 | Address | address | Yes |',
+      '| 2 | 2 | Street | street | Yes |',
+      '| | | | Payment | |',
+      '| 3 | 2 | Card | card | Yes |',
+      '| 4 | 3 | Number | number | Yes |',
+    );
+    expect(collectIssues(md, source)).toEqual([]);
+    const html = renderDocument(md, source);
+    expect(guidesOf(html)).toEqual(['stem', 'elbow', 'stem', 'elbow']);
+    expect(html.match(/data-seqnotes-depth="\d"/g)).toEqual([
+      'data-seqnotes-depth="0"', 'data-seqnotes-depth="1"', 'data-seqnotes-depth="0"', 'data-seqnotes-depth="1"',
+    ]);
+    expect(html.match(/<td colspan="3" class="seqnotes-table-group-cell">/g)).toHaveLength(2);
+    expect(html).toContain('class="seqnotes-table-group-label">Payment</span>');
+    expect(html).toContain('<th class="seqnotes-tree-head"><span class="seqnotes-cell-main">Item</span><span class="seqnotes-cell-sub">Name</span>');
+    const tokens = md.parse(source, {});
+    expect(itemRows(tokens, 0, tokens.length).map(({ item }) => item)).toEqual(['1', '2', '3', '4']);
+  });
+
+  it.each([
+    ['group=Screen', 'Write "group" without a column: the rows with only one cell filled are the group headings.'],
+    ['group=', 'Write "group" without a column: the rows with only one cell filled are the group headings.'],
+    ['group=""', 'Write "group" without a column: the rows with only one cell filled are the group headings.'],
+    ['group group', 'Write "group" only once in the table options.'],
+  ])('warns about %s', (options, message) => {
+    const source = doc(`<!-- table: ${options} -->`, '| No | Item |', '|---|---|', '| Order | |', '| 1 | Name |');
+    expect(collectIssues(md, source)).toEqual([{ line: 0, message, severity: 'warning' }]);
+    const html = renderDocument(md, source);
+    expect(html).toContain('⚠ Line 1:');
+    expect(html.includes('seqnotes-table-group-cell')).toBe(options === 'group group');
+  });
+
+  it('places a deleted last row before the following source heading', () => {
+    const before = table('| Order | |', '| 1 | Name |', '| 2 | Total |', '| Payment | |', '| 3 | Status |');
+    const after = table('| Order | |', '| 1 | Name |', '| Payment | |', '| 3 | Status |');
+    const { html, stats } = renderDiff(md, before, after);
+    expect(stats).toEqual({ added: 0, changed: 0, deleted: 1 });
+    expect(html).toMatch(/data-seqnotes-diff="deleted">\s*<td>2<\/td>\s*<td>Total<\/td>\s*<\/tr>\s*<tr [^>]*seqnotes-table-group/);
+  });
+
+  it('compares source headings as added, changed or deleted table rows', () => {
+    const order = table('| Order confirmation | |', '| 1 | Name |', '| 2 | Status |');
+    const payment = table('| Order confirmation | |', '| 1 | Name |', '| Payment | |', '| 2 | Status |');
+    const added = renderDiff(md, order, payment);
+    expect(added.stats).toEqual({ added: 1, changed: 0, deleted: 0 });
+    expect(added.html).toMatch(/<tr class="seqnotes-table-group" data-line="\d+" data-seqnotes-diff="added">/);
+    const deleted = renderDiff(md, payment, order);
+    expect(deleted.stats).toEqual({ added: 0, changed: 0, deleted: 1 });
+    expect(deleted.html).toContain('<tr class="seqnotes-table-group" data-seqnotes-diff="deleted">');
+    const edited = renderDiff(md, order, order.replace('Order confirmation', 'Order summary'));
+    expect(edited.stats).toEqual({ added: 0, changed: 1, deleted: 0 });
+    expect(edited.html).toMatch(/<tr class="seqnotes-table-group" data-line="\d+" data-seqnotes-diff="changed"/);
+    expect(edited.old[0]).toContain('Order confirmation');
   });
 });

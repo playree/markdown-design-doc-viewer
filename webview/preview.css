@@ -181,7 +181,7 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   background: linear-gradient(var(--seqnotes-th-bg), var(--seqnotes-th-bg)), var(--vscode-editor-background);
 }
 
-/* Table options (src/markdown/tables.ts): columns merged into one, and rows shown as a tree with `level=` */
+/* Table options (src/markdown/tables.ts): merged columns, tree rows and group headings */
 .seqnotes-cell-hidden { display: none; }
 .seqnotes-cell-sub { display: block; font-size: 0.9em; font-weight: normal; color: var(--seqnotes-muted); }
 /* As large as the code in the text, not smaller again. */
@@ -227,9 +227,17 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   position: absolute;
   top: calc(var(--seqnotes-tree-y) - 0.6em);
   left: calc(10px + var(--seqnotes-depth) * var(--seqnotes-tree-indent));
-  display: grid;
-  place-items: center;
   width: var(--seqnotes-tree-indent);
+}
+.seqnotes-table-group-toggle {
+  display: inline-grid;
+  width: 1.25em;
+  margin-right: 0.35em;
+  vertical-align: middle;
+}
+.seqnotes-tree-toggle { display: grid; }
+:is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle) {
+  place-items: center;
   height: 1.2em;
   padding: 0;
   border: none;
@@ -239,10 +247,10 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   font: inherit;
   cursor: pointer;
 }
-.seqnotes-tree-toggle:hover { color: inherit; background: var(--seqnotes-accent-bg); }
-.seqnotes-tree-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--seqnotes-accent)); }
+:is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle):hover { color: inherit; background: var(--seqnotes-accent-bg); }
+:is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle):focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--seqnotes-accent)); }
 /* A chevron: ▾ when the children are shown, ▸ when they are folded. */
-.seqnotes-tree-toggle::before {
+:is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle)::before {
   content: '';
   width: 0.4em;
   height: 0.4em;
@@ -251,11 +259,17 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg);
 }
-.seqnotes-tree-folded .seqnotes-tree-toggle::before { margin: 0 0 0 -0.2em; transform: rotate(-45deg); }
+.seqnotes-tree-folded .seqnotes-tree-toggle::before,
+.seqnotes-table-group-folded .seqnotes-table-group-toggle::before { margin: 0 0 0 -0.2em; transform: rotate(-45deg); }
 /* Not in a plain table. In :where(), so that the marks of the comparison still go over them. */
 :where(.seqnotes-tree-table:not(.seqnotes-table-plain)) .seqnotes-tree-parent > td { background: color-mix(in srgb, var(--seqnotes-th-bg) 50%, transparent); }
 :where(.seqnotes-tree-table:not(.seqnotes-table-plain)) .seqnotes-tree-parent > .seqnotes-tree-cell { font-weight: 600; }
-.seqnotes-tree-hidden { display: none; }
+:is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: none; }
+
+.seqnotes-table-group-cell { background: var(--seqnotes-th-bg); font-weight: 600; cursor: pointer; }
+.seqnotes-table-group-count { margin-left: 0.6em; font-size: 0.85em; color: var(--seqnotes-muted); font-weight: normal; }
+.seqnotes-table-group[data-seqnotes-diff="deleted"] .seqnotes-table-group-cell { cursor: auto; }
+.seqnotes-table-group[data-seqnotes-diff="deleted"] .seqnotes-table-group-toggle { visibility: hidden; }
 /* With mdDesignDoc.tableTreeHighlight, the row under the pointer, with its ancestors and descendants (also over the marks of the comparison). */
 .seqnotes-table-tree-highlight .seqnotes-tree-table:not(.seqnotes-table-plain) > tbody > .seqnotes-tree-related > td { background: color-mix(in srgb, var(--seqnotes-accent) 6%, transparent); }
 .seqnotes-table-tree-highlight .seqnotes-tree-table:not(.seqnotes-table-plain) > tbody > .seqnotes-tree-current > td { background: var(--seqnotes-accent-bg); }
@@ -270,11 +284,12 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 .seqnotes-table-plain :is(.seqnotes-cell-sub, .seqnotes-tree-guides, .seqnotes-tree-toggle) { display: none; }
 .seqnotes-table-plain :is(.seqnotes-tree-head, .seqnotes-tree-cell) { padding-left: 10px; white-space: normal; }
 .seqnotes-table-plain .seqnotes-tree-head { text-align: revert; }
-.seqnotes-table-plain .seqnotes-tree-hidden { display: table-row; }
+.seqnotes-table-plain :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
+.seqnotes-table-plain .seqnotes-table-group-cell { display: none; }
 /* All the rows are printed. */
 @media print {
-  .seqnotes-tree-hidden { display: table-row; }
-  .seqnotes-tree-toggle { visibility: hidden; }
+  :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
+  :is(.seqnotes-tree-toggle, .seqnotes-table-group-toggle) { visibility: hidden; }
   .seqnotes-table-plain-toggle { display: none; }
   .seqnotes-table-plain-cell { padding-right: 10px; }
   .seqnotes-tree-folded .seqnotes-tree-stem { display: block; }
@@ -1151,7 +1166,8 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   box-shadow: -4px 0 0 0 var(--vscode-editor-background, transparent), -8px 0 0 0 var(--seqnotes-diff-color);
 }
 tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :is(td, th) { background: color-mix(in srgb, var(--seqnotes-diff-color) 10%, transparent); }
-tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :first-child { box-shadow: inset 4px 0 0 0 var(--seqnotes-diff-color); }
+/* The first cell, or the cell showing a group heading (its source cells are hidden, src/markdown/tables.ts). */
+tr[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) > :is(:first-child, .seqnotes-table-group-cell) { box-shadow: inset 4px 0 0 0 var(--seqnotes-diff-color); }
 /* Read as gone, while still readable. */
 [data-seqnotes-diff="deleted"] { opacity: 0.75; }
 :is(h1, h2, h3, h4, h5, h6)[data-seqnotes-diff]:not(:where(.seqnotes-diff-off *)) { padding-left: 4px; }

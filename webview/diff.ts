@@ -12,13 +12,13 @@ import { format } from './diffBar';
 let segmenter: ReturnType<typeof wordSegmenter> | undefined;
 
 /** The texts not compared word by word: those of the diagrams and wireframes, compared as a whole. */
-const SKIPPED = '.seqnotes-mermaid, .seqnotes-wireframe, script, style';
+const SKIPPED = '.seqnotes-mermaid, .seqnotes-wireframe, .seqnotes-table-group-count, script, style';
 /**
  * The cells hidden by the table options (src/markdown/tables.ts), shown in a plain table, and their text merged into another
  * cell, shown otherwise. Only one of them is compared at a time, so that the words are not changed twice.
  */
 const HIDDEN = '.seqnotes-cell-hidden';
-const MERGED = '.seqnotes-cell-sub';
+const FORMATTED_COPY = '.seqnotes-cell-sub, .seqnotes-table-group-cell';
 /** Beyond this many words, a changed block is only marked as a whole. */
 const MAX_WORDS = 20_000;
 
@@ -40,7 +40,7 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
     } else {
       if (block.querySelector(HIDDEN)) {
         // As shown in a plain table (webview/tableTree.ts), marked in the hidden cells only: the others are marked next.
-        markWords(block, before, `${SKIPPED}, ${MERGED}`, HIDDEN);
+        markWords(block, before, `${SKIPPED}, ${FORMATTED_COPY}`, HIDDEN);
       }
       markWords(block, before, `${SKIPPED}, ${HIDDEN}`);
     }

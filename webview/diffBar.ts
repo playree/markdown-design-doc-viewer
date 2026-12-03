@@ -5,6 +5,7 @@
  */
 import type { DiffView } from '../src/shared/protocol';
 import { revealHidden, shownAt } from './details';
+import { tableRowShownAt } from './tableTree';
 import type { ScrollHost } from './viewerContext';
 
 /** Where a change is put on the screen when the bar's buttons go to it (also `scroll-margin` in preview.css). */
@@ -112,9 +113,10 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
       if (el.closest('.seqnotes-diff-old-diagram')) {
         return [];
       }
-      const at = shownAt(el);
+      const row = tableRowShownAt(el);
+      const at = shownAt(row);
       // In a closed `<details>`, check the summary's boxes. Chromium may still give the hidden target its own boxes.
-      const displayed = at.getClientRects().length > 0 && (at === el || displayedIn(el, at.closest('details')!));
+      const displayed = at.getClientRects().length > 0 && (at === row || displayedIn(row, at.closest('details')!));
       return displayed ? [{ el, at }] : [];
     });
 

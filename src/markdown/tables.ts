@@ -4,6 +4,7 @@
  * - `merge=A,B…` shows the cells of columns B… under those of column A, in one column.
  * - `level=L` takes the integers of column L as the depth of each row, hides that column and shows the rows as a tree
  *   in the column right of it: indented with lines, the rows with children emphasized and foldable.
+ * - `group` makes each body row with exactly one nonempty cell a foldable group heading.
  * - `item=N` takes the texts of column N as the numbers of the parts of a wireframe (src/markdown/wireframe.ts) the rows are linked to.
  * The columns are hidden (`seqnotes-cell-hidden`), not removed, so that a button in the header shows the table as it is
  * (`seqnotes-table-plain`, in webview/tableTree.ts and preview.css).
@@ -13,6 +14,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import type { ItemRow, LinkWarning } from './linker';
 import type { RenderEnv } from './render';
 import { toAsciiDigits } from '../diagrams/sequence';
+import { ATTR_RE } from './htmlTags';
 
 const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
 /**
@@ -20,10 +22,12 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
  * the `tr_open` of each of its body rows: the text of its cell in that column.
  */
 const ITEM_COLUMN = 'seqNotesItemColumn';
+const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
 
 export interface TableOption {
   key: string;
   values: string[];
+  assigned?: true;
 }
 
 /** Reads `key=value,value key=value`, where a value with spaces or commas is quoted (`"桁 最小"`). */
@@ -69,7 +73,7 @@ export function parseTableOptions(text: string): TableOption[] {
       pos++;
       skipSpaces();
     }
-    options.push({ key, values: values.filter((v) => v !== '') });
+    options.push({ key, values: values.filter((v) => v !== ''), assigned: true });
   }
   return options;
 }
@@ -82,9 +86,17 @@ interface Cell {
 
 interface Row {
   open: number;
+  close: number;
   head: boolean;
   cells: Cell[];
 }
+
+interface RowGroup {
+  heading?: { row: Row; cell: Cell };
+  rows: Row[];
+}
+
+type TokenConstructor = StateCore['Token'];
 
 /** Guides drawn in front of a row of the tree, one per level above it: a line going on (│), nothing, or its own (├ └). */
 type Guide = 'pipe' | 'blank' | 'tee' | 'elbow';
@@ -143,12 +155,47 @@ function rowsOf(tokens: Token[], start: number): Row[] {
     if (token.type === 'thead_open' || token.type === 'thead_close') {
       head = token.type === 'thead_open';
     } else if (token.type === 'tr_open') {
-      rows.push({ open: i, head, cells: [] });
+      rows.push({ open: i, close: i, head, cells: [] });
+    } else if (token.type === 'tr_close') {
+      rows[rows.length - 1].close = i;
     } else if ((token.type === 'th_open' || token.type === 'td_open') && tokens[i + 1]?.type === 'inline') {
       rows[rows.length - 1]?.cells.push({ open: i, inline: tokens[i + 1] });
     }
   }
   return rows;
+}
+
+/** A heading starts a group. Rows before the first heading have a section of their own. */
+function groupsOf(body: Row[], group: boolean): RowGroup[] {
+  if (!group) {
+    return [{ rows: body }];
+  }
+  let section: RowGroup = { rows: [] };
+  const groups = [section];
+  for (const row of body) {
+    const filled = row.cells.filter((cell) => cell.inline.content.trim() !== '');
+    if (filled.length === 1) {
+      section = { heading: { row, cell: filled[0] }, rows: [] };
+      groups.push(section);
+    } else {
+      section.rows.push(row);
+    }
+  }
+  return groups;
+}
+
+function htmlInline(TokenClass: TokenConstructor, html: string): Token {
+  const token = new TokenClass('html_inline', '', 0);
+  token.content = html;
+  return token;
+}
+
+/** Inline normalization may mutate either copy, including nested tokens and attributes. */
+function copyInline(TokenClass: TokenConstructor, source: Token): Token {
+  const copy = Object.assign(new TokenClass(source.type, source.tag, source.nesting), source);
+  copy.attrs = source.attrs?.map(([name, value]) => [name, value]) ?? null;
+  copy.children = source.children?.map((child) => copyInline(TokenClass, child)) ?? null;
+  return copy;
 }
 
 /** The text of a cell without its Markdown (`**Level**`, `` `Item` ``). */
@@ -158,6 +205,8 @@ const textOf = (inline: Token): string =>
     .map((child) => child.content)
     .join('')
     .trim();
+
+const columnNames = (cell: Cell): string[] => [cell.inline.content.trim(), textOf(cell.inline)];
 
 /** The body rows of the tables with `item=` among `tokens[start, end)`. */
 export function itemRows(tokens: Token[], start: number, end: number): ItemRow[] {
@@ -178,7 +227,9 @@ export function itemRows(tokens: Token[], start: number, end: number): ItemRow[]
 }
 
 /** Applies the options of a table, and returns its warnings. */
-function formatTable(state: StateCore, start: number, options: TableOption[], line: number, t: Translate): LinkWarning[] {
+function formatTable(
+  state: StateCore, start: number, options: TableOption[], line: number, t: Translate, headings: Map<number, Token[]>,
+): LinkWarning[] {
   const tokens = state.tokens;
   const warnings: LinkWarning[] = [];
   const warn = (message: string, at = line): void => {
@@ -190,7 +241,7 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     return warnings;
   }
   // A column is named by the source of its header, or by its text.
-  const names = header.cells.map((cell) => [cell.inline.content.trim(), textOf(cell.inline)]);
+  const names = header.cells.map(columnNames);
   const used = new Set<number>();
   const find = (name: string): number | undefined => {
     const index = names.findIndex((n) => n.includes(name));
@@ -215,8 +266,11 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
   };
 
   let level: number | undefined;
+  let item: number | undefined;
+  let group = false;
   let levelGiven = false;
   let itemGiven = false;
+  let groupGiven = false;
   const merges: number[][] = [];
   for (const option of options) {
     if (option.key === 'item') {
@@ -226,14 +280,7 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
         warn(t('Write one column for the part numbers: "item=<column>".'));
       } else {
         // Only read: it may be merged into another one, or be the level.
-        const item = find(option.values[0]);
-        if (item !== undefined) {
-          tokens[start].meta = { ...tokens[start].meta, [ITEM_COLUMN]: item };
-          for (const row of rows.filter((r) => !r.head && r.cells[item])) {
-            // Before its cell is merged into another one.
-            tokens[row.open].meta = { ...tokens[row.open].meta, [ITEM_COLUMN]: textOf(row.cells[item].inline) };
-          }
-        }
+        item = find(option.values[0]);
       }
       itemGiven = true;
     } else if (option.key === 'level') {
@@ -245,6 +292,15 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
         level = column(option.values[0]);
       }
       levelGiven = true;
+    } else if (option.key === 'group') {
+      if (groupGiven) {
+        warn(t('Write "group" only once in the table options.'));
+      } else if (option.assigned) {
+        warn(t('Write "group" without a column: the rows with only one cell filled are the group headings.'));
+      } else {
+        group = true;
+      }
+      groupGiven = true;
     } else if (option.key === 'merge' && option.values.length >= 2) {
       const group = option.values.map(column).filter((c): c is number => c !== undefined);
       if (group.length >= 2) {
@@ -253,15 +309,23 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     } else if (option.key === 'merge') {
       warn(t('Write two or more columns to merge: "merge=<column>,<column>".'));
     } else {
-      warn(t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>" or "item=<column>".', option.key));
+      warn(t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>" or "group".', option.key));
+    }
+  }
+  const groups = groupsOf(rows.filter((row) => !row.head), group);
+  const body = groups.flatMap((section) => section.rows);
+  if (item !== undefined) {
+    tokens[start].meta = { ...tokens[start].meta, [ITEM_COLUMN]: item };
+    for (const row of body) {
+      const cell = row.cells[item];
+      if (cell) {
+        // Read the source cell before it can be merged into another one.
+        tokens[row.open].meta = { ...tokens[row.open].meta, [ITEM_COLUMN]: textOf(cell.inline) };
+      }
     }
   }
 
-  const span = (html: string): Token => {
-    const token = new state.Token('html_inline', '', 0);
-    token.content = html;
-    return token;
-  };
+  const span = (html: string): Token => htmlInline(state.Token, html);
   const isEmpty = (cell: Cell | undefined): boolean => !cell || cell.inline.content.trim() === '';
   const hidden = new Set<number>();
   const hide = (cell: Cell | undefined): void => {
@@ -270,27 +334,11 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
       tokens[cell.open].attrJoin('class', 'seqnotes-cell-hidden');
     }
   };
-  /** Marks the table, and adds the button showing it as a plain table at the right of its header, once the options are applied. */
-  const addPlainToggle = (): void => {
-    if (merges.length === 0 && level === undefined) {
-      return;
+  for (const row of [header, ...body]) {
+    // A one-column grouped table needs its header to keep the plain-view button accessible.
+    if (level !== undefined && (!group || names.length > 1)) {
+      hide(row.cells[level]);
     }
-    tokens[start].attrJoin('class', 'seqnotes-item-table');
-    const last = header.cells.filter((cell) => !hidden.has(cell.open)).pop();
-    if (!last) {
-      return;
-    }
-    tokens[last.open].attrJoin('class', 'seqnotes-table-plain-cell');
-    const label = state.md.utils.escapeHtml(t('Show as a plain table'));
-    const icon =
-      '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM2.5 6h11M2.5 9.75h11M6.5 6v7.5M10 6v7.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
-    last.inline.children = [
-      ...(last.inline.children ?? []),
-      span(`<button type="button" class="seqnotes-table-plain-toggle" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`),
-    ];
-  };
-
-  for (const row of rows) {
     for (const [first, ...others] of merges) {
       const main = row.cells[first];
       if (!main) {
@@ -308,43 +356,106 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     }
   }
 
-  if (level === undefined) {
-    addPlainToggle();
-    return warnings;
+  if (level !== undefined) {
+    let treeColumn = level + 1 < names.length ? level + 1 : level - 1;
+    treeColumn = merges.find((merge) => merge.includes(treeColumn))?.[0] ?? treeColumn;
+    tokens[start].attrJoin('class', 'seqnotes-tree-table');
+    const tree = header.cells[treeColumn];
+    if (tree) {
+      tokens[tree.open].attrJoin('class', 'seqnotes-tree-head');
+    }
+    const toggle = state.md.utils.escapeHtml(t('Child rows'));
+    for (const group of groups) {
+      formatTree(tokens, group.rows, level, treeColumn, toggle, span, (text, row) =>
+        warn(t('The level "{0}" is not an integer.', text), tokens[row.open].map?.[0] ?? line),
+      );
+    }
   }
-  const levelColumn = level;
-  let treeColumn = levelColumn + 1 < names.length ? levelColumn + 1 : levelColumn - 1;
-  treeColumn = merges.find((group) => group.includes(treeColumn))?.[0] ?? treeColumn;
-  const body = rows.filter((row) => !row.head);
+  const visible = header.cells.filter((cell) => !hidden.has(cell.open));
+  if (merges.length > 0 || level !== undefined || group) {
+    tokens[start].attrJoin('class', 'seqnotes-item-table');
+    const last = visible.at(-1);
+    if (last) {
+      tokens[last.open].attrJoin('class', 'seqnotes-table-plain-cell');
+      const label = state.md.utils.escapeHtml(t('Show as a plain table'));
+      const icon =
+        '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM2.5 6h11M2.5 9.75h11M6.5 6v7.5M10 6v7.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
+      last.inline.children = [
+        ...(last.inline.children ?? []),
+        span(`<button type="button" class="seqnotes-table-plain-toggle" aria-pressed="false" aria-label="${label}" title="${label}">${icon}</button>`),
+      ];
+    }
+  }
+  if (group) {
+    const toggle = state.md.utils.escapeHtml(t('Rows of the group'));
+    for (const section of groups) {
+      if (section.heading) {
+        const { row, cell } = section.heading;
+        row.cells.forEach(hide);
+        const tr = tokens[row.open];
+        tr.attrJoin('class', 'seqnotes-table-group');
+        headings.set(row.close, groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length, section.rows.length, toggle));
+      }
+    }
+  }
+  return warnings;
+}
+
+/** Adds a display cell to a source row without changing the row's mapping or its original cells. */
+function groupHeadingCell(TokenClass: TokenConstructor, level: number, source: Token, columns: number, count: number, toggle: string): Token[] {
+  const td = new TokenClass('td_open', 'td', 1);
+  td.attrSet('colspan', String(columns));
+  td.attrSet('class', 'seqnotes-table-group-cell');
+  const inline = new TokenClass('inline', '', 0);
+  // The source cell owns its anchors and footnote reference ids.
+  const label = (source.children ?? []).map((original) => {
+    const child = copyInline(TokenClass, original);
+    if (child.type === 'footnote_ref') {
+      child.meta = { ...child.meta, [GROUP_FOOTNOTE]: true };
+    } else if (child.type === 'html_inline') {
+      child.content = child.content.replace(/^(<[a-z][\w:-]*)(\s[^]*?)?(\/?>)$/i, (_, tag: string, attrs: string | undefined, close: string) =>
+        tag + (attrs ?? '').replace(ATTR_RE, (attr, name: string) =>
+          /^id$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
+        ) + close,
+      );
+    }
+    return child;
+  });
+  inline.children = [
+    htmlInline(TokenClass, `<button type="button" class="seqnotes-table-group-toggle" aria-expanded="true" aria-label="${toggle}" title="${toggle}"></button>`),
+    htmlInline(TokenClass, '<span class="seqnotes-table-group-label">'),
+    ...label,
+    htmlInline(TokenClass, `</span><span class="seqnotes-table-group-count">${count}</span>`),
+  ];
+  const close = new TokenClass('td_close', 'td', -1);
+  td.block = inline.block = close.block = true;
+  td.level = close.level = level;
+  inline.level = level + 1;
+  return [td, inline, close];
+}
+
+function formatTree(
+  tokens: Token[], body: Row[], levelColumn: number, treeColumn: number, toggle: string,
+  span: (html: string) => Token, warn: (text: string, row: Row) => void,
+): void {
   const depths = rowDepths(
     body.map((row) => {
       const text = toAsciiDigits(row.cells[levelColumn]?.inline.content.trim() ?? '');
       if (/^\d+$/.test(text)) {
         return Number(text);
       }
-      warn(t('The level "{0}" is not an integer.', text), tokens[row.open].map?.[0] ?? line);
+      warn(text, row);
       return undefined;
     }),
   );
   const { guides, parent } = treeGuides(depths);
-  tokens[start].attrJoin('class', 'seqnotes-tree-table');
-  for (const row of rows) {
-    hide(row.cells[levelColumn]);
-  }
-  const tree = treeColumn >= 0 ? header.cells[treeColumn] : undefined;
-  addPlainToggle();
-  if (!tree) {
-    return warnings;
-  }
-  tokens[tree.open].attrJoin('class', 'seqnotes-tree-head');
-  const toggle = state.md.utils.escapeHtml(t('Child rows'));
   body.forEach((row, i) => {
-    const tr = tokens[row.open];
-    tr.attrSet('data-seqnotes-depth', String(depths[i]));
     const cell = row.cells[treeColumn];
     if (!cell) {
       return;
     }
+    const tr = tokens[row.open];
+    tr.attrSet('data-seqnotes-depth', String(depths[i]));
     const open = tokens[cell.open];
     open.attrJoin('class', 'seqnotes-tree-cell');
     const style = open.attrGet('style');
@@ -361,16 +472,23 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     }
     cell.inline.children = [span(html), ...(cell.inline.children ?? [])];
   });
-  return warnings;
 }
 
 const WARNINGS = 'seqNotesTableWarnings';
 
 /** Applies the options of the tables (after the inline rule, which parses the cells). */
 export function tableOptions(md: MarkdownIt): void {
+  const footnoteRef = md.renderer.rules.footnote_ref;
+  if (footnoteRef) {
+    md.renderer.rules.footnote_ref = (tokens, index, options, env, renderer) => {
+      const html = footnoteRef(tokens, index, options, env, renderer);
+      return tokens[index].meta?.[GROUP_FOOTNOTE] ? html.replace(/ id="[^"]*"/, '') : html;
+    };
+  }
   md.core.ruler.after('inline', 'seqnotes_table_options', (state: StateCore) => {
     const t = (state.env as RenderEnv | undefined)?.t ?? formatMessage;
     const tokens = state.tokens;
+    const headings = new Map<number, Token[]>();
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
       const m = token.type === 'html_block' ? DIRECTIVE_RE.exec(token.content.trim()) : null;
@@ -380,11 +498,18 @@ export function tableOptions(md: MarkdownIt): void {
       const line = token.map?.[0] ?? 0;
       const warnings =
         tokens[i + 1]?.type === 'table_open'
-          ? formatTable(state, i + 1, parseTableOptions(m[1]), line, t)
+          ? formatTable(state, i + 1, parseTableOptions(m[1]), line, t, headings)
           : [{ line, message: t('The table options are not followed by a table.') }];
       if (warnings.length > 0) {
         token.meta = { ...token.meta, [WARNINGS]: warnings };
       }
+    }
+    // Insert headings once all tables have been formatted, after operations that index existing tokens.
+    if (headings.size > 0) {
+      state.tokens = tokens.flatMap((token, index) => {
+        const heading = headings.get(index);
+        return heading ? [...heading, token] : token;
+      });
     }
   });
 }
