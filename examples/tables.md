@@ -15,29 +15,34 @@ The table of other metadata folded under the header above has no header row, so 
 
 ## Checkout screen fields
 
-Click a group heading to fold its rows. The button at the right of the table header shows the original table.
+A row with one filled cell starts a group. Click its heading to fold the rows. The button at the right of the table header shows the original table.
 
-<!-- table: group=Screen merge=Field,"Element name" -->
-| No | Screen | Field | Element name | Required |
-|---|---|---|---|---|
-| 1 | Order confirmation | Product name | `itemName` | Yes |
-| 2 | Order confirmation | Total | `totalPrice` | Yes |
-| 3 | Payment | Card number | `cardNumber` | Yes |
-| 4 | Payment | Error message | `errorMessage` | No |
+<!-- table: group merge=Field,"Element name" -->
+| No | Field | Element name | Required |
+|---|---|---|---|
+| 1 | Back | `back` | Yes |
+| **Order confirmation** | | | |
+| 2 | Product name | `itemName` | Yes |
+| 3 | Total | `totalPrice` | Yes |
+| **Payment** | | | |
+| 4 | Card number | `cardNumber` | Yes |
+| 5 | Error message | `errorMessage` | No |
 
 ## Checkout message fields
 
 Fold a tree row, then fold and expand its group. The tree row stays folded.
 
-<!-- table: group=Message level=Level merge=Field,"Physical name" -->
-| Level | Message | Field | Physical name | Type |
-|---|---|---|---|---|
-| 1 | Request | Order | `order` | Object |
-| 2 | Request | Order ID | `orderId` | String |
-| 2 | Request | Total | `total` | Integer |
-| 1 | Response | Order | `order` | Object |
-| 2 | Response | Order ID | `orderId` | String |
-| 2 | Response | Status | `status` | String |
+<!-- table: group level=Level merge=Field,"Physical name" -->
+| Level | Field | Physical name | Type |
+|---|---|---|---|
+| | **Request** | | |
+| 1 | Order | `order` | Object |
+| 2 | Order ID | `orderId` | String |
+| 2 | Total | `total` | Integer |
+| | **Response** | | |
+| 1 | Order | `order` | Object |
+| 2 | Order ID | `orderId` | String |
+| 2 | Status | `status` | String |
 
 ## Error codes
 

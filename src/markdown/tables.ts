@@ -4,7 +4,7 @@
  * - `merge=A,B…` shows the cells of columns B… under those of column A, in one column.
  * - `level=L` takes the integers of column L as the depth of each row, hides that column and shows the rows as a tree
  *   in the column right of it: indented with lines, the rows with children emphasized and foldable.
- * - `group=G` hides column G and gives each consecutive run of the same value a foldable heading row.
+ * - `group` makes each body row with exactly one nonempty cell a foldable group heading.
  * - `item=N` takes the texts of column N as the numbers of the parts of a wireframe (src/markdown/wireframe.ts) the rows are linked to.
  * The columns are hidden (`seqnotes-cell-hidden`), not removed, so that a button in the header shows the table as it is
  * (`seqnotes-table-plain`, in webview/tableTree.ts and preview.css).
@@ -23,25 +23,10 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
  */
 const ITEM_COLUMN = 'seqNotesItemColumn';
 
-/** In table and row metadata, respectively. Used to place deleted rows in a table diff. */
-export const TABLE_GROUPING = 'seqNotesTableGrouping';
-export const TABLE_ROW_GROUP = 'seqNotesTableRowGroup';
-
-export interface TableGrouping {
-  column: number;
-  colspan: number;
-  names: string[];
-}
-
-export interface TableRowGroup {
-  value: string;
-  label: string;
-  heading: Token[];
-}
-
 export interface TableOption {
   key: string;
   values: string[];
+  assigned?: true;
 }
 
 /** Reads `key=value,value key=value`, where a value with spaces or commas is quoted (`"桁 最小"`). */
@@ -87,7 +72,7 @@ export function parseTableOptions(text: string): TableOption[] {
       pos++;
       skipSpaces();
     }
-    options.push({ key, values: values.filter((v) => v !== '') });
+    options.push({ key, values: values.filter((v) => v !== ''), assigned: true });
   }
   return options;
 }
@@ -100,12 +85,13 @@ interface Cell {
 
 interface Row {
   open: number;
+  close: number;
   head: boolean;
   cells: Cell[];
 }
 
 interface RowGroup {
-  value: string;
+  heading?: { row: Row; cell: Cell };
   rows: Row[];
 }
 
@@ -168,7 +154,9 @@ function rowsOf(tokens: Token[], start: number): Row[] {
     if (token.type === 'thead_open' || token.type === 'thead_close') {
       head = token.type === 'thead_open';
     } else if (token.type === 'tr_open') {
-      rows.push({ open: i, head, cells: [] });
+      rows.push({ open: i, close: i, head, cells: [] });
+    } else if (token.type === 'tr_close') {
+      rows[rows.length - 1].close = i;
     } else if ((token.type === 'th_open' || token.type === 'td_open') && tokens[i + 1]?.type === 'inline') {
       rows[rows.length - 1]?.cells.push({ open: i, inline: tokens[i + 1] });
     }
@@ -176,15 +164,20 @@ function rowsOf(tokens: Token[], start: number): Row[] {
   return rows;
 }
 
-function groupsOf(body: Row[], column: number): RowGroup[] {
-  const groups: RowGroup[] = [];
+/** A heading starts a group. Rows before the first heading have a section of their own. */
+function groupsOf(body: Row[], group: boolean): RowGroup[] {
+  if (!group) {
+    return [{ rows: body }];
+  }
+  let section: RowGroup = { rows: [] };
+  const groups = [section];
   for (const row of body) {
-    const value = row.cells[column]?.inline.content.trim() ?? '';
-    const previous = groups.at(-1);
-    if (previous?.value === value) {
-      previous.rows.push(row);
+    const filled = row.cells.filter((cell) => cell.inline.content.trim() !== '');
+    if (filled.length === 1) {
+      section = { heading: { row, cell: filled[0] }, rows: [] };
+      groups.push(section);
     } else {
-      groups.push({ value, rows: [row] });
+      section.rows.push(row);
     }
   }
   return groups;
@@ -265,7 +258,7 @@ function formatTable(
 
   let level: number | undefined;
   let item: number | undefined;
-  let groupName: string | undefined;
+  let group = false;
   let levelGiven = false;
   let itemGiven = false;
   let groupGiven = false;
@@ -279,16 +272,6 @@ function formatTable(
       } else {
         // Only read: it may be merged into another one, or be the level.
         item = find(option.values[0]);
-        if (item !== undefined) {
-          tokens[start].meta = { ...tokens[start].meta, [ITEM_COLUMN]: item };
-          for (const row of rows) {
-            const cell = row.cells[item];
-            // Before its cell is merged into another one.
-            if (!row.head && cell) {
-              tokens[row.open].meta = { ...tokens[row.open].meta, [ITEM_COLUMN]: textOf(cell.inline) };
-            }
-          }
-        }
       }
       itemGiven = true;
     } else if (option.key === 'level') {
@@ -302,11 +285,11 @@ function formatTable(
       levelGiven = true;
     } else if (option.key === 'group') {
       if (groupGiven) {
-        warn(t('Write "group=" only once in the table options.'));
-      } else if (option.values.length !== 1) {
-        warn(t('Write one column for the groups: "group=<column>".'));
+        warn(t('Write "group" only once in the table options.'));
+      } else if (option.assigned) {
+        warn(t('Write "group" without a column: the rows with only one cell filled are the group headings.'));
       } else {
-        groupName = option.values[0];
+        group = true;
       }
       groupGiven = true;
     } else if (option.key === 'merge' && option.values.length >= 2) {
@@ -317,18 +300,18 @@ function formatTable(
     } else if (option.key === 'merge') {
       warn(t('Write two or more columns to merge: "merge=<column>,<column>".'));
     } else {
-      warn(t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "group=<column>" or "item=<column>".', option.key));
+      warn(t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>" or "group".', option.key));
     }
   }
-  let groupColumn: number | undefined;
-  if (groupName !== undefined) {
-    // item= only reads a column and can share it with level= or merge=. The grouping column must be distinct.
-    const index = find(groupName);
-    if (index !== undefined) {
-      if (index === item || used.has(index)) {
-        warn(t('Column "{0}" is given twice in the table options.', groupName));
-      } else {
-        groupColumn = index;
+  const groups = groupsOf(rows.filter((row) => !row.head), group);
+  const body = groups.flatMap((section) => section.rows);
+  if (item !== undefined) {
+    tokens[start].meta = { ...tokens[start].meta, [ITEM_COLUMN]: item };
+    for (const row of body) {
+      const cell = row.cells[item];
+      if (cell) {
+        // Read the source cell before it can be merged into another one.
+        tokens[row.open].meta = { ...tokens[row.open].meta, [ITEM_COLUMN]: textOf(cell.inline) };
       }
     }
   }
@@ -342,11 +325,9 @@ function formatTable(
       tokens[cell.open].attrJoin('class', 'seqnotes-cell-hidden');
     }
   };
-  for (const row of rows) {
-    if (groupColumn !== undefined) {
-      hide(row.cells[groupColumn]);
-    }
-    if (level !== undefined) {
+  for (const row of [header, ...body]) {
+    // A one-column grouped table needs its header to keep the plain-view button accessible.
+    if (level !== undefined && (!group || names.length > 1)) {
       hide(row.cells[level]);
     }
     for (const [first, ...others] of merges) {
@@ -366,15 +347,9 @@ function formatTable(
     }
   }
 
-  const body = rows.filter((row) => !row.head);
-  const groups = groupColumn === undefined ? [{ value: '', rows: body }] : groupsOf(body, groupColumn);
   if (level !== undefined) {
     let treeColumn = level + 1 < names.length ? level + 1 : level - 1;
     treeColumn = merges.find((merge) => merge.includes(treeColumn))?.[0] ?? treeColumn;
-    if (treeColumn === groupColumn) {
-      const visible = header.cells.flatMap((cell, i) => hidden.has(cell.open) ? [] : [i]);
-      treeColumn = visible.find((i) => i > treeColumn) ?? visible.at(-1) ?? -1;
-    }
     tokens[start].attrJoin('class', 'seqnotes-tree-table');
     const tree = header.cells[treeColumn];
     if (tree) {
@@ -388,16 +363,11 @@ function formatTable(
     }
   }
   const visible = header.cells.filter((cell) => !hidden.has(cell.open));
-  if (merges.length > 0 || level !== undefined || groupColumn !== undefined) {
+  if (merges.length > 0 || level !== undefined || group) {
     tokens[start].attrJoin('class', 'seqnotes-item-table');
-    const last = visible.at(-1) ?? (groupColumn === undefined ? undefined : header.cells[groupColumn]);
+    const last = visible.at(-1);
     if (last) {
       tokens[last.open].attrJoin('class', 'seqnotes-table-plain-cell');
-      if (visible.length === 0) {
-        // Keep the button accessible when the table has no other column to show.
-        tokens[last.open].attrJoin('class', 'seqnotes-group-only-head');
-        last.inline.children = [span('<span class="seqnotes-group-only-label">'), ...(last.inline.children ?? []), span('</span>')];
-      }
       const label = state.md.utils.escapeHtml(t('Show as a plain table'));
       const icon =
         '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 2.5h11v11h-11zM2.5 6h11M2.5 9.75h11M6.5 6v7.5M10 6v7.5" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>';
@@ -407,37 +377,29 @@ function formatTable(
       ];
     }
   }
-  if (groupColumn !== undefined) {
-    tokens[start].attrJoin('class', 'seqnotes-group-table');
-    const grouping = { column: groupColumn, colspan: Math.max(1, visible.length), names: names[groupColumn] };
-    tokens[start].meta = { ...tokens[start].meta, [TABLE_GROUPING]: grouping };
+  if (group) {
     const toggle = state.md.utils.escapeHtml(t('Rows of the group'));
-    for (const group of groups) {
-      headings.set(group.rows[0].open, groupHeading(state.Token, tokens, group, grouping, toggle));
+    for (const section of groups) {
+      if (section.heading) {
+        const { row, cell } = section.heading;
+        row.cells.forEach(hide);
+        const tr = tokens[row.open];
+        tr.attrJoin('class', 'seqnotes-table-group');
+        headings.set(row.close, groupHeadingCell(state.Token, tr.level + 1, cell.inline, visible.length, section.rows.length, toggle));
+      }
     }
   }
   return warnings;
 }
 
-/** Builds a heading for a group and records it on its rows. With no source map, the heading is skipped in row comparison. */
-function groupHeading(TokenClass: TokenConstructor, tokens: Token[], group: RowGroup, grouping: TableGrouping, toggle: string): Token[] {
-  const first = group.rows[0];
-  const rowLevel = tokens[first.open].level;
-  const token = (type: string, tag: string, nesting: -1 | 0 | 1, level: number): Token => {
-    const result = new TokenClass(type, tag, nesting);
-    result.level = rowLevel + level;
-    result.block = true;
-    return result;
-  };
-  const tr = token('tr_open', 'tr', 1, 0);
-  tr.attrSet('class', 'seqnotes-table-group');
-  tr.attrSet('data-seqnotes-group', group.value);
-  const td = token('td_open', 'td', 1, 1);
-  td.attrSet('colspan', String(grouping.colspan));
+/** Adds a display cell to a source row without changing the row's mapping or its original cells. */
+function groupHeadingCell(TokenClass: TokenConstructor, level: number, source: Token, columns: number, count: number, toggle: string): Token[] {
+  const td = new TokenClass('td_open', 'td', 1);
+  td.attrSet('colspan', String(columns));
   td.attrSet('class', 'seqnotes-table-group-cell');
-  const inline = token('inline', '', 0, 2);
-  const source = first.cells[grouping.column]?.inline;
-  const label = (source?.children ?? []).flatMap((child) => {
+  const inline = new TokenClass('inline', '', 0);
+  // The source cell owns its anchors and footnote reference ids.
+  const label = (source.children ?? []).flatMap((child) => {
     if (child.type === 'footnote_ref') {
       return [];
     }
@@ -446,63 +408,22 @@ function groupHeading(TokenClass: TokenConstructor, tokens: Token[], group: RowG
     }
     const content = child.content.replace(/^(<[a-z][\w:-]*)(\s[^]*?)?(\/?>)$/i, (_, tag: string, attrs: string | undefined, close: string) =>
       tag + (attrs ?? '').replace(ATTR_RE, (attr, name: string) =>
-        /^(?:id)$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
+        /^id$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
       ) + close,
     );
     return [content === child.content ? child : htmlInline(TokenClass, content)];
   });
   inline.children = [
     htmlInline(TokenClass, `<button type="button" class="seqnotes-table-group-toggle" aria-expanded="true" aria-label="${toggle}" title="${toggle}"></button>`),
+    htmlInline(TokenClass, '<span class="seqnotes-table-group-label">'),
     ...label,
-    htmlInline(TokenClass, `<span class="seqnotes-table-group-count">${group.rows.length}</span>`),
+    htmlInline(TokenClass, `</span><span class="seqnotes-table-group-count">${count}</span>`),
   ];
-  const heading = [tr, td, inline, token('td_close', 'td', -1, 1), token('tr_close', 'tr', -1, 0)];
-  const info: TableRowGroup = { value: group.value, label: (source && textOf(source)) || group.value, heading };
-  for (const row of group.rows) {
-    const tr = tokens[row.open];
-    tr.meta = { ...tr.meta, [TABLE_ROW_GROUP]: info };
-  }
-  return heading;
-}
-
-/** Gives the revision's source rows the current table's grouping, so deleted rows fit the displayed columns. */
-export function regroupOldTable(
-  TokenClass: TokenConstructor, tokens: Token[], start: number, current: TableGrouping | undefined, toggle: string,
-): void {
-  const previous = tokens[start].meta?.[TABLE_GROUPING] as TableGrouping | undefined;
-  const rows = rowsOf(tokens, start).filter((row) => tokens[row.open].map);
-  const header = rows.find((row) => row.head);
-  let column: number | undefined;
-  if (current) {
-    const names = header?.cells.map(columnNames) ?? [];
-    const exact = names.findIndex(([source]) => source === current.names[0]);
-    column = exact >= 0 ? exact : names.findIndex((aliases) => aliases.some((name) => current.names.includes(name)));
-  }
-  if (previous?.column === column) {
-    return;
-  }
-  for (const row of rows) {
-    if (previous && row.cells[previous.column]) {
-      const cell = tokens[row.cells[previous.column].open];
-      const classes = String(cell.attrGet('class') ?? '').split(/\s+/).filter((className) => className && className !== 'seqnotes-cell-hidden');
-      if (classes.length > 0) {
-        cell.attrSet('class', classes.join(' '));
-      } else {
-        cell.attrs = cell.attrs?.filter(([name]) => name !== 'class') ?? null;
-      }
-    }
-    if (column !== undefined && row.cells[column]) {
-      const cell = tokens[row.cells[column].open];
-      if (!String(cell.attrGet('class') ?? '').split(/\s+/).includes('seqnotes-cell-hidden')) {
-        cell.attrJoin('class', 'seqnotes-cell-hidden');
-      }
-    }
-  }
-  if (current && column !== undefined) {
-    for (const group of groupsOf(rows.filter((row) => !row.head), column)) {
-      groupHeading(TokenClass, tokens, group, { ...current, column }, toggle);
-    }
-  }
+  const close = new TokenClass('td_close', 'td', -1);
+  td.block = inline.block = close.block = true;
+  td.level = close.level = level;
+  inline.level = level + 1;
+  return [td, inline, close];
 }
 
 function formatTree(

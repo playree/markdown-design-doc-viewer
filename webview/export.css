@@ -21,7 +21,7 @@
  * The differences hidden with the bar's button (export.ts): the document as it is now. The marks of the others are
  * left out in preview.css.
  */
-.seqnotes-viewer.seqnotes-diff-off :is([data-seqnotes-diff="deleted"], .seqnotes-table-group-deleted, .seqnotes-table-group-change, .seqnotes-table-group-change-cell, del.seqnotes-diff-del, .seqnotes-diff-old-diagram) { display: none; }
+.seqnotes-viewer.seqnotes-diff-off :is([data-seqnotes-diff="deleted"], del.seqnotes-diff-del, .seqnotes-diff-old-diagram) { display: none; }
 
 /* The button that opens and folds the ranges of the detailed design (export.ts), at the bottom right of the window. */
 .seqnotes-details-toggle {

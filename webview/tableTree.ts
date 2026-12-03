@@ -1,5 +1,5 @@
 /**
- * Folding of table groups, folding and highlighting of tree rows (`group=` and `level=` in src/markdown/tables.ts),
+ * Folding of table groups, folding and highlighting of tree rows (`group` and `level=` in src/markdown/tables.ts),
  * and the button showing a table with options as a plain table, shared by the preview (`preview.ts`) and exported HTML
  * (`export.ts`).
  */
@@ -8,7 +8,7 @@ const TOGGLE = '.seqnotes-tree-toggle';
 const FOLDED = 'seqnotes-tree-folded';
 /** Class of the rows hidden under a folded row. */
 const TREE_HIDDEN = 'seqnotes-tree-hidden';
-const GROUP = '.seqnotes-table-group';
+const GROUP = '.seqnotes-table-group:not([data-seqnotes-diff="deleted"])';
 const GROUP_TOGGLE = '.seqnotes-table-group-toggle';
 const GROUP_FOLDED = 'seqnotes-table-group-folded';
 const GROUP_HIDDEN = 'seqnotes-group-hidden';
@@ -126,15 +126,11 @@ export function tableRowShownAt(el: Element): Element {
   return (row && coveredRows.get(row)) ?? el;
 }
 
-/** An anchor in a hidden table column can still lead to the heading that represents its group. */
+/** An anchor in a group's source cell leads to its rendered heading in the formatted view. */
 export function tableCellShownAt(el: Element): Element {
   const cell = el.closest('.seqnotes-cell-hidden');
-  const table = cell?.closest('table.seqnotes-group-table');
-  const row = cell?.closest<HTMLTableRowElement>('tr');
-  if (!table || !row || table.classList.contains(PLAIN)) {
-    return el;
-  }
-  return sectionsOf(table).find(({ rows }) => rows.includes(row))?.heading ?? el;
+  const row = cell?.closest<HTMLTableRowElement>('tr') ?? null;
+  return row?.matches(GROUP) && !row.closest('table')?.classList.contains(PLAIN) ? row : el;
 }
 
 export function revealTableRow(el: Element): void {
@@ -183,7 +179,7 @@ export function setupTableTree(root: HTMLElement, signal?: AbortSignal): void {
     const control = target.closest('a, button, input, label, select, textarea, summary, [contenteditable]');
     const row = target.closest(TOGGLE)?.closest('tr') ?? (control && !control.matches(GROUP_TOGGLE) ? null : group);
     const rowTable = row?.closest('table');
-    if (!row || !rowTable) {
+    if (!row || !rowTable || rowTable.classList.contains(PLAIN)) {
       return;
     }
     e.stopPropagation();
@@ -230,14 +226,12 @@ function keyedSections(root: HTMLElement): Map<string, { table: Element; section
   tablesOf(root, '.seqnotes-item-table').forEach((table, index) => {
     for (const section of sectionsOf(table)) {
       const { heading, rows } = section;
-      if (heading?.classList.contains('seqnotes-table-group-deleted')) {
-        continue;
-      }
       // Skip the empty section before a table's first group.
       if (!heading && rows.length === 0) {
         continue;
       }
-      const key = JSON.stringify([index, heading?.getAttribute('data-seqnotes-group') ?? null]);
+      const label = heading ? sourceText(heading.querySelector('.seqnotes-table-group-label')) : null;
+      const key = JSON.stringify([index, label]);
       const runs = keyed.get(key) ?? [];
       runs.push({ table, section });
       keyed.set(key, runs);
@@ -251,7 +245,7 @@ const sourceRows = (section: Section): HTMLTableRowElement[] =>
 
 /** Text that remains the same when a revision comparison adds visual annotations. */
 function sourceText(el: Element | null): string {
-  const annotations = 'del.seqnotes-diff-del, .seqnotes-table-group-change';
+  const annotations = 'del.seqnotes-diff-del';
   if (el?.querySelector(annotations)) {
     el = el.cloneNode(true) as Element;
     el.querySelectorAll(annotations).forEach((node) => node.remove());

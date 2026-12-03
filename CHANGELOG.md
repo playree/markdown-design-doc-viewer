@@ -4,7 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
-- The `group=` table option adds foldable headings with row counts for consecutive rows with the same value. It works with `level=` and `merge=` and in exported HTML. See [Tables of items](README.md#tables-of-items).
+- The `group` table option makes rows with a single nonempty cell into foldable headings with row counts. It works with `level=` and `merge=` and in exported HTML. See [Tables of items](README.md#tables-of-items).
 - The table of contents also lists h4 and h5 headings.
 - The table of contents now excludes headings inside SVGs, including heading tags used in Mermaid diagram labels.
 
