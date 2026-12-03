@@ -14,6 +14,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import type { ItemRow, LinkWarning } from './linker';
 import type { RenderEnv } from './render';
 import { toAsciiDigits } from '../diagrams/sequence';
+import { ATTR_RE } from './htmlTags';
 
 const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
 /**
@@ -23,11 +24,18 @@ const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
 const ITEM_COLUMN = 'seqNotesItemColumn';
 
 /** In table and row metadata, respectively. Used to place deleted rows in a table diff. */
-export const GROUPED_TABLE_COLUMNS = 'seqNotesGroupedTableColumns';
+export const TABLE_GROUPING = 'seqNotesTableGrouping';
 export const TABLE_ROW_GROUP = 'seqNotesTableRowGroup';
+
+export interface TableGrouping {
+  column: number;
+  colspan: number;
+  names: string[];
+}
 
 export interface TableRowGroup {
   value: string;
+  label: string;
   heading: Token[];
 }
 
@@ -96,6 +104,13 @@ interface Row {
   cells: Cell[];
 }
 
+interface RowGroup {
+  value: string;
+  rows: Row[];
+}
+
+type TokenConstructor = StateCore['Token'];
+
 /** Guides drawn in front of a row of the tree, one per level above it: a line going on (│), nothing, or its own (├ └). */
 type Guide = 'pipe' | 'blank' | 'tee' | 'elbow';
 
@@ -161,6 +176,26 @@ function rowsOf(tokens: Token[], start: number): Row[] {
   return rows;
 }
 
+function groupsOf(body: Row[], column: number): RowGroup[] {
+  const groups: RowGroup[] = [];
+  for (const row of body) {
+    const value = row.cells[column]?.inline.content.trim() ?? '';
+    const previous = groups.at(-1);
+    if (previous?.value === value) {
+      previous.rows.push(row);
+    } else {
+      groups.push({ value, rows: [row] });
+    }
+  }
+  return groups;
+}
+
+function htmlInline(TokenClass: TokenConstructor, html: string): Token {
+  const token = new TokenClass('html_inline', '', 0);
+  token.content = html;
+  return token;
+}
+
 /** The text of a cell without its Markdown (`**Level**`, `` `Item` ``). */
 const textOf = (inline: Token): string =>
   (inline.children ?? [])
@@ -168,6 +203,8 @@ const textOf = (inline: Token): string =>
     .map((child) => child.content)
     .join('')
     .trim();
+
+const columnNames = (cell: Cell): string[] => [cell.inline.content.trim(), textOf(cell.inline)];
 
 /** The body rows of the tables with `item=` among `tokens[start, end)`. */
 export function itemRows(tokens: Token[], start: number, end: number): ItemRow[] {
@@ -188,7 +225,9 @@ export function itemRows(tokens: Token[], start: number, end: number): ItemRow[]
 }
 
 /** Applies the options of a table, and returns its warnings. */
-function formatTable(state: StateCore, start: number, options: TableOption[], line: number, t: Translate): LinkWarning[] {
+function formatTable(
+  state: StateCore, start: number, options: TableOption[], line: number, t: Translate, headings: Map<number, Token[]>,
+): LinkWarning[] {
   const tokens = state.tokens;
   const warnings: LinkWarning[] = [];
   const warn = (message: string, at = line): void => {
@@ -200,7 +239,7 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     return warnings;
   }
   // A column is named by the source of its header, or by its text.
-  const names = header.cells.map((cell) => [cell.inline.content.trim(), textOf(cell.inline)]);
+  const names = header.cells.map(columnNames);
   const used = new Set<number>();
   const find = (name: string): number | undefined => {
     const index = names.findIndex((n) => n.includes(name));
@@ -294,11 +333,7 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     }
   }
 
-  const span = (html: string): Token => {
-    const token = new state.Token('html_inline', '', 0);
-    token.content = html;
-    return token;
-  };
+  const span = (html: string): Token => htmlInline(state.Token, html);
   const isEmpty = (cell: Cell | undefined): boolean => !cell || cell.inline.content.trim() === '';
   const hidden = new Set<number>();
   const hide = (cell: Cell | undefined): void => {
@@ -331,16 +366,8 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
     }
   }
 
-  const groups: { value: string; rows: Row[] }[] = groupColumn === undefined ? [{ value: '', rows: [] }] : [];
-  for (const row of rows.filter((row) => !row.head)) {
-    const value = groupColumn === undefined ? '' : row.cells[groupColumn]?.inline.content.trim() ?? '';
-    const previous = groups.at(-1);
-    if (previous?.value === value) {
-      previous.rows.push(row);
-    } else {
-      groups.push({ value, rows: [row] });
-    }
-  }
+  const body = rows.filter((row) => !row.head);
+  const groups = groupColumn === undefined ? [{ value: '', rows: body }] : groupsOf(body, groupColumn);
   if (level !== undefined) {
     let treeColumn = level + 1 < names.length ? level + 1 : level - 1;
     treeColumn = merges.find((merge) => merge.includes(treeColumn))?.[0] ?? treeColumn;
@@ -382,47 +409,100 @@ function formatTable(state: StateCore, start: number, options: TableOption[], li
   }
   if (groupColumn !== undefined) {
     tokens[start].attrJoin('class', 'seqnotes-group-table');
-    const columns = Math.max(1, visible.length);
-    tokens[start].meta = { ...tokens[start].meta, [GROUPED_TABLE_COLUMNS]: columns };
+    const grouping = { column: groupColumn, colspan: Math.max(1, visible.length), names: names[groupColumn] };
+    tokens[start].meta = { ...tokens[start].meta, [TABLE_GROUPING]: grouping };
     const toggle = state.md.utils.escapeHtml(t('Rows of the group'));
-    // Insert headings after all code that indexes the source rows, starting with the last group.
-    for (const group of groups.reverse()) {
-      const first = group.rows[0];
-      // Footnote references already have ids in the source cell.
-      const label = first.cells[groupColumn]?.inline.children?.filter((token) => token.type !== 'footnote_ref') ?? [];
-      const heading = groupHeading(state, tokens[first.open].level, group.value, columns, [
-        span(`<button type="button" class="seqnotes-table-group-toggle" aria-expanded="true" aria-label="${toggle}" title="${toggle}"></button>`),
-        ...label,
-        span(`<span class="seqnotes-table-group-count">${group.rows.length}</span>`),
-      ]);
-      const info: TableRowGroup = { value: group.value, heading };
-      for (const row of group.rows) {
-        const token = tokens[row.open];
-        token.meta = { ...token.meta, [TABLE_ROW_GROUP]: info };
-      }
-      tokens.splice(first.open, 0, ...heading);
+    for (const group of groups) {
+      headings.set(group.rows[0].open, groupHeading(state.Token, tokens, group, grouping, toggle));
     }
   }
   return warnings;
 }
 
-/** A synthetic row has no source map, so scroll sync and row comparison only see the source rows. */
-function groupHeading(state: StateCore, rowLevel: number, value: string, columns: number, children: Token[]): Token[] {
+/** Builds a heading for a group and records it on its rows. With no source map, the heading is skipped in row comparison. */
+function groupHeading(TokenClass: TokenConstructor, tokens: Token[], group: RowGroup, grouping: TableGrouping, toggle: string): Token[] {
+  const first = group.rows[0];
+  const rowLevel = tokens[first.open].level;
   const token = (type: string, tag: string, nesting: -1 | 0 | 1, level: number): Token => {
-    const result = new state.Token(type, tag, nesting);
+    const result = new TokenClass(type, tag, nesting);
     result.level = rowLevel + level;
     result.block = true;
     return result;
   };
   const tr = token('tr_open', 'tr', 1, 0);
   tr.attrSet('class', 'seqnotes-table-group');
-  tr.attrSet('data-seqnotes-group', value);
+  tr.attrSet('data-seqnotes-group', group.value);
   const td = token('td_open', 'td', 1, 1);
-  td.attrSet('colspan', String(columns));
+  td.attrSet('colspan', String(grouping.colspan));
   td.attrSet('class', 'seqnotes-table-group-cell');
   const inline = token('inline', '', 0, 2);
-  inline.children = children;
-  return [tr, td, inline, token('td_close', 'td', -1, 1), token('tr_close', 'tr', -1, 0)];
+  const source = first.cells[grouping.column]?.inline;
+  const label = (source?.children ?? []).flatMap((child) => {
+    if (child.type === 'footnote_ref') {
+      return [];
+    }
+    if (child.type !== 'html_inline') {
+      return [child];
+    }
+    const content = child.content.replace(/^(<[a-z][\w:-]*)(\s[^]*?)?(\/?>)$/i, (_, tag: string, attrs: string | undefined, close: string) =>
+      tag + (attrs ?? '').replace(ATTR_RE, (attr, name: string) =>
+        /^(?:id)$/i.test(name) || (/^<a$/i.test(tag) && /^name$/i.test(name)) ? '' : attr,
+      ) + close,
+    );
+    return [content === child.content ? child : htmlInline(TokenClass, content)];
+  });
+  inline.children = [
+    htmlInline(TokenClass, `<button type="button" class="seqnotes-table-group-toggle" aria-expanded="true" aria-label="${toggle}" title="${toggle}"></button>`),
+    ...label,
+    htmlInline(TokenClass, `<span class="seqnotes-table-group-count">${group.rows.length}</span>`),
+  ];
+  const heading = [tr, td, inline, token('td_close', 'td', -1, 1), token('tr_close', 'tr', -1, 0)];
+  const info: TableRowGroup = { value: group.value, label: (source && textOf(source)) || group.value, heading };
+  for (const row of group.rows) {
+    const tr = tokens[row.open];
+    tr.meta = { ...tr.meta, [TABLE_ROW_GROUP]: info };
+  }
+  return heading;
+}
+
+/** Gives the revision's source rows the current table's grouping, so deleted rows fit the displayed columns. */
+export function regroupOldTable(
+  TokenClass: TokenConstructor, tokens: Token[], start: number, current: TableGrouping | undefined, toggle: string,
+): void {
+  const previous = tokens[start].meta?.[TABLE_GROUPING] as TableGrouping | undefined;
+  const rows = rowsOf(tokens, start).filter((row) => tokens[row.open].map);
+  const header = rows.find((row) => row.head);
+  let column: number | undefined;
+  if (current) {
+    const names = header?.cells.map(columnNames) ?? [];
+    const exact = names.findIndex(([source]) => source === current.names[0]);
+    column = exact >= 0 ? exact : names.findIndex((aliases) => aliases.some((name) => current.names.includes(name)));
+  }
+  if (previous?.column === column) {
+    return;
+  }
+  for (const row of rows) {
+    if (previous && row.cells[previous.column]) {
+      const cell = tokens[row.cells[previous.column].open];
+      const classes = String(cell.attrGet('class') ?? '').split(/\s+/).filter((className) => className && className !== 'seqnotes-cell-hidden');
+      if (classes.length > 0) {
+        cell.attrSet('class', classes.join(' '));
+      } else {
+        cell.attrs = cell.attrs?.filter(([name]) => name !== 'class') ?? null;
+      }
+    }
+    if (column !== undefined && row.cells[column]) {
+      const cell = tokens[row.cells[column].open];
+      if (!String(cell.attrGet('class') ?? '').split(/\s+/).includes('seqnotes-cell-hidden')) {
+        cell.attrJoin('class', 'seqnotes-cell-hidden');
+      }
+    }
+  }
+  if (current && column !== undefined) {
+    for (const group of groupsOf(rows.filter((row) => !row.head), column)) {
+      groupHeading(TokenClass, tokens, group, { ...current, column }, toggle);
+    }
+  }
 }
 
 function formatTree(
@@ -472,6 +552,7 @@ export function tableOptions(md: MarkdownIt): void {
   md.core.ruler.after('inline', 'seqnotes_table_options', (state: StateCore) => {
     const t = (state.env as RenderEnv | undefined)?.t ?? formatMessage;
     const tokens = state.tokens;
+    const headings = new Map<number, Token[]>();
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
       const m = token.type === 'html_block' ? DIRECTIVE_RE.exec(token.content.trim()) : null;
@@ -481,11 +562,18 @@ export function tableOptions(md: MarkdownIt): void {
       const line = token.map?.[0] ?? 0;
       const warnings =
         tokens[i + 1]?.type === 'table_open'
-          ? formatTable(state, i + 1, parseTableOptions(m[1]), line, t)
+          ? formatTable(state, i + 1, parseTableOptions(m[1]), line, t, headings)
           : [{ line, message: t('The table options are not followed by a table.') }];
       if (warnings.length > 0) {
         token.meta = { ...token.meta, [WARNINGS]: warnings };
       }
+    }
+    // Insert headings once all tables have been formatted, after operations that index existing tokens.
+    if (headings.size > 0) {
+      state.tokens = tokens.flatMap((token, index) => {
+        const heading = headings.get(index);
+        return heading ? [...heading, token] : token;
+      });
     }
   });
 }

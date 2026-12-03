@@ -202,6 +202,17 @@ describe('group=', () => {
     expect(html).toContain('<td colspan="1"');
   });
 
+  it('resolves the original image path in the group heading and source cell', () => {
+    const html = renderDocument(md, table('| ![Order](order.png) | Name |'), { resolveResource: (path) => `preview/${path}` });
+    expect(html.match(/src="preview\/order\.png"/g)).toHaveLength(2);
+  });
+
+  it('keeps anchor IDs on the source cell when copying the formatted group name', () => {
+    const html = renderDocument(md, table('| <span id="checkout" title="Checkout">Order</span> | Name |'));
+    expect(html.match(/id="checkout"/g)).toHaveLength(1);
+    expect(html).toMatch(/seqnotes-table-group-cell">[^]*?<span\s+title="Checkout">Order<\/span>/);
+  });
+
   it('lays out each tree independently and draws it in the merged column beside the hidden group column', () => {
     const html = render(
       '<!-- table: group=Screen level=L merge=Item,Name -->',
@@ -250,6 +261,12 @@ describe('group=', () => {
     expect(html).toMatch(/data-seqnotes-group="Payment"[^]*?seqnotes-table-group-count">2<[^]*?data-seqnotes-diff="added"/);
   });
 
+  it('records the old and new group values on a changed row that moves groups', () => {
+    const { html, stats } = renderDiff(md, table('| Order | Total price |'), table('| Payment | Total price |'));
+    expect(stats).toEqual({ added: 0, changed: 1, deleted: 0 });
+    expect(html).toMatch(/data-seqnotes-diff="changed"[^>]*data-seqnotes-group-from="Order" data-seqnotes-group-to="Payment"/);
+  });
+
   it('shows a deleted group with its own heading before the next group', () => {
     const before = table('| Order | Name |', '| Payment | Status |', '| Payment | Error |', '| Review | Rating |');
     const after = table('| Order | Name |', '| Review | Rating |');
@@ -263,5 +280,32 @@ describe('group=', () => {
     const { html, stats } = renderDiff(md, before, table());
     expect(stats.deleted).toBe(1);
     expect(html).toMatch(/<\/thead>\s*<tbody>\s*<tr class="seqnotes-table-group seqnotes-table-group-deleted"[^]*?data-seqnotes-diff="deleted"[^]*?<\/tbody>/);
+  });
+
+  it('keeps a deleted run separate from a surviving run of the same value', () => {
+    const before = table('| Order | Name |', '| Payment | Status |', '| Order | Total |');
+    const { html } = renderDiff(md, before, table('| Order | Total |'));
+    expect(html).toMatch(/seqnotes-table-group-deleted" data-seqnotes-group="Order"[^]*?<td>Name<\/td>[^]*?seqnotes-table-group-deleted" data-seqnotes-group="Payment"/);
+    expect(html).toMatch(/class="seqnotes-table-group" data-seqnotes-group="Order"[^]*?<td>Total<\/td>/);
+  });
+
+  it('groups deleted rows when grouping is turned on in the new revision', () => {
+    const before = table('| Order | Name |', '| Payment | Total |').split('\n').slice(1).join('\n');
+    const { html } = renderDiff(md, before, table('| Payment | Total |'));
+    expect(html).toMatch(/seqnotes-table-group-deleted" data-seqnotes-group="Order"[^]*?<td class="seqnotes-cell-hidden">Order<\/td>\s*<td>Name<\/td>/);
+  });
+
+  it('shows the former group cell of a deleted row when grouping is turned off', () => {
+    const before = table('| Order | Name |', '| Payment | Total |');
+    const after = table('| Payment | Total |').split('\n').slice(1).join('\n');
+    const { html } = renderDiff(md, before, after);
+    expect(html).not.toContain('seqnotes-table-group');
+    expect(html).toMatch(/data-seqnotes-diff="deleted">\s*<td>Order<\/td>\s*<td>Name<\/td>/);
+  });
+
+  it('finds the grouping column in the old revision by its header when columns move', () => {
+    const before = doc('| Item | Screen |', '|---|---|', '| Name | Order |');
+    const { html } = renderDiff(md, before, table());
+    expect(html).toMatch(/seqnotes-table-group-deleted" data-seqnotes-group="Order"[^]*?<td>Name<\/td>\s*<td class="seqnotes-cell-hidden">Order<\/td>/);
   });
 });

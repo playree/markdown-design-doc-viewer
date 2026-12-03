@@ -273,10 +273,16 @@ function resourceLinks(md: MarkdownIt): void {
   md.renderer.rules.image = (tokens, idx, options, env: RenderEnv | undefined, self) => {
     const token = tokens[idx];
     const src = token.attrGet('src');
-    if (src && env?.resolveResource) {
-      token.attrSet('src', env.resolveResource(String(src)));
+    if (!src || !env?.resolveResource) {
+      return defaultImage(tokens, idx, options, env, self);
     }
-    return defaultImage(tokens, idx, options, env, self);
+    token.attrSet('src', env.resolveResource(String(src)));
+    try {
+      return defaultImage(tokens, idx, options, env, self);
+    } finally {
+      // A table option can render the same inline content in two cells.
+      token.attrSet('src', src);
+    }
   };
   for (const type of ['html_block', 'html_inline'] as const) {
     const defaultHtml = md.renderer.rules[type]!;

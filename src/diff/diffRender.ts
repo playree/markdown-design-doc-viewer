@@ -7,7 +7,8 @@ import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
 import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
 import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
-import { GROUPED_TABLE_COLUMNS, TABLE_ROW_GROUP, type TableRowGroup } from '../markdown/tables';
+import { regroupOldTable, TABLE_GROUPING, TABLE_ROW_GROUP, type TableGrouping, type TableRowGroup } from '../markdown/tables';
+import { formatMessage } from '../shared/l10n';
 import { similarity, wordSegmenter } from './textDiff';
 
 /** `data-seqnotes-diff` of a block. A changed one has `data-seqnotes-diff-old`, the index of the revision's block in `DiffRender.old`. */
@@ -254,7 +255,12 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   /** Tokens to add before the token at an index of `afterTokens` (or at its end). */
   const inserted = new Map<number, Token[]>();
   const insert = (index: number, token: Token): void => {
-    inserted.set(index, [...(inserted.get(index) ?? []), token]);
+    const at = inserted.get(index);
+    if (at) {
+      at.push(token);
+    } else {
+      inserted.set(index, [token]);
+    }
   };
   const htmlToken = (content: string, level: number): Token => {
     const token = new markdownit.Token('html_block', '', 0);
@@ -287,6 +293,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
       }
     }
     const matches = new Map<TableRowGroup, Set<TableRowGroup>>();
+    const claimed = new Set<TableRowGroup>();
     for (const op of ops) {
       if (op.type === 'equal' || op.type === 'changed') {
         const old = oldGroup(op.before);
@@ -295,6 +302,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
           const groups = matches.get(old) ?? new Set<TableRowGroup>();
           groups.add(next);
           matches.set(old, groups);
+          claimed.add(next);
         }
       }
     }
@@ -311,7 +319,8 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
       const next = newGroup(index);
       const prior = previous && newGroup(previous.start);
       const matched = matches.get(old);
-      const fits = (group: TableRowGroup): boolean => matched ? matched.has(group) : old.value === group.value;
+      // A repeated value can belong to separate runs. Keep a completely removed run separate from an already matched one.
+      const fits = (group: TableRowGroup): boolean => matched ? matched.has(group) : !claimed.has(group) && old.value === group.value;
       if (next && fits(next)) {
         insert(index, rendered);
       } else if (prior && fits(prior)) {
@@ -443,15 +452,28 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
             numberItems(afterTokens, op.after, afterItems);
           }
           const items = align(beforeItems, afterItems, alike);
-          const columns = afterTokens[op.after.start].meta?.[GROUPED_TABLE_COLUMNS] as number | undefined;
-          if (columns !== undefined) {
-            compareGroupedRows(items, afterItems, op.after, columns);
+          const grouping = afterTokens[op.after.start].meta?.[TABLE_GROUPING] as TableGrouping | undefined;
+          if (grouping || beforeTokens[op.before.start].meta?.[TABLE_GROUPING]) {
+            const toggle = md.utils.escapeHtml((env.t ?? formatMessage)('Rows of the group'));
+            regroupOldTable(markdownit.Token, beforeTokens, op.before.start, grouping, toggle);
+          }
+          if (grouping) {
+            compareGroupedRows(items, afterItems, op.after, grouping.colspan);
           } else {
             compare(items, afterItems.at(-1)?.end ?? 0, level + depth);
           }
         } else {
           old.push(renderBefore(op.before));
           mark(op.after, 'changed', old.length - 1);
+          const from = beforeTokens[op.before.start].meta?.[TABLE_ROW_GROUP] as TableRowGroup | undefined;
+          const to = afterTokens[op.after.start].meta?.[TABLE_ROW_GROUP] as TableRowGroup | undefined;
+          if (from && to && from.value !== to.value) {
+            const token = afterTokens[op.after.start];
+            const blank = (env.t ?? formatMessage)('(blank)');
+            const sameLabel = from.label === to.label;
+            token.attrSet('data-seqnotes-group-from', (sameLabel ? from.value : from.label) || blank);
+            token.attrSet('data-seqnotes-group-to', (sameLabel ? to.value : to.label) || blank);
+          }
           stats.changed++;
         }
       }

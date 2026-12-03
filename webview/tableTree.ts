@@ -17,6 +17,8 @@ const PLAIN_TOGGLE = '.seqnotes-table-plain-toggle';
 const PLAIN = 'seqnotes-table-plain';
 const CURRENT = 'seqnotes-tree-current';
 const RELATED = 'seqnotes-tree-related';
+/** The group or outermost tree row that stands for each hidden row during diff navigation. */
+const coveredRows = new WeakMap<Element, Element>();
 
 /** The depth of a row: 0 for a value that is not one (of raw HTML, e.g. `-1`), which would break the tree. */
 const depthOf = (row: Element): number => {
@@ -53,20 +55,30 @@ const treeRows = (rows: HTMLTableRowElement[]): HTMLTableRowElement[] =>
 /** Updates the two kinds of folding independently, so expanding a group preserves its tree folds. */
 function updateRows(table: Element): void {
   for (const { heading, rows } of sectionsOf(table)) {
-    if (heading) {
-      const folded = heading.classList.contains(GROUP_FOLDED);
-      rows.forEach((row) => row.classList.toggle(GROUP_HIDDEN, folded));
-    }
+    const foldedGroup = heading?.classList.contains(GROUP_FOLDED) ? heading : undefined;
+    let foldedParent: Element | undefined;
     let foldedDepth = Infinity;
-    for (const row of treeRows(rows)) {
-      const depth = depthOf(row);
-      if (depth <= foldedDepth) {
-        foldedDepth = Infinity;
+    for (const row of rows) {
+      row.classList.toggle(GROUP_HIDDEN, foldedGroup !== undefined);
+      let treeOwner: Element | undefined;
+      if (row.hasAttribute('data-seqnotes-depth')) {
+        const depth = depthOf(row);
+        if (depth <= foldedDepth) {
+          foldedParent = undefined;
+          foldedDepth = Infinity;
+        }
+        treeOwner = foldedParent;
+        row.classList.toggle(TREE_HIDDEN, treeOwner !== undefined);
+        if (!treeOwner && row.classList.contains(FOLDED)) {
+          foldedParent = row;
+          foldedDepth = depth;
+        }
       }
-      const hidden = depth > foldedDepth;
-      row.classList.toggle(TREE_HIDDEN, hidden);
-      if (!hidden && row.classList.contains(FOLDED)) {
-        foldedDepth = depth;
+      const owner = foldedGroup ?? treeOwner;
+      if (owner) {
+        coveredRows.set(row, owner);
+      } else {
+        coveredRows.delete(row);
       }
     }
   }
@@ -103,41 +115,47 @@ function relatives(row: HTMLTableRowElement): HTMLTableRowElement[] {
   return related;
 }
 
-/** Whether `el` is in a row hidden under a folded row (shown in a plain table). */
-export function isFoldedAway(el: Element): boolean {
-  const row = el.closest(`.${TREE_HIDDEN}, .${GROUP_HIDDEN}`);
-  return row !== null && !row.closest('table')?.classList.contains(PLAIN);
-}
-
-/** Folded ancestors, from the innermost tree row to the group heading. */
-function foldedOwnersOf(el: Element): Element[] {
+function foldedRowOf(el: Element): HTMLTableRowElement | undefined {
   const row = el.closest<HTMLTableRowElement>(`tr.${TREE_HIDDEN}, tr.${GROUP_HIDDEN}`);
-  const table = row?.closest('table');
-  if (!row || !table || table.classList.contains(PLAIN)) {
-    return [];
-  }
-  const owners = row.classList.contains(TREE_HIDDEN)
-    ? relatives(row).filter((other) => depthOf(other) < depthOf(row) && other.classList.contains(FOLDED))
-    : [];
-  if (row.classList.contains(GROUP_HIDDEN)) {
-    const heading = sectionsOf(table).find(({ rows }) => rows.includes(row))?.heading;
-    if (heading) {
-      owners.push(heading);
-    }
-  }
-  return owners;
+  return row && !row.closest('table')?.classList.contains(PLAIN) ? row : undefined;
 }
 
 /** The visible heading or tree parent that stands for a hidden row. */
 export function tableRowShownAt(el: Element): Element {
-  return foldedOwnersOf(el).at(-1) ?? el;
+  const row = foldedRowOf(el);
+  return (row && coveredRows.get(row)) ?? el;
+}
+
+/** An anchor in a hidden table column can still lead to the heading that represents its group. */
+export function tableCellShownAt(el: Element): Element {
+  const cell = el.closest('.seqnotes-cell-hidden');
+  const table = cell?.closest('table.seqnotes-group-table');
+  const row = cell?.closest<HTMLTableRowElement>('tr');
+  if (!table || !row || table.classList.contains(PLAIN)) {
+    return el;
+  }
+  return sectionsOf(table).find(({ rows }) => rows.includes(row))?.heading ?? el;
 }
 
 export function revealTableRow(el: Element): void {
-  const owners = foldedOwnersOf(el);
-  if (owners.length > 0) {
-    owners.forEach((row) => setFolded(row, false));
-    updateRows(owners[0].closest('table')!);
+  const row = foldedRowOf(el);
+  if (!row) {
+    return;
+  }
+  const group = coveredRows.get(row);
+  if (group?.matches(GROUP)) {
+    setFolded(group, false);
+  }
+  if (row.classList.contains(TREE_HIDDEN)) {
+    for (const other of relatives(row)) {
+      if (depthOf(other) < depthOf(row) && other.classList.contains(FOLDED)) {
+        setFolded(other, false);
+      }
+    }
+  }
+  const table = row.closest('table');
+  if (table) {
+    updateRows(table);
   }
 }
 
@@ -206,62 +224,146 @@ export function setupTableTree(root: HTMLElement, signal?: AbortSignal): void {
 const tablesOf = (root: HTMLElement, selector: string): Element[] =>
   Array.from(root.querySelectorAll(selector)).filter((table) => !table.closest('[data-seqnotes-diff="deleted"]'));
 
-/**
- * Group headings and the rows of the trees with their keys: the table, the group and the names of the row and its ancestors.
- */
-function keyedRows(root: HTMLElement): { table: Element; row: HTMLTableRowElement; key: string }[] {
-  return tablesOf(root, '.seqnotes-item-table').flatMap((table, index) => {
-    const occurrences = new Map<string, number>();
-    return sectionsOf(table).flatMap(({ heading, rows }) => {
+/** Groups with the same value in the same table, in source order. */
+function keyedSections(root: HTMLElement): Map<string, { table: Element; section: Section }[]> {
+  const keyed = new Map<string, { table: Element; section: Section }[]>();
+  tablesOf(root, '.seqnotes-item-table').forEach((table, index) => {
+    for (const section of sectionsOf(table)) {
+      const { heading, rows } = section;
       if (heading?.classList.contains('seqnotes-table-group-deleted')) {
-        return [];
+        continue;
       }
-      const value = heading?.getAttribute('data-seqnotes-group') ?? '';
-      const occurrence = (occurrences.get(value) ?? 0) + 1;
-      const group = heading ? [value, occurrence] : null;
-      if (heading) {
-        occurrences.set(value, occurrence);
+      // Skip the empty section before a table's first group.
+      if (!heading && rows.length === 0) {
+        continue;
       }
-      const keyed = heading ? [{ table, row: heading, key: JSON.stringify([index, group]) }] : [];
-      const path: { depth: number; name: string }[] = [];
-      for (const row of treeRows(rows)) {
-        if (row.dataset.seqnotesDiff === 'deleted') {
-          continue;
-        }
-        const depth = depthOf(row);
-        while (path.length > 0 && path[path.length - 1].depth >= depth) {
-          path.pop();
-        }
-        path.push({ depth, name: nameOf(row) });
-        keyed.push({ table, row, key: JSON.stringify([index, group, ...path.map((p) => p.name)]) });
-      }
-      return keyed;
-    });
+      const key = JSON.stringify([index, heading?.getAttribute('data-seqnotes-group') ?? null]);
+      const runs = keyed.get(key) ?? [];
+      runs.push({ table, section });
+      keyed.set(key, runs);
+    }
   });
+  return keyed;
 }
 
-/** The text of the tree cell of a row, without the words deleted from it (marked by the comparison). */
-function nameOf(row: Element): string {
-  const cell = row.querySelector('.seqnotes-tree-cell')?.cloneNode(true) as Element | undefined;
-  cell?.querySelectorAll('del').forEach((el) => el.remove());
-  return cell?.textContent?.trim() ?? '';
+const sourceRows = (section: Section): HTMLTableRowElement[] =>
+  section.rows.filter((row) => row.dataset.seqnotesDiff !== 'deleted');
+
+/** Text that remains the same when a revision comparison adds visual annotations. */
+function sourceText(el: Element | null): string {
+  const annotations = 'del.seqnotes-diff-del, .seqnotes-table-group-change';
+  if (el?.querySelector(annotations)) {
+    el = el.cloneNode(true) as Element;
+    el.querySelectorAll(annotations).forEach((node) => node.remove());
+  }
+  return el?.textContent?.trim() ?? '';
 }
 
-/** Keys of the folded rows in `root`, to fold them again after its content is replaced (`restoreFolded`). */
-export function foldedRows(root: HTMLElement): Set<string> {
-  return new Set(keyedRows(root).flatMap(({ row, key }) => (row.classList.contains(foldedClass(row)) ? [key] : [])));
+function rowKeys(section: Section): { row: HTMLTableRowElement; key: string }[] {
+  const keyed = section.heading ? [{ row: section.heading, key: '' }] : [];
+  const path: { depth: number; name: string }[] = [];
+  for (const row of treeRows(sourceRows(section))) {
+    const depth = depthOf(row);
+    while (path.length > 0 && path[path.length - 1].depth >= depth) {
+      path.pop();
+    }
+    path.push({ depth, name: sourceText(row.querySelector('.seqnotes-tree-cell')) });
+    if (row.classList.contains('seqnotes-tree-parent')) {
+      keyed.push({ row, key: JSON.stringify(path.map((p) => p.name)) });
+    }
+  }
+  return keyed;
 }
 
-export function restoreFolded(root: HTMLElement, keys: Set<string>): void {
-  if (keys.size === 0) {
+interface SectionFolds {
+  keys: Set<string>;
+  texts: Set<string>;
+}
+
+type TableFolds = Map<string, SectionFolds[]>;
+
+const rowTexts = (section: Section): Set<string> => new Set(sourceRows(section).map(sourceText));
+
+/** Remembers folded rows and enough source text to distinguish repeated runs of the same group value. */
+export function foldedRows(root: HTMLElement): TableFolds {
+  const state: TableFolds = new Map();
+  if (root.querySelector(`.${FOLDED}, .${GROUP_FOLDED}`)) {
+    for (const [key, runs] of keyedSections(root)) {
+      const keys = runs.map(({ section }) =>
+        new Set(rowKeys(section).flatMap(({ row, key }) => row.classList.contains(foldedClass(row)) ? [key] : [])),
+      );
+      if (keys.some((folded) => folded.size > 0)) {
+        state.set(key, runs.map(({ section }, i) => ({ keys: keys[i], texts: rowTexts(section) })));
+      }
+    }
+  }
+  return state;
+}
+
+/** Match repeated groups by rows that survived editing, then by order when the number of groups is unchanged. */
+function matchRuns(sections: Section[], previous: SectionFolds[]): (SectionFolds | undefined)[] {
+  if (sections.length === 1 && previous.length === 1) {
+    return previous;
+  }
+  const byText = new Map<string, number[]>();
+  previous.forEach(({ texts }, index) => {
+    for (const text of texts) {
+      const indexes = byText.get(text) ?? [];
+      indexes.push(index);
+      byText.set(text, indexes);
+    }
+  });
+  const used = new Set<number>();
+  const matches = sections.map((section) => {
+    const counts = new Map<number, number>();
+    for (const text of rowTexts(section)) {
+      for (const i of byText.get(text) ?? []) {
+        if (!used.has(i)) {
+          counts.set(i, (counts.get(i) ?? 0) + 1);
+        }
+      }
+    }
+    let best = 0;
+    let index: number | undefined;
+    for (const [candidate, count] of counts) {
+      if (count > best) {
+        best = count;
+        index = candidate;
+      } else if (count === best) {
+        index = undefined;
+      }
+    }
+    if (index !== undefined) {
+      used.add(index);
+      return previous[index];
+    }
+    return undefined;
+  });
+  return matches.map((match, i) => match ?? (sections.length === previous.length && !used.has(i) ? previous[i] : undefined));
+}
+
+export function restoreFolded(root: HTMLElement, state: TableFolds | undefined): void {
+  if (!state?.size) {
     return;
   }
   const changed = new Set<Element>();
-  for (const { table, row, key } of keyedRows(root)) {
-    if (row.matches(`${GROUP}, .seqnotes-tree-parent`) && keys.has(key)) {
-      setFolded(row, true);
-      changed.add(table);
+  for (const [key, runs] of keyedSections(root)) {
+    const previous = state.get(key);
+    if (!previous) {
+      continue;
     }
+    const matches = matchRuns(runs.map(({ section }) => section), previous);
+    runs.forEach(({ table, section }, i) => {
+      const keys = matches[i]?.keys;
+      if (keys?.size) {
+        for (const { row, key } of rowKeys(section)) {
+          if (keys.has(key)) {
+            setFolded(row, true);
+            changed.add(table);
+          }
+        }
+      }
+    });
   }
   changed.forEach(updateRows);
 }

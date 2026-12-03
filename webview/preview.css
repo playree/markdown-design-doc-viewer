@@ -268,6 +268,7 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 
 .seqnotes-table-group-cell { background: var(--seqnotes-th-bg); font-weight: 600; cursor: pointer; }
 .seqnotes-table-group-count { margin-left: 0.6em; font-size: 0.85em; color: var(--seqnotes-muted); font-weight: normal; }
+.seqnotes-table-group-change { display: block; color: var(--seqnotes-muted); font-size: 0.85em; }
 .seqnotes-group-only-head { display: table-cell; height: 1.5em; }
 .seqnotes-group-table:not(.seqnotes-table-plain) .seqnotes-group-only-label { display: none; }
 /* With mdDesignDoc.tableTreeHighlight, the row under the pointer, with its ancestors and descendants (also over the marks of the comparison). */
@@ -286,6 +287,7 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 .seqnotes-table-plain .seqnotes-tree-head { text-align: revert; }
 .seqnotes-table-plain :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
 .seqnotes-table-plain .seqnotes-table-group { display: none; }
+.seqnotes-table-plain :is(.seqnotes-table-group-change, .seqnotes-table-group-change-cell) { display: none; }
 /* All the rows are printed. */
 @media print {
   :is(.seqnotes-tree-hidden, .seqnotes-group-hidden) { display: table-row; }
@@ -1042,7 +1044,7 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 
 /* ---------------------------------------------------------------- Editor cursor */
 
-[data-line].seqnotes-current:not(.seqnotes-mermaid) {
+:is([data-line], .seqnotes-table-group).seqnotes-current:not(.seqnotes-mermaid) {
   box-shadow: -10px 0 0 -7px var(--seqnotes-current);
 }
 .messageText.seqnotes-current { font-weight: bold; text-decoration: underline; }

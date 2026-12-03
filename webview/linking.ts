@@ -3,6 +3,7 @@
  */
 import { HEADING_ID_PREFIX, slugify } from '../src/shared/slug';
 import { revealHidden } from './details';
+import { tableCellShownAt } from './tableTree';
 import type { ScrollHost } from './viewerContext';
 
 /** A linked step of a side-by-side diagram: the pair and the id of the step heading. */
@@ -168,7 +169,8 @@ export function scrollToFragment(root: Element, href: string, scroll: ScrollHost
   const raw = byId(name);
   const target = (raw?.closest('.footnote-item, .footnote-ref') ? raw : null) ?? byId(HEADING_ID_PREFIX + name) ?? byId(HEADING_ID_PREFIX + slugify(name)) ?? raw;
   if (target) {
-    revealHidden(target);
-    scroll.reveal(target, 'start');
+    const visible = tableCellShownAt(target);
+    revealHidden(visible);
+    scroll.reveal(visible, 'start');
   }
 }

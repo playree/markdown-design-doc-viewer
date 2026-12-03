@@ -9,7 +9,7 @@ import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
 import { activeFor, endsDrag, isSideBySide, revealCounterpart, scrollColumnTo, scrollToFragment, showActive as showActiveIn, trackPresses, type Active } from './linking';
-import { foldedRows, isFoldedAway, plainTables, restoreFolded, restorePlain, setupTableTree } from './tableTree';
+import { foldedRows, plainTables, restoreFolded, restorePlain, setupTableTree, tableRowShownAt } from './tableTree';
 import { addSplitter, applySplit } from './splitter';
 import { setupToc } from './toc';
 import type { ViewerContext } from './viewerContext';
@@ -530,7 +530,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The folded metadata of the header stays open while the document is edited.
     const metadataOpen = keep && root.querySelector<HTMLDetailsElement>('.seqnotes-doc-more')?.open === true;
     // So do the folded groups and tree rows, and the tables shown as plain tables.
-    const folded = keep ? foldedRows(root) : new Set<string>();
+    const folded = keep ? foldedRows(root) : undefined;
     const plain = keep ? plainTables(root) : new Set<number>();
     // And the ranges of the detailed design opened or folded one by one.
     const details = keep ? detailStates(root) : undefined;
@@ -1314,19 +1314,16 @@ export function createPreview(ctx: ViewerContext): Preview {
       return;
     }
 
-    let found: HTMLElement | undefined;
+    let found: Element | undefined;
     for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
-      if (isFoldedAway(el)) {
-        // Skip rows hidden by a folded group or tree row.
-        continue;
-      }
       if (!reveal && isHiddenByDetails(el)) {
         // In a folded range of the detailed design, left folded when the preview is updated: its bar is marked instead.
         // The cursor moved into it opens it (below).
         continue;
       }
       if (lineOf(el) <= line) {
-        found = el;
+        // Highlight the group heading or tree parent if the row at the cursor is folded away.
+        found = tableRowShownAt(el);
       } else {
         break;
       }

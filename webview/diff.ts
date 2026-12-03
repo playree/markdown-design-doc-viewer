@@ -43,8 +43,30 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
         markWords(block, before, `${SKIPPED}, ${MERGED}`, HIDDEN);
       }
       markWords(block, before, `${SKIPPED}, ${HIDDEN}`);
+      if (block instanceof HTMLTableRowElement && block.dataset.seqnotesGroupFrom !== undefined) {
+        showGroupChange(block);
+      }
     }
   }
+}
+
+/** Shows a row's group change next to its visible cells. The plain table has the change in its group column. */
+function showGroupChange(row: HTMLTableRowElement): void {
+  let cell = row.querySelector<HTMLTableCellElement>(`:scope > td:not(${HIDDEN})`);
+  if (!cell) {
+    cell = row.insertCell();
+    cell.className = 'seqnotes-table-group-change-cell';
+  }
+  const change = document.createElement('span');
+  change.className = 'seqnotes-table-group-change';
+  const from = document.createElement('del');
+  from.className = 'seqnotes-diff-del';
+  from.textContent = row.dataset.seqnotesGroupFrom ?? '';
+  const to = document.createElement('ins');
+  to.className = 'seqnotes-diff-ins';
+  to.textContent = row.dataset.seqnotesGroupTo ?? '';
+  change.append(from, ' → ', to);
+  cell.append(change);
 }
 
 /** Puts the diagram of the revision under the changed one, folded. Rendered with the others. */
