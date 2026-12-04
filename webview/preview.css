@@ -1190,6 +1190,8 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 .seqnotes-toc-marked { --seqnotes-toc-mark: var(--vscode-charts-blue, #3794ff); }
 .seqnotes-toc-marked[data-marks^="omit"] { --seqnotes-toc-mark: var(--seqnotes-muted); }
 .seqnotes-toc-marked[data-marks^="todo"] { --seqnotes-toc-mark: var(--vscode-charts-yellow, #cca700); }
+/* The line is shortened to leave room for the dot. */
+.seqnotes-toc-marked button::before { width: calc(10px - var(--seqnotes-toc-depth, 0) * 2px); }
 .seqnotes-toc-marked button::after {
   content: '';
   position: absolute;

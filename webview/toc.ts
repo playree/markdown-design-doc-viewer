@@ -69,17 +69,31 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
   let tocCurrent = -1;
 
   function build(enabled: boolean): void {
-    const entries = enabled
-      ? Array.from(root.querySelectorAll('h1, h2, h3, h4, h5'))
-          // Diagram labels and headings deleted from the current revision are outside the document outline.
-          .filter((heading) => !heading.closest('svg, [data-seqnotes-diff="deleted"]'))
-          .map((heading) => ({ heading, level: Number(heading.tagName[1]), text: headingText(heading) }))
-          .filter((entry) => entry.text)
-      : [];
+    const entries: { heading: Element; level: number; text: string; marks: { mark: string; name: string }[] }[] = [];
+    if (enabled) {
+      // Diagram labels and headings deleted from the current revision are outside the document outline.
+      for (const heading of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (heading.closest('svg, [data-seqnotes-diff="deleted"]')) {
+          continue;
+        }
+        const marks = traceMarks(heading);
+        const level = Number(heading.tagName[1]);
+        const text = headingText(heading);
+        if (level < 6 && text) {
+          entries.push({ heading, level, text, marks });
+        } else {
+          // A section that is not listed (an h6) marks the entry it is in.
+          const owner = entries.at(-1);
+          if (owner) {
+            owner.marks = TRACE_MARKS.flatMap((mark) => owner.marks.find((m) => m.mark === mark) ?? marks.find((m) => m.mark === mark) ?? []);
+          }
+        }
+      }
+    }
     const minLevel = Math.min(...entries.map((entry) => entry.level));
     const scrollTop = tocList.scrollTop;
     tocList.replaceChildren(
-      ...entries.map(({ heading, level, text }) => {
+      ...entries.map(({ heading, level, text, marks }) => {
         const item = document.createElement('li');
         item.style.setProperty('--seqnotes-toc-depth', String(level - minLevel));
         const button = document.createElement('button');
@@ -89,7 +103,6 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
         label.className = 'seqnotes-toc-text';
         label.textContent = text;
         button.append(label);
-        const marks = traceMarks(heading);
         if (marks.length > 0) {
           // Beside the text, which stays the heading's own; the names are read with it.
           const badges = document.createElement('span');

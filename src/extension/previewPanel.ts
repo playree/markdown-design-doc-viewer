@@ -385,11 +385,17 @@ export class Preview {
   }
 
   /** Scrolls to a heading (its fragment, the id of its anchor without the prefix) once the document is rendered again. */
-  reveal(fragment: string): Promise<void> {
+  async reveal(fragment: string): Promise<void> {
     this.fragment = fragment;
     // Sent again, also when the document is shown as it is: the webview renders it again for the fragment.
     this.lastUpdate = undefined;
-    return this.update();
+    try {
+      await this.update();
+    } catch (error) {
+      // Not for a later update.
+      this.fragment = undefined;
+      throw error;
+    }
   }
 
   /** Shows the differences of the document from a revision, or the document alone without. */
