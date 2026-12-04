@@ -467,6 +467,8 @@ npx markdown-design-doc-viewer export docs -o site --index --diff-base v1.0   # 
 
 動いている Web アプリの画面を、ワイヤーフレームの HTML ファイルとして撮ることもできます（`capture`。[動いているアプリの画面](#動いているアプリの画面) を参照）。
 
+`trace` は文書を横断して要件・要確認・変更・省略理由を集計し、元の見出しへのリンクを出します。Chrome は不要です。
+
 オプションや GitHub Actions での例は [コマンドラインの README](docs/cli.ja.md) を参照してください。
 
 ## Web アプリへの埋め込み

@@ -4,6 +4,7 @@
  */
 import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exportFileName, type ExportSettings } from '../export/exportPage';
 import type { DiagramLook } from '../shared/protocol';
@@ -11,6 +12,7 @@ import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWra
 
 export const USAGE = `Usage: md-design-doc export <file|folder>... [options]
        md-design-doc capture <url> -o <file.html> [options]
+       md-design-doc trace <file|folder>... [--format md|csv|json]
 
 Exports Markdown design docs to single HTML files, like the "Export Design Doc as HTML" command.
 Folders are searched for *.md and *.markdown files (except in node_modules and folders starting with a dot).
@@ -77,7 +79,14 @@ Options:
       --chrome <path>          Chrome or Chromium to open the page with.
 
 Exit status: 0 when the file was written, 1 when the page could not be captured (e.g. a selector not found),
-2 for a wrong command line.`;
+2 for a wrong command line.
+
+md-design-doc trace <file|folder>... [--format md|csv|json]
+
+Collects requirements, open questions, changes and omissions from Markdown files, without Chrome.
+Writes the report to stdout and traceability warnings to stderr. The default format is md.
+Exit status: 0 when the report was written (warnings are allowed), 1 when a file could not be read,
+2 for a wrong command line or when no Markdown file was found.`;
 
 /** A mistake in the command line: reported with the usage, exit status 2. */
 export class UsageError extends Error {}
@@ -127,7 +136,17 @@ export interface CaptureOptions {
   chrome?: string;
 }
 
-export type Command = { command: 'help' } | { command: 'version' } | ({ command: 'export' } & ExportOptions) | ({ command: 'capture' } & CaptureOptions);
+export interface TraceOptions {
+  inputs: string[];
+  format: 'md' | 'csv' | 'json';
+}
+
+export type Command =
+  | { command: 'help' }
+  | { command: 'version' }
+  | ({ command: 'export' } & ExportOptions)
+  | ({ command: 'capture' } & CaptureOptions)
+  | ({ command: 'trace' } & TraceOptions);
 
 /** A command name (without a folder) is looked up in PATH. */
 const chromePath = (chrome: string | undefined, cwd: string): string | undefined => (chrome === undefined || !/[\\/]/.test(chrome) ? chrome : resolve(cwd, chrome));
@@ -136,6 +155,9 @@ const chromePath = (chrome: string | undefined, cwd: string): string | undefined
 export function parseCommandLine(args: string[], cwd: string): Command {
   if (args[0] === 'capture') {
     return parseCapture(args.slice(1), cwd);
+  }
+  if (args[0] === 'trace') {
+    return parseTrace(args.slice(1), cwd);
   }
   let parsed;
   try {
@@ -245,6 +267,38 @@ export function parseCommandLine(args: string[], cwd: string): Command {
     indexTitle: values['index-title'],
     indexDesignDocs: values['index-design-docs'] ?? false,
   };
+}
+
+function parseTrace(args: string[], cwd: string): Command {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        format: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
+      },
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  if (values.help) {
+    return { command: 'help' };
+  }
+  if (values.version) {
+    return { command: 'version' };
+  }
+  if (positionals.length === 0) {
+    throw new UsageError('No file or folder to trace.');
+  }
+  const format = values.format ?? 'md';
+  if (format !== 'md' && format !== 'csv' && format !== 'json') {
+    throw new UsageError(`--format must be md, csv or json: ${format}`);
+  }
+  return { command: 'trace', inputs: positionals.map((input) => resolve(cwd, input)), format };
 }
 
 /**
@@ -425,6 +479,12 @@ export function collectDocuments(inputs: string[]): string[] {
     }
   }
   return [...documents];
+}
+
+/** A link to a local file from a directory, relative when both are on the same drive. */
+export function fileHref(from: string, file: string): string {
+  const rel = relative(from, file);
+  return isAbsolute(rel) ? pathToFileURL(file).href : rel.split(sep).map(encodeURIComponent).join('/');
 }
 
 /** true when `path` is `folder` or in it. */

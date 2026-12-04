@@ -22,6 +22,7 @@ npx markdown-design-doc-viewer export docs -o site --index   # 加えて文書�
 npx markdown-design-doc-viewer export docs -o site --diff-base v1.0   # タグ v1.0 からの差分付きで
 npx markdown-design-doc-viewer export README.md        # 隣に README.html を
 npx markdown-design-doc-viewer capture http://localhost:5173/signin -o docs/screens/signin.html --width 375   # 画面をワイヤーフレームに
+npx markdown-design-doc-viewer trace docs > trace-report.md
 ```
 
 プロジェクトにインストールした場合（`npm install --save-dev markdown-design-doc-viewer`）、コマンド名は `md-design-doc` です。
@@ -33,7 +34,7 @@ md-design-doc export docs -o site
 ## 必要なもの
 
 - Node.js 22 以降。
-- Chrome か Chromium。`--chrome <パス>` か `$CHROME_PATH`、なければ `npx playwright-core install chromium` で入れた Chromium、それもなければシステムにインストールされた Google Chrome（GitHub Actions の Ubuntu ランナーには入っています）を使います。
+- `export` と `capture` には Chrome か Chromium が必要です。`--chrome <パス>` か `$CHROME_PATH`、なければ `npx playwright-core install chromium` で入れた Chromium、それもなければシステムにインストールされた Google Chrome（GitHub Actions の Ubuntu ランナーには入っています）を使います。
 - 日本語などの CJK の文書には、そのフォント（Debian / Ubuntu では `fonts-noto-cjk`）。ないと図の文字が四角で描かれます。
 
 ## オプション
@@ -66,6 +67,21 @@ md-design-doc export docs -o site
 フォルダはサブフォルダも含めて `*.md` と `*.markdown` を探します（`node_modules` とドットで始まるフォルダは除く）。紐付けの警告と表のオプションの警告は標準エラーに出します（GitHub Actions では注釈になります）。
 
 文書を書き出せなかったとき（`--diff-base` で、不明なリビジョンなどで git が失敗したときも）、mermaid が描画できない図があったとき（HTML は書き出します）、`--strict` で警告があったときは終了コード 1、コマンドラインの誤りは 2 で終わります。
+
+## トレーサビリティの集計
+
+`trace` は、一つ以上の Markdown ファイルやフォルダを読み、入力全体を一つのレポートにまとめます。[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#トレーサビリティ)の `trace:` コメントと `[!TODO]`・`[!OMIT]` を読み取ります。Chrome は不要です。
+
+```sh
+md-design-doc trace docs design/checkout.md > trace-report.md
+md-design-doc trace docs --format csv > trace-report.csv
+md-design-doc trace docs --format json > trace-report.json
+```
+
+- フォルダは `export` と同じように検索します。要件 ID ごとに参照元の設計書と見出しを一覧にします。入力全体の `requirements:` に宣言されていて、どの入力文書からも参照されない ID も確認できます。
+- 要確認、変更、省略とその理由も一覧にします。項目から見出しへ、見出しがなければ文書へリンクします。見出しへのリンクにはビューアの ID を使い、同名見出しは末尾の連番で区別します。パスは実行したディレクトリからの相対パスなので、リンクをたどるには Markdown のレポートをそのディレクトリに保存してください。
+- `--format` の既定は `md` です。CSV の列は `kind,requirement,document,path,heading,line,href,text` です。行の種類には要件の参照ごとの `requirement`、未参照要件の `unused_requirement`、`todo`、`change`、`omission` があり、`text` には確認内容・変更の種類・省略理由が入ります。JSON では `requirements`、`unusedRequirements`、`todos`、`changes`、`omissions` にまとめ、参照された要件には `id` と `references` が入ります。どちらも `line` はコメントかアラートの行番号で、1 から始まります。
+- レポートは標準出力、文書内のトレーサビリティの警告は標準エラーに出ます。レポートを出力できた場合は警告があっても終了コード 0、入力を読み込めなかった場合は 1、引数の誤りや文書が見つからなかった場合は 2 です。
 
 ## 画面を撮る
 

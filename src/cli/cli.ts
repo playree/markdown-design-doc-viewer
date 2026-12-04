@@ -6,10 +6,10 @@
  * Built to dist/cli.js, next to the webview files it loads (webview.js, webview.css, export.js, export.css).
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { capture } from './capture';
-import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
+import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
+import { collectTraceReport, formatTraceReport } from './trace';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
@@ -62,12 +62,6 @@ function report(severity: 'warning' | 'error', file: string, message: string, li
   }
 }
 
-/** A link to `image` from `target`: relative to it, so that it works as long as both stay where they are. */
-function linkFrom(target: string, image: string): string {
-  const rel = relative(dirname(target), image);
-  return isAbsolute(rel) ? pathToFileURL(image).href : rel.split(sep).map(encodeURIComponent).join('/');
-}
-
 /**
  * The image `src` of `document` for the file `target`: embedded as a data URI when it is in the document's folder
  * or in `root` (like the preview, which shows only the images of the document's folder and the workspace),
@@ -87,7 +81,7 @@ function resolveImage(src: string, document: string, target: string, root: strin
   } catch {
     // Linked instead.
   }
-  return linkFrom(target, image);
+  return fileHref(dirname(target), image);
 }
 
 /**
@@ -237,7 +231,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         if (index !== undefined && (info.designDoc || !options.indexDesignDocs)) {
           const folder = relative(dirname(index), dirname(target)).split(sep).join('/');
           const changes = diff && { stats: diff.view.stats, isNew: diff.isNew };
-          indexEntries.push({ title, meta: info.meta, href: linkFrom(index, target), folder, file, ...(changes ? { changes } : {}) });
+          indexEntries.push({ title, meta: info.meta, href: fileHref(dirname(index), target), folder, file, ...(changes ? { changes } : {}) });
         }
       } catch (error) {
         report('error', document, error instanceof Error ? error.message : String(error));
@@ -273,7 +267,8 @@ async function captureScreen(options: CaptureOptions): Promise<number> {
 
 async function main(args: string[]): Promise<number> {
   try {
-    const command = parseCommandLine(args, process.cwd());
+    const cwd = process.cwd();
+    const command = parseCommandLine(args, cwd);
     switch (command.command) {
       case 'help':
         console.log(USAGE);
@@ -285,6 +280,11 @@ async function main(args: string[]): Promise<number> {
         return (await exportDocuments(command)) ? 0 : 1;
       case 'capture':
         return await captureScreen(command);
+      case 'trace': {
+        const summary = collectTraceReport(command.inputs, cwd, (file, issue) => report('warning', file, issue.message, issue.line + 1));
+        process.stdout.write(formatTraceReport(summary, command.format));
+        return 0;
+      }
     }
   } catch (error) {
     if (error instanceof UsageError) {

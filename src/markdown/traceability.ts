@@ -23,7 +23,7 @@ const HTML_TEXT_BREAKS = new Set([
   'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
 ]);
 
-interface TraceHeading {
+export interface TraceHeading {
   id: string;
   text: string;
   line: number;
