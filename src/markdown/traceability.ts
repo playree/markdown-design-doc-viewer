@@ -1,6 +1,7 @@
 import type { MarkdownIt, StateCore, Token } from 'markdown-it';
 import type { Issue } from '../authoring/issues';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { TRACE_MARKS, type TraceMark } from '../shared/protocol';
 import { headingText } from './linker';
 import { frontMatterFields, TRACE_ALERT_KIND, traceAlertTitle, type TraceAlertKind } from './markdownExtras';
 import type { RenderEnv } from './render';
@@ -50,10 +51,43 @@ interface TraceAlert {
 
 interface Traceability {
   requirements?: string[];
+  /** The line of `requirements` in the front matter. */
+  requirementsLine?: number;
   sources?: { paths: string[]; line: number };
   traces: Trace[];
   alerts: TraceAlert[];
   issues: Issue[];
+}
+
+/** The items of a document that the lists of the workspace show: those of the CLI's report (`md-design-doc trace`). */
+export interface TraceSummary {
+  /** TODO alerts with text (zero-based lines). */
+  todos: { line: number; heading?: TraceHeading; text: string }[];
+  /** OMIT alerts with a reason. */
+  omissions: { line: number; heading?: TraceHeading; reason: string }[];
+  /** Headings whose trace has a `change`. */
+  changes: { line: number; heading: TraceHeading; change: string }[];
+  /** The requirement IDs of the front matter and the line of their declaration, if it declares them. */
+  requirements?: { ids: string[]; line: number };
+  /** The requirement IDs referenced by the headings, in the order of the document. */
+  references: { id: string; line: number; heading: TraceHeading }[];
+}
+
+/** The items of the document for the lists: alerts without text are left out, as they are only warnings. */
+export function traceSummary(tokens: Token[]): TraceSummary {
+  const { requirements, requirementsLine, traces, alerts } = traceabilityOf(tokens);
+  return {
+    todos: alerts.flatMap(({ kind, line, heading, text }) => (kind === 'todo' && text ? [{ line, heading, text }] : [])),
+    omissions: alerts.flatMap(({ kind, line, heading, text }) => (kind === 'omit' && text ? [{ line, heading, reason: text }] : [])),
+    changes: traces.flatMap(({ line, heading, change }) => (change === undefined ? [] : [{ line, heading, change }])),
+    ...(requirements ? { requirements: { ids: requirements, line: requirementsLine! } } : {}),
+    references: traces.flatMap(({ line, heading, req }) => (req ?? []).map((id) => ({ id, line, heading }))),
+  };
+}
+
+/** The translated name of a mark of the table of contents. */
+export function traceMarkName(mark: TraceMark, t: Translate): string {
+  return mark === 'change' ? t('Change') : traceAlertTitle(mark, t);
 }
 
 /** The traceability of the parsed document, before render-time folding or comparison with an older revision. */
@@ -318,6 +352,8 @@ function analyzeTraceability(md: MarkdownIt, state: StateCore): void {
   const misplacedInlineLines = new Set<number>();
   const lines = state.src.split('\n');
   let heading: TraceHeading | undefined;
+  /** The heading tokens by their `TraceHeading`, to mark them for the table of contents. */
+  const headingTokens = new Map<TraceHeading, Token>();
   let traceAfter: number | undefined;
   let traceSeen = false;
   let tableRowLine: number | undefined;
@@ -334,6 +370,7 @@ function analyzeTraceability(md: MarkdownIt, state: StateCore): void {
     };
     if (token.type === 'heading_open' && token.level === 0 && line >= 0) {
       heading = { id: String(token.attrGet('id')), text: headingText(tokens[i + 1]), line };
+      headingTokens.set(heading, token);
       traceAfter = end;
       traceSeen = false;
     } else if (token.type === 'html_block' && line >= 0 && TRACE_START.test(token.content)) {
@@ -410,9 +447,27 @@ function analyzeTraceability(md: MarkdownIt, state: StateCore): void {
       }
     }
   }
+  const marks = new Map<TraceHeading, Set<TraceMark>>();
+  const mark = (owner: TraceHeading | undefined, kind: TraceMark): void => {
+    if (owner) {
+      marks.set(owner, (marks.get(owner) ?? new Set()).add(kind));
+    }
+  };
+  alerts.forEach((alert) => alert.text && mark(alert.heading, alert.kind));
+  traces.forEach((trace) => trace.change !== undefined && mark(trace.heading, 'change'));
+  for (const [owner, kinds] of marks) {
+    const token = headingTokens.get(owner)!;
+    // In the heading's attributes, not in its content: its text, anchor and links stay the same.
+    for (const kind of TRACE_MARKS) {
+      if (kinds.has(kind)) {
+        token.attrSet(`data-seqnotes-trace-${kind}`, traceMarkName(kind, t));
+      }
+    }
+  }
+
   if (traces.length || alerts.length || issues.length || requirements || sourceList) {
     const sources = sourceList && { paths: sourceList.items, line: sourceList.line };
-    const document: Traceability = { requirements: requirements?.items, sources, traces, alerts, issues };
+    const document: Traceability = { requirements: requirements?.items, requirementsLine: requirements?.line, sources, traces, alerts, issues };
     tokens[0].meta = { ...tokens[0].meta, [TRACE_DOCUMENT]: document };
   }
   const sourceFiles = (state.env as RenderEnv | undefined)?.traceSources;

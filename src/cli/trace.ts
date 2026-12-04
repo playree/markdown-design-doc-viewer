@@ -3,7 +3,7 @@ import { basename, relative, sep } from 'node:path';
 import type { Issue } from '../authoring/issues';
 import { titleOf } from '../export/exportPage';
 import { createMarkdown } from '../markdown/render';
-import { attachTraceSources, matchTraceSource, traceabilityOf, type TraceHeading } from '../markdown/traceability';
+import { attachTraceSources, matchTraceSource, traceabilityOf, traceSummary, type TraceHeading } from '../markdown/traceability';
 import type { parseTraceSource, SourceLedger } from '../markdown/traceSources';
 import { HEADING_ID_PREFIX } from '../shared/slug';
 import { collectDocuments, fileHref, UsageError, type TraceOptions } from './cliOptions';
@@ -94,19 +94,19 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
       }
     }
 
+    const summary = traceSummary(tokens);
+    for (const { id, line, heading } of summary.references) {
+      const where = location(line, heading);
+      const refs = references.get(id);
+      if (refs) {
+        refs.push(where);
+      } else {
+        references.set(id, [where]);
+      }
+    }
+    changes.push(...summary.changes.map(({ line, heading, change }) => ({ ...location(line, heading), change })));
     for (const trace of traces) {
       const where = location(trace.line, trace.heading);
-      for (const id of trace.req ?? []) {
-        const refs = references.get(id);
-        if (refs) {
-          refs.push(where);
-        } else {
-          references.set(id, [where]);
-        }
-      }
-      if (trace.change !== undefined) {
-        changes.push({ ...where, change: trace.change });
-      }
       const reasons = omitReasons.get(trace.heading.id);
       if (reasons?.length === 0) {
         continue;
@@ -125,17 +125,8 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
       }
     }
 
-    for (const alert of alerts) {
-      if (!alert.text) {
-        continue;
-      }
-      const where = location(alert.line, alert.heading);
-      if (alert.kind === 'todo') {
-        todos.push({ ...where, text: alert.text });
-      } else {
-        omissions.push({ ...where, reason: alert.text });
-      }
-    }
+    todos.push(...summary.todos.map(({ line, heading, text }) => ({ ...location(line, heading), text })));
+    omissions.push(...summary.omissions.map(({ line, heading, reason }) => ({ ...location(line, heading), reason })));
   }
 
   const rows: SourceRow[] = [];

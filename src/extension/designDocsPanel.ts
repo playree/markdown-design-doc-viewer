@@ -5,7 +5,7 @@
  */
 import * as vscode from 'vscode';
 import type { DesignDoc, DesignDocIndex } from './designDocs';
-import { indexBody, NO_DESIGN_DOCS } from '../export/exportIndex';
+import { indexBody, NO_DESIGN_DOCS, traceCounts } from '../export/exportIndex';
 import { readSettings, webviewShell } from './previewPanel';
 import type { FromWebview, ToWebview } from '../shared/protocol';
 
@@ -119,7 +119,7 @@ export class DesignDocsPanel implements vscode.Disposable {
     this.links = new Map((docs ?? []).map((doc) => [href(doc), doc.uri]));
     const html = indexBody(
       t('Design Docs'),
-      (docs ?? []).map((doc) => ({ title: doc.title, meta: doc.meta, href: href(doc), folder: doc.folder, file: doc.file })),
+      (docs ?? []).map((doc) => ({ title: doc.title, meta: doc.meta, href: href(doc), folder: doc.folder, file: doc.file, trace: traceCounts(doc.trace) })),
       t,
       { empty: docs ? t(NO_DESIGN_DOCS) : failure },
     );

@@ -62,6 +62,15 @@ export interface IndexListState {
 }
 
 /**
+ * The marks of a heading in the table of contents (webview/toc.ts), in this order: an open question, an omission and a
+ * change in its section. The renderer gives the heading a `data-seqnotes-trace-<mark>` attribute with the mark's
+ * translated name (`analyzeTraceability` in traceability.ts).
+ */
+export const TRACE_MARKS = ['todo', 'omit', 'change'] as const;
+
+export type TraceMark = (typeof TRACE_MARKS)[number];
+
+/**
  * Titles (tooltips) and labels of the preview's controls, in English: the host translates them and writes them on the
  * body as `data-seqnotes-<name>` attributes, which the webview reads (and fills in their `{0}`).
  */

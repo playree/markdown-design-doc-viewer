@@ -4,8 +4,9 @@
  * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed.
  */
 import * as vscode from 'vscode';
-import { documentInfo, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
+import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
 import { createMarkdown } from '../markdown/render';
+import { traceSummary, type TraceSummary } from '../markdown/traceability';
 
 const MARKDOWN_GLOB = '**/*.{md,markdown}';
 /** The changes of the files are gathered for this long before the list is read again. */
@@ -21,6 +22,8 @@ export interface DesignDoc extends Omit<DocumentInfo, 'designDoc'> {
   folder: string;
   /** File name. */
   file: string;
+  /** Its open questions, omissions, changes and requirements, for their list (traceView.ts) and their numbers. */
+  trace: TraceSummary;
 }
 
 /** A Markdown file of the workspace, and the design document it is (none for the others, or until it is read). */
@@ -179,8 +182,9 @@ export class DesignDocIndex implements vscode.Disposable {
     const file = path.slice(slash + 1);
     // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`): they are
     // what the list is for.
-    const { designDoc, ...info } = documentInfo(this.md, source, file);
-    return designDoc ? { ...info, uri, path, folder: slash < 0 ? '' : path.slice(0, slash), file } : undefined;
+    const tokens = this.md.parse(source, {});
+    const { designDoc, ...info } = documentInfoOf(tokens, file);
+    return designDoc ? { ...info, uri, path, folder: slash < 0 ? '' : path.slice(0, slash), file, trace: traceSummary(tokens) } : undefined;
   }
 
   dispose(): void {

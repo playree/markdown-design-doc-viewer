@@ -338,7 +338,7 @@ reviewers:
 
 The documents with `type: design_doc` can be listed with their metadata:
 
-- `Markdown Design Doc Viewer: Show Design Docs` (also the list button in the title bar of the **Design Docs** view) opens a page with a table of the design documents of the workspace, by folder: their title, file name, `version`, `product`, `status` and `updated`. The search box filters them (by title, file name or metadata; words separated by spaces must all match), and clicking a column header sorts them by that column (again for the reverse order, a third time for the order of the list). Clicking a title opens its preview. The list follows the files added, changed and deleted. The light / dark button in its title bar switches the theme, as in the preview.
+- `Markdown Design Doc Viewer: Show Design Docs` (also the list button in the title bar of the **Design Docs** view) opens a page with a table of the design documents of the workspace, by folder: their title, file name, `version`, `product`, `status` and `updated`, and the numbers of open questions and changes ([traceability](#finding-open-questions-and-omissions)). The search box filters them (by title, file name or metadata; words separated by spaces must all match), and clicking a column header sorts them by that column (again for the reverse order, a third time for the order of the list). Clicking a title opens its preview. The list follows the files added, changed and deleted. The light / dark button in its title bar switches the theme, as in the preview.
 - The **Design Docs** view of the Explorer shows the same documents as a tree of their titles by folder, with their version and status. Click one to open its preview, or use the button at its right to open it in the editor. Its context menu also exports it to HTML (**Export Design Doc as HTML**), and copies its path (**Copy Path**) and its path relative to the workspace (**Copy Relative Path**), as in the Explorer.
 - The files excluded by `files.exclude`, those in `node_modules` and in folders starting with a dot are not listed.
 - In the desktop app, **View** > **Design Docs** shows the list of the folder of the sidebar in place of the document. On the command line, `--index-design-docs` lists only the design documents in `index.html` (see [the command line's README](docs/cli.md)).
@@ -371,6 +371,12 @@ requirements: [R-02, R-14]
 - To check requirement IDs, declare `requirements:` in the front matter as a list, either `[R-02, R-14]` on one line or one `- R-02` item per line. Use `[]` to declare an empty list. Invalid comments, out-of-list requirement IDs and alerts with empty explanations produce warnings. `export --strict` fails on those warnings. VS Code's Problems panel also lists TODOs and unused declared requirements as information.
 
 See the [traceability example](examples/traceability.md).
+
+### Finding open questions and omissions
+
+- The table of contents marks the headings whose sections have a TODO, an OMIT or a `change` with **To verify**, **Omitted** and **Change**. The marks follow the heading text and do not change it, and clicking an entry still scrolls to its heading. They also appear in exported HTML and in the desktop app. Alerts with empty explanations are not marked.
+- The [design doc list](#design-doc-list) of VS Code shows the number of TODOs (**To verify**) and of headings with a `change` (**Change**) of each document when a document has any. Hover over a **Change** cell to see the numbers by value. Click a column header to sort by it.
+- The **Traceability** view of the Explorer lists the TODOs, the OMITs with their reasons, the changes and the requirements of all the design documents of the workspace. Expand **To verify**, **Omitted**, **Change** or **Requirements** to see their items by document. Each requirement lists the headings that reference it, or the documents that declare it when no heading does (**Not referenced**). Click an item to open its line in the editor, or use the button at its right (**Open in Preview**) to open the preview at its heading. The view follows the files saved, renamed and deleted, as the design doc list does.
 
 ### Source ledgers
 

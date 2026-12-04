@@ -54,6 +54,13 @@ export class DesignDocsView implements vscode.TreeDataProvider<Node>, vscode.Dis
         tooltip.appendText(`${vscode.l10n.t(label)}: ${doc.meta[key]}`).appendMarkdown('  \n');
       }
     }
+    const { todos, changes } = doc.trace;
+    if (todos.length > 0) {
+      tooltip.appendText(`${vscode.l10n.t('To verify')}: ${todos.length}`).appendMarkdown('  \n');
+    }
+    if (changes.length > 0) {
+      tooltip.appendText(`${vscode.l10n.t('Change')}: ${changes.length}`).appendMarkdown('  \n');
+    }
     tooltip.appendMarkdown('\n').appendText(doc.path);
     item.tooltip = tooltip;
     item.command = { command: 'mdDesignDoc.openPreview', title: vscode.l10n.t('Open Preview'), arguments: [doc.uri] };

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { documentInfo, groupByFolder, indexBody, isDesignDocSource, mayHaveFrontMatter, type IndexEntry } from '../src/export/exportIndex';
+import { documentInfo, groupByFolder, indexBody, isDesignDocSource, mayHaveFrontMatter, traceCounts, type IndexEntry } from '../src/export/exportIndex';
+import { traceSummary } from '../src/markdown/traceability';
 import { formatMessage, type Translate } from '../src/shared/l10n';
 import { createMarkdown } from '../src/markdown/render';
 
@@ -83,6 +84,27 @@ describe('indexBody', () => {
     expect(html).toContain('<td class="seqnotes-index-status"><span>draft</span></td>');
     expect(html).toContain('<td class="seqnotes-index-status"></td>');
     expect(html).not.toContain('Version');
+  });
+
+  it('shows the numbers of open questions and changes when a document has some', () => {
+    const trace = { todos: 2, changes: [{ change: '改修', count: 3 }, { change: 'New <api>', count: 1 }] };
+    const html = indexBody('Docs', [{ ...entry('', 'a.md', { status: 'draft' }), trace }, { ...entry('', 'b.md'), trace: { todos: 0, changes: [] } }, entry('', 'c.md')], formatMessage);
+    expect(html).toContain('<th data-seqnotes-column="status">Status</th><th data-seqnotes-column="todos">To verify</th><th data-seqnotes-column="trace-changes">Change</th></tr>');
+    expect(html).toContain('<td class="seqnotes-index-todos" data-seqnotes-sort="2"><span>2</span></td><td class="seqnotes-index-trace-changes" data-seqnotes-sort="4" title="改修: 3\nNew &lt;api&gt;: 1"><span>4</span></td>');
+    // None, or not known.
+    expect(html).toContain('<td class="seqnotes-index-todos" data-seqnotes-sort="0"></td><td class="seqnotes-index-trace-changes" data-seqnotes-sort="0"></td>');
+    expect(html).toContain('<td class="seqnotes-index-todos"></td><td class="seqnotes-index-trace-changes"></td>');
+  });
+
+  it('leaves out the columns of open questions and changes when no document has any', () => {
+    const html = indexBody('Docs', [{ ...entry('', 'a.md'), trace: { todos: 0, changes: [] } }], formatMessage);
+    expect(html).not.toContain('seqnotes-index-todos');
+    expect(html).not.toContain('To verify');
+  });
+
+  it('counts the changes by their value', () => {
+    const tokens = md.parse(doc('# A', '<!-- trace: change=改修 -->', '# B', '<!-- trace: change=__proto__ -->', '# C', '<!-- trace: change=改修 -->', '', '> [!TODO]', '> Check.'), {});
+    expect(traceCounts(traceSummary(tokens))).toEqual({ todos: 1, changes: [{ change: '改修', count: 2 }, { change: '__proto__', count: 1 }] });
   });
 
   it('escapes the texts and translates the headers', () => {

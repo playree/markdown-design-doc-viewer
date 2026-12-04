@@ -2,6 +2,7 @@
  * The table of contents at the right edge of the page: a short line per heading (h1-h5), opened into the list on
  * hover by the CSS. Shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
+import { TRACE_MARKS } from '../src/shared/protocol';
 import { isHiddenByDetails, revealHidden } from './details';
 import type { ScrollHost } from './viewerContext';
 
@@ -29,6 +30,17 @@ function headingText(heading: Element): string {
   const clone = heading.cloneNode(true) as Element;
   clone.querySelectorAll('.seqnotes-step, .footnote-ref, .seqnotes-diff-del').forEach((badge) => badge.remove());
   return (clone.textContent ?? '').trim();
+}
+
+/**
+ * The marks of a heading whose section has an open question, an omission or a change (`TRACE_MARKS`): their names,
+ * translated by the renderer, in its attributes.
+ */
+function traceMarks(heading: Element): { mark: string; name: string }[] {
+  return TRACE_MARKS.flatMap((mark) => {
+    const name = heading.getAttribute(`data-seqnotes-trace-${mark}`);
+    return name === null ? [] : [{ mark, name }];
+  });
 }
 
 function revealHeading(heading: Element, scroll: ScrollHost): void {
@@ -77,6 +89,25 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
         label.className = 'seqnotes-toc-text';
         label.textContent = text;
         button.append(label);
+        const marks = traceMarks(heading);
+        if (marks.length > 0) {
+          // Beside the text, which stays the heading's own; the names are read with it.
+          const badges = document.createElement('span');
+          badges.className = 'seqnotes-toc-marks';
+          badges.append(
+            ...marks.map(({ mark, name }) => {
+              const badge = document.createElement('span');
+              badge.className = 'seqnotes-toc-mark';
+              badge.dataset.mark = mark;
+              badge.title = name;
+              badge.textContent = name;
+              return badge;
+            }),
+          );
+          button.append(badges);
+          item.classList.add('seqnotes-toc-marked');
+          item.dataset.marks = marks.map(({ mark }) => mark).join(' ');
+        }
         // Keeps mouse clicks from focusing the button: the list then closes when the mouse leaves, and keys still scroll the page.
         button.addEventListener('mousedown', (e) => e.preventDefault());
         button.addEventListener('click', () => revealHeading(heading, scroll));

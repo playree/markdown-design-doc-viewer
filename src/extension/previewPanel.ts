@@ -290,6 +290,8 @@ export class Preview {
   /** The last update, so that an earlier one that ends later (reading the wireframes) does not replace it. */
   private updates = 0;
   private readonly exports = new Map<number, { resolve: (body: string) => void; reject: (error: Error) => void }>();
+  /** The heading to scroll to once the document is rendered again (`reveal`), until an update has taken it. */
+  private fragment: string | undefined;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -382,6 +384,14 @@ export class Preview {
     }
   }
 
+  /** Scrolls to a heading (its fragment, the id of its anchor without the prefix) once the document is rendered again. */
+  reveal(fragment: string): Promise<void> {
+    this.fragment = fragment;
+    // Sent again, also when the document is shown as it is: the webview renders it again for the fragment.
+    this.lastUpdate = undefined;
+    return this.update();
+  }
+
   /** Shows the differences of the document from a revision, or the document alone without. */
   compare(comparison: Comparison | undefined): Promise<void> {
     this.compared = comparison;
@@ -430,12 +440,13 @@ export class Preview {
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
       wireframes: analysis.files, traceSources: analysis.traceSources };
+    const fragment = this.fragment ? { fragment: this.fragment } : {};
     // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
     if (this.compared) {
       const { html, old, stats } = renderDiff(this.md, this.compared.source, source, env);
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, diff: { label: this.compared.label, old, stats } });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...fragment, diff: { label: this.compared.label, old, stats } });
     } else {
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, ...fragment });
     }
   }
 
@@ -449,6 +460,9 @@ export class Preview {
     if (html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
       this.lastUpdate = { html, rest };
       this.post(message);
+    }
+    if (message.fragment === this.fragment) {
+      this.fragment = undefined;
     }
   }
 

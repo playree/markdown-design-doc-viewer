@@ -3,7 +3,7 @@ import { collectIssues } from '../src/authoring/issues';
 import { renderDiff } from '../src/diff/diffRender';
 import { renderForExport } from '../src/export/exportPage';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
-import { traceabilityOf } from '../src/markdown/traceability';
+import { traceabilityOf, traceSummary } from '../src/markdown/traceability';
 import { translatorFor } from '../src/shared/l10n';
 import ja from '../l10n/bundle.l10n.ja.json';
 
@@ -20,7 +20,7 @@ describe('trace comments', () => {
       '', 'Continue the order.',
     );
     const html = renderDocument(md, source);
-    expect(html).toContain('<h2 id="sn-place-order" data-line="5">Place order</h2>');
+    expect(html).toContain('<h2 id="sn-place-order" data-seqnotes-trace-change="Change" data-line="5">Place order</h2>');
     expect(html).toContain('&quot;target&quot;:&quot;sn-place-order&quot;');
     expect(html).toContain(
       '<div class="seqnotes-trace" data-line="7"><span>Requirement R-02</span><span>Requirement R-14</span>' +
@@ -217,5 +217,52 @@ describe('trace alerts', () => {
     expect(diff.html).toContain('data-seqnotes-jump="3"');
     expect(diff.html).toMatch(/class="seqnotes-trace"[^>]*data-seqnotes-diff="changed"/);
     expect(diff.old.join('')).toContain('<span>New</span>');
+  });
+});
+
+describe('traceSummary', () => {
+  it('lists the items with text, the changes and the requirements as the command line does', () => {
+    const source = doc(
+      '---', 'type: design_doc', 'requirements: [R-01, R-02]', '---',
+      '> [!TODO]', '> Confirm versions.', '',
+      '# Order', '<!-- trace: req=R-01,R-03 change=Updated -->', '',
+      '> [!TODO]', '', '> [!OMIT]', '> The UI sets it.', '',
+      '## Cookie', '<!-- trace: src=A-1 -->', '', '> [!OMIT]', '',
+    );
+    const order = { id: 'sn-order', text: 'Order', line: 7 };
+    expect(traceSummary(md.parse(source, {}))).toEqual({
+      todos: [{ line: 4, heading: undefined, text: 'Confirm versions.' }],
+      omissions: [{ line: 12, heading: order, reason: 'The UI sets it.' }],
+      changes: [{ line: 8, heading: order, change: 'Updated' }],
+      requirements: { ids: ['R-01', 'R-02'], line: 2 },
+      references: [{ id: 'R-01', line: 8, heading: order }, { id: 'R-03', line: 8, heading: order }],
+    });
+  });
+
+  it('has no requirements without a declaration', () => {
+    expect(traceSummary(md.parse(doc('# A', '<!-- trace: req=R-1 -->'), {}))).toMatchObject({ references: [{ id: 'R-1' }] });
+    expect(traceSummary(md.parse('# A', {}))).toEqual({ todos: [], omissions: [], changes: [], references: [] });
+  });
+});
+
+describe('table of contents marks', () => {
+  it('marks the headings of the sections with an open question, an omission or a change, keeping their text and anchor', () => {
+    const source = doc(
+      '> [!TODO]', '> Before any heading.', '',
+      '# Order', '<!-- trace: change=改修 -->', '', '> [!OMIT]', '> Elsewhere.', '', '> [!TODO]', '> Check it.', '',
+      '## Empty', '', '> [!TODO]', '', '> [!OMIT]', '',
+      '## Plain', '<!-- trace: req=R-1 -->',
+    );
+    const html = renderDocument(md, source, { t: translatorFor(ja) });
+    expect(html).toContain('<h1 id="sn-order" data-seqnotes-trace-todo="要確認" data-seqnotes-trace-omit="省略" data-seqnotes-trace-change="変更" data-line="3">Order</h1>');
+    // Alerts without text are only warnings, and a trace without a change marks nothing.
+    expect(html).toContain('<h2 id="sn-empty" data-line="12">Empty</h2>');
+    expect(html).toContain('<h2 id="sn-plain" data-line="18">Plain</h2>');
+  });
+
+  it('does not take a heading as changed in a comparison when an alert is added to its section', () => {
+    const diff = renderDiff(md, doc('# Order', '', 'Text.'), doc('# Order', '', '> [!TODO]', '> Check it.', '', 'Text.'));
+    expect(diff.html).toMatch(/<h1 id="sn-order" data-seqnotes-trace-todo="To verify" data-line="0">/);
+    expect(diff.stats).toEqual({ added: 1, changed: 0, deleted: 0 });
   });
 });
