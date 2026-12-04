@@ -170,6 +170,16 @@ describe('trace alerts', () => {
     expect(collectIssues(md, source)).toEqual([{ line: 0, severity: 'info', message: 'To verify: Check stock & prices' }]);
   });
 
+  it.each([
+    ['<div>Check<BR />deadline</div>', 'Check deadline'],
+    ['<div><p>Check</p><p>deadline</p></div>', 'Check deadline'],
+    ['<div>Check the dead<strong>line</strong></div>', 'Check the deadline'],
+    ['Check<br>the dead<strong>line</strong>', 'Check the deadline'],
+  ])('preserves word boundaries in an HTML alert body (%s)', (body, summary) => {
+    const source = doc('> [!TODO]', `> ${body}`);
+    expect(collectIssues(md, source)).toEqual([{ line: 0, severity: 'info', message: `To verify: ${summary}` }]);
+  });
+
   it('leaves inline markers and nested quotes as ordinary Markdown', () => {
     const source = doc(
       '> [!TODO] On the same line', '', '- Item', '', '  > [!OMIT]', '  > Nested.', '',

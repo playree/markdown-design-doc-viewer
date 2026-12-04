@@ -14,9 +14,14 @@ const TRACE_OFFSET = 'seqnotesTraceOffset';
 const TAG_ATTRIBUTES = `(?:[^<>"']|"[^"]*"|'[^']*')*`;
 // Read only the text for a diagnostic. The alert itself is still rendered from its original Markdown tokens.
 const HTML_TEXT = new RegExp(
-  `<!--[\\s\\S]*?(?:-->|$)|<(script|style|template)(?=[\\s/>])${TAG_ATTRIBUTES}>[\\s\\S]*?(?:</\\1\\s*>|$)|</?[a-z][\\w.:-]*(?=[\\s/>])${TAG_ATTRIBUTES}>|(?<text>[^<]+|<)`,
+  `<!--[\\s\\S]*?(?:-->|$)|<(script|style|template)(?=[\\s/>])${TAG_ATTRIBUTES}>[\\s\\S]*?(?:</\\1\\s*>|$)|</?(?<tag>[a-z][\\w.:-]*)(?=[\\s/>])${TAG_ATTRIBUTES}>|(?<text>[^<]+|<)`,
   'gi',
 );
+const HTML_TEXT_BREAKS = new Set([
+  'address', 'article', 'aside', 'blockquote', 'br', 'caption', 'dd', 'details', 'dialog', 'div', 'dl', 'dt',
+  'fieldset', 'figcaption', 'figure', 'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header', 'hgroup', 'hr',
+  'li', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'summary', 'table', 'tbody', 'td', 'tfoot', 'th', 'thead', 'tr', 'ul',
+]);
 
 interface TraceHeading {
   id: string;
@@ -203,6 +208,10 @@ function alertText(md: MarkdownIt, tokens: Token[]): string {
           case 'hardbreak':
           case 'softbreak':
             return ' ';
+          case 'html_inline': {
+            const tag = /^<\/?([a-z][\w.:-]*)(?=[\s/>])/i.exec(child.content)?.[1];
+            return tag && HTML_TEXT_BREAKS.has(tag.toLowerCase()) ? ' ' : '';
+          }
           default:
             return '';
         }
@@ -212,8 +221,11 @@ function alertText(md: MarkdownIt, tokens: Token[]): string {
     } else if (token.type === 'html_block') {
       const text: string[] = [];
       for (const match of token.content.matchAll(HTML_TEXT)) {
-        if (match.groups?.text) {
-          text.push(match.groups.text);
+        const { tag, text: content } = match.groups!;
+        if (content) {
+          text.push(content);
+        } else if (tag && HTML_TEXT_BREAKS.has(tag.toLowerCase())) {
+          text.push(' ');
         }
       }
       chunks.push(md.utils.unescapeAll(text.join('')));
