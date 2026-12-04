@@ -1216,8 +1216,9 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 .seqnotes-toc-mark[data-mark="omit"] { --seqnotes-toc-mark: var(--seqnotes-muted); }
 .seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked button {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 2px 6px;
 }
 .seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked button::after { display: none; }
 .seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked .seqnotes-toc-text {
@@ -1226,7 +1227,13 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marks { display: inline-flex; flex: none; gap: 3px; }
+.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 3px;
+}
 
 /* ---------------------------------------------------------------- Differences from a revision (diff.ts) */
 

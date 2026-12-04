@@ -7,7 +7,6 @@
 import * as vscode from 'vscode';
 import type { DesignDoc, DesignDocIndex } from './designDocs';
 import type { TraceHeading } from '../markdown/traceability';
-import { HEADING_ID_PREFIX } from '../shared/slug';
 
 export const TRACE_VIEW_ID = 'mdDesignDoc.traceability';
 
@@ -198,11 +197,11 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
   }
 }
 
-/** The document of an item of the tree and the fragment of its heading, for the command that opens it in the preview. */
-export function traceItemTarget(node: unknown): { uri: vscode.Uri; fragment?: string } | undefined {
+/** The document of an item of the tree and the ID of its heading in the preview. */
+export function traceItemTarget(node: unknown): { uri: vscode.Uri; headingId?: string } | undefined {
   const item = (node as Partial<Extract<Node, { kind: 'item' }>> | undefined)?.item;
   if (!item?.doc) {
     return undefined;
   }
-  return { uri: item.doc.uri, ...(item.heading ? { fragment: item.heading.id.slice(HEADING_ID_PREFIX.length) } : {}) };
+  return { uri: item.doc.uri, headingId: item.heading?.id };
 }

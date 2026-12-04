@@ -18,7 +18,7 @@ import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
-import { activeFor, endsDrag, isSideBySide, revealCounterpart, scrollColumnTo, scrollToFragment, showActive as showActiveIn, trackPresses, type Active } from './linking';
+import { activeFor, elementById, endsDrag, isSideBySide, revealCounterpart, scrollColumnTo, scrollToFragment, showActive as showActiveIn, trackPresses, type Active } from './linking';
 import { foldedRows, plainTables, restoreFolded, restorePlain, setupTableTree, tableRowShownAt } from './tableTree';
 import { addSplitter, applySplit } from './splitter';
 import { setupToc } from './toc';
@@ -87,9 +87,9 @@ export function createPreview(ctx: ViewerContext): Preview {
   let currentUri: string | undefined;
   /**
    * Where the next render scrolls to instead of keeping the position: set by an update that opens another document
-   * (`newDocument`) or a heading in it (`fragment`). Kept until a render is not superseded by a newer one.
+   * (`newDocument`) or a destination in it. Kept until a render is not superseded by a newer one.
    */
-  let pendingScroll: { newDocument: boolean; fragment?: string } | undefined;
+  let pendingScroll: { newDocument: boolean; fragment?: string; headingId?: string } | undefined;
 
   // ---------------------------------------------------------------------------
   // Layout
@@ -597,7 +597,13 @@ export function createPreview(ctx: ViewerContext): Preview {
     scroll.scrollTo(scrollY);
     root.querySelectorAll('.seqnotes-seq-col').forEach((col, i) => (col.scrollTop = colScroll[i] ?? 0));
     toc.build(tocEnabled);
-    if (pending?.fragment) {
+    if (pending?.headingId) {
+      const heading = elementById(root, pending.headingId);
+      if (heading && headingLevel(heading) !== undefined) {
+        revealHidden(heading);
+        scroll.reveal(heading, 'start');
+      }
+    } else if (pending?.fragment) {
       scrollToFragment(root, `#${pending.fragment}`, scroll);
     }
 
@@ -1387,6 +1393,7 @@ export function createPreview(ctx: ViewerContext): Preview {
           JSON.stringify(message.diff) === shown.diff &&
           message.uri === shown.uri &&
           !message.fragment &&
+          !message.headingId &&
           message.diagramLook === shown.look &&
           isRestricted() === shown.restricted;
         splitMinWidth = message.splitMinWidth;
@@ -1402,8 +1409,12 @@ export function createPreview(ctx: ViewerContext): Preview {
         const detailsChanged = message.showDetails !== showDetails;
         showDetails = message.showDetails;
         ctx.setState({ ...ctx.getState(), uri: message.uri });
-        if ((currentUri !== undefined && message.uri !== currentUri) || message.fragment) {
-          pendingScroll = { newDocument: pendingScroll?.newDocument === true || message.uri !== currentUri, fragment: message.fragment };
+        if ((currentUri !== undefined && message.uri !== currentUri) || message.fragment || message.headingId) {
+          pendingScroll = {
+            newDocument: pendingScroll?.newDocument === true || message.uri !== currentUri,
+            fragment: message.fragment,
+            headingId: message.headingId,
+          };
         }
         currentUri = message.uri;
         applyLayout();

@@ -81,7 +81,7 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       const preview = manager.show(target.uri, vscode.ViewColumn.Active);
-      return target.fragment === undefined ? undefined : preview.reveal(target.fragment);
+      return target.headingId === undefined ? undefined : preview.revealHeading(target.headingId);
     }),
     vscode.commands.registerCommand('mdDesignDoc.openDesignDocInEditor', (node: unknown) => {
       const uri = nodeUri(node);
