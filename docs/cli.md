@@ -22,6 +22,7 @@ npx markdown-design-doc-viewer export docs -o site --index   # plus site/index.h
 npx markdown-design-doc-viewer export docs -o site --diff-base v1.0   # with their changes since the tag v1.0
 npx markdown-design-doc-viewer export README.md        # README.html next to it
 npx markdown-design-doc-viewer capture http://localhost:5173/signin -o docs/screens/signin.html --width 375   # a screen as a wireframe
+npx markdown-design-doc-viewer trace docs > trace-report.md
 ```
 
 Installed in a project (`npm install --save-dev markdown-design-doc-viewer`), the command is `md-design-doc`:
@@ -33,7 +34,7 @@ md-design-doc export docs -o site
 ## Requirements
 
 - Node.js 22 or later.
-- Chrome or Chromium: `--chrome <path>` or `$CHROME_PATH`, else a Chromium installed with `npx playwright-core install chromium`, else the Google Chrome installed on the system (GitHub Actions' Ubuntu runners have one).
+- Chrome or Chromium for `export` and `capture`: `--chrome <path>` or `$CHROME_PATH`, else a Chromium installed with `npx playwright-core install chromium`, else the Google Chrome installed on the system (GitHub Actions' Ubuntu runners have one).
 - For documents in Japanese or other CJK languages, a font for them (`fonts-noto-cjk` on Debian / Ubuntu), or their diagrams are drawn with boxes.
 
 ## Options
@@ -66,6 +67,21 @@ md-design-doc export docs -o site
 Folders are searched for `*.md` and `*.markdown` files, including their subfolders, except `node_modules` and folders starting with a dot. Link warnings and the warnings of table options are written to the standard error (as annotations in GitHub Actions).
 
 The exit status is 1 when a document could not be exported (also when git fails with `--diff-base`, e.g. for an unknown revision) or has a diagram mermaid cannot render (its HTML is written anyway), or with `--strict` a warning, and 2 for a wrong command line.
+
+## Traceability reports
+
+`trace` reads one or more Markdown files or folders and writes one report for the whole input. It uses the `trace:` comments and `[!TODO]` and `[!OMIT]` alerts from [Traceability](https://github.com/playree/markdown-design-doc-viewer#traceability). Chrome is unnecessary.
+
+```sh
+md-design-doc trace docs design/checkout.md > trace-report.md
+md-design-doc trace docs --format csv > trace-report.csv
+md-design-doc trace docs --format json > trace-report.json
+```
+
+- A folder is searched the same way as for `export`. The report lists the documents and headings that refer to each requirement ID. It also lists IDs declared in `requirements:` across the input that no input document refers to.
+- The report lists open questions, changes and omissions with reasons. Each entry links to its heading, or to the document if it has no heading. Heading fragments use the viewer's IDs, with a suffix for repeated headings. Paths are relative to the directory you run the command in. Save the Markdown report there so that its links open the source files.
+- `--format` defaults to `md`. CSV has columns `kind,requirement,document,path,heading,line,href,text`. Its row kinds are `requirement` (one per reference), `unused_requirement`, `todo`, `change` and `omission`. The `text` column holds the open question, kind of change or reason for omission. JSON groups entries under `requirements`, `unusedRequirements`, `todos`, `changes` and `omissions`. Each referenced requirement has an `id` and `references`. In both formats, `line` is the one-based source line of the comment or alert.
+- The report goes to stdout and document-level traceability warnings go to stderr. Exit status is 0 when the report was written, including when there are warnings, 1 when an input could not be read and 2 for invalid arguments or an empty search result.
 
 ## Capturing screens
 

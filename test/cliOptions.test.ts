@@ -6,6 +6,34 @@ import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, 
 
 const cwd = join(tmpdir(), 'work');
 
+describe('parseCommandLine trace', () => {
+  it('uses Markdown by default and resolves paths in order', () => {
+    expect(parseCommandLine(['trace', 'docs', 'other.md'], cwd)).toEqual({
+      command: 'trace',
+      inputs: [join(cwd, 'docs'), join(cwd, 'other.md')],
+      format: 'md',
+    });
+  });
+
+  it.each(['md', 'csv', 'json'])('accepts the %s format', (format) => {
+    expect(parseCommandLine(['trace', '--format', format, 'docs'], cwd)).toMatchObject({ command: 'trace', format });
+  });
+
+  it('supports help and version', () => {
+    expect(parseCommandLine(['trace', '--help'], cwd)).toEqual({ command: 'help' });
+    expect(parseCommandLine(['trace', '-v'], cwd)).toEqual({ command: 'version' });
+  });
+
+  it.each([
+    [['trace']],
+    [['trace', 'docs', '--format', 'html']],
+    [['trace', 'docs', '--chrome', 'other']],
+    [['trace', 'docs', '--format']],
+  ])('rejects invalid arguments %j', (args) => {
+    expect(() => parseCommandLine(args, cwd)).toThrow(UsageError);
+  });
+});
+
 describe('parseCommandLine capture', () => {
   it('uses the defaults', () => {
     expect(parseCommandLine(['capture', 'http://localhost:3000/signin', '-o', 'screens/signin.html'], cwd)).toEqual({

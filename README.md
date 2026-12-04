@@ -469,6 +469,8 @@ npx markdown-design-doc-viewer export docs -o site --index --diff-base v1.0   # 
 
 It also captures a screen of a running web app as the HTML file of a wireframe (`capture`, see [Screens of a running app](#screens-of-a-running-app)).
 
+`trace` reports requirements, open questions, changes and reasons for omissions across documents, with links to the source headings. It runs without Chrome.
+
 See [the command line's README](docs/cli.md) for its options and an example of GitHub Actions.
 
 ## Embedding in a web app

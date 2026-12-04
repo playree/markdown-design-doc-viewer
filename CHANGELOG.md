@@ -4,6 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- Run `md-design-doc trace` to report requirements, open questions, changes and omissions with links across multiple design documents. The command writes Markdown, CSV or JSON and runs without Chrome. See [Traceability reports](docs/cli.md#traceability-reports).
 - Add requirement, source process and change badges below headings with `<!-- trace: … -->`. `[!TODO]` and `[!OMIT]` blockquotes show open questions and reasons for omissions in the preview and exported HTML. Invalid annotations and undeclared requirement references are reported as warnings, including in the CLI. See [Traceability](README.md#traceability).
 - In a sequence diagram, `%% @ref-pair <heading>` links a call and its return to the same heading. The preview warns when the call or return is missing. VS Code completes the directive and heading and offers quick fixes for a missing heading.
 - The `detail=` table option folds some columns of a table, such as validation rules, as detailed design, shown with a button in the header. The columns follow **Show Details** / **Hide Details** (`mdDesignDoc.showDetails`), the button of exported HTML and `--details`, are printed, and are left out by `--no-details`. While comparing revisions, deleted text and rows follow the folding of the table's detail columns. See [Tables of items](README.md#tables-of-items).
