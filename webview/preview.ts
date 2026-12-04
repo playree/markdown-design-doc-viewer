@@ -77,6 +77,11 @@ export function createPreview(ctx: ViewerContext): Preview {
   let tocEnabled = true;
   /** The ranges of the detailed design are open (the setting `showDetails`), else folded. */
   let showDetails = false;
+  /**
+   * The setting changed: the next render opens or folds all the ranges as it says, instead of keeping their states,
+   * before it scrolls to a heading that may be in one.
+   */
+  let resetDetails = false;
   let diagramLook: DiagramLook = 'neo';
   let renderSeq = 0;
   let pinned: Active | undefined;
@@ -543,8 +548,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     const folded = keep ? foldedRows(root) : undefined;
     const plain = keep ? plainTables(root) : new Set<number>();
     // And the ranges of the detailed design opened or folded one by one, and the columns of it of the tables.
-    const details = keep ? detailStates(root) : undefined;
-    const detailColumns = keep ? detailColumnStates(root) : undefined;
+    const details = keep && !resetDetails ? detailStates(root) : undefined;
+    const detailColumns = keep && !resetDetails ? detailColumnStates(root) : undefined;
+    resetDetails = false;
 
     // Its reference is replaced.
     footnotePopup.hide();
@@ -1426,10 +1432,9 @@ export function createPreview(ctx: ViewerContext): Preview {
           toc.build(tocEnabled);
           break;
         }
+        // Applied by the render before it scrolls, not after it: it may open the range of the heading it scrolls to.
+        resetDetails ||= detailsChanged;
         await update(message.html, message.diff);
-        if (!destroyed && detailsChanged) {
-          setDetailsOpen(root, showDetails);
-        }
         break;
       }
       case 'scrollToLine':

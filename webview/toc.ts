@@ -71,6 +71,8 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
   function build(enabled: boolean): void {
     const entries: { heading: Element; level: number; text: string; marks: { mark: string; name: string }[] }[] = [];
     if (enabled) {
+      /** The entry of the section the next h6 is in: none after a heading without text, which is not listed. */
+      let owner: (typeof entries)[number] | undefined;
       // Diagram labels and headings deleted from the current revision are outside the document outline.
       for (const heading of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
         if (heading.closest('svg, [data-seqnotes-diff="deleted"]')) {
@@ -78,15 +80,16 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
         }
         const marks = traceMarks(heading);
         const level = Number(heading.tagName[1]);
-        const text = headingText(heading);
-        if (level < 6 && text) {
-          entries.push({ heading, level, text, marks });
-        } else {
-          // A section that is not listed (an h6) marks the entry it is in.
-          const owner = entries.at(-1);
+        if (level < 6) {
+          const text = headingText(heading);
+          owner = text ? { heading, level, text, marks } : undefined;
           if (owner) {
-            owner.marks = TRACE_MARKS.flatMap((mark) => owner.marks.find((m) => m.mark === mark) ?? marks.find((m) => m.mark === mark) ?? []);
+            entries.push(owner);
           }
+        } else if (owner) {
+          // An h6 is not listed: its section marks the entry it is in.
+          const merged = owner.marks;
+          owner.marks = TRACE_MARKS.flatMap((mark) => merged.find((m) => m.mark === mark) ?? marks.find((m) => m.mark === mark) ?? []);
         }
       }
     }
