@@ -34,6 +34,8 @@ export interface DiagramWording extends LinkWording {
   /** Completion documentation of the directives. */
   markerDoc: string;
   refDoc: string;
+  refPairDoc?: string;
+  refPairWithoutReturn?: (heading: string) => string;
 }
 
 export function diagramWording(kind: MermaidKind, t: Translate): DiagramWording;
@@ -69,6 +71,8 @@ export function diagramWording(kind: DiagramKind, t: Translate): DiagramWording 
         unlinkedCandidate: t('No arrow linked yet'),
         markerDoc: t('Show this sequence diagram side by side with the step headings after it.'),
         refDoc: t('Link the next arrow to a heading.'),
+        refPairDoc: t('Link the next arrow and the first arrow back after it (with the participants swapped) to a heading.'),
+        refPairWithoutReturn: (heading) => t('@ref-pair "{0}" has no arrow back (with the participants swapped) after its arrow in the sequence diagram.', heading),
       };
     case 'flowchart':
       return {

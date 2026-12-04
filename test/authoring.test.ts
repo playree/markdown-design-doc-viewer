@@ -68,6 +68,23 @@ describe('quickFixes', () => {
     expect(quickFixes(md, base, 6)).toEqual(fixes);
   });
 
+  it('offers one set of fixes for a pair, rewriting the directive and placing a new heading at the call', () => {
+    const src = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', '  %%  @ref-pair Missing',
+      'A->>B: Call', 'B->>C: Other', 'B-->>A: Return', '```', '', '## Other', '', '## Spare',
+    );
+    const fixes = quickFixes(md, src, 3);
+    expect(fixes).toHaveLength(2);
+    expect(quickFixes(md, src, 4)).toEqual(fixes);
+    expect(quickFixes(md, src, 6)).toEqual(fixes);
+    expect(apply(src, fixes[0].edit).split('\n')[3]).toBe('  %%  @ref-pair Spare');
+    expect(apply(src, fixes[1].edit).split('\n').slice(9, 12)).toEqual(['## Missing', '', '## Other']);
+    const headingFixes = quickFixes(md, src, 11);
+    expect(headingFixes).toHaveLength(1);
+    expect(headingFixes[0].edit).toEqual(fixes[0].edit);
+    expect(refCandidates(md, src, 3)?.candidates).toEqual([{ text: 'Spare', linked: false }, { text: 'Other', linked: true }]);
+  });
+
   it('links an unlinked arrow to a heading without an arrow', () => {
     const fixes = quickFixes(md, base, 13);
     expect(fixes.map((f) => f.title)).toEqual(['Link arrow "二" to this heading with @ref', 'Link arrow "三" to this heading with @ref']);

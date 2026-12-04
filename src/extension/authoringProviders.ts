@@ -6,7 +6,7 @@ import { createMarkdown } from '../markdown/render';
 
 const SELECTOR: vscode.DocumentSelector = { language: 'markdown' };
 
-const REF_PREFIX_RE = /^\s*%%\s*@ref\s+/;
+const REF_PREFIX_RE = /^\s*%%\s*@ref(-pair)?\s+/;
 const GOTO_PREFIX_RE = /^\s*%%\s*@goto\s+/;
 const DIRECTIVE_PREFIX_RE = /^\s*%%\s*(@[\w-]*)$/;
 
@@ -27,14 +27,17 @@ export function registerAuthoringProviders(): vscode.Disposable {
       const ref = REF_PREFIX_RE.exec(before);
       if (ref) {
         const result = refCandidates(md, document.getText(), position.line);
-        const wording = result && diagramWording(result.kind, vscode.l10n.t);
+        if (!result || (ref[1] && result.kind !== 'sequence')) {
+          return undefined;
+        }
+        const wording = diagramWording(result.kind, vscode.l10n.t);
         // The heading replaces the rest of the line.
         const range = new vscode.Range(position.line, ref[0].length, position.line, line.length);
-        return result?.candidates.map((c, i) => {
+        return result.candidates.map((c, i) => {
           const item = new vscode.CompletionItem(c.text, vscode.CompletionItemKind.Reference);
           item.range = range;
           item.sortText = String(i).padStart(4, '0');
-          item.detail = c.linked ? wording?.linkedCandidate : wording?.unlinkedCandidate;
+          item.detail = c.linked ? wording.linkedCandidate : wording.unlinkedCandidate;
           return item;
         });
       }
@@ -67,6 +70,9 @@ export function registerAuthoringProviders(): vscode.Disposable {
         };
         const wording = diagramWording(kind, vscode.l10n.t);
         const items = [item('@link-headings', '@link-headings', wording.markerDoc, false), item('@ref', '@ref ', wording.refDoc, true)];
+        if (wording.refPairDoc) {
+          items.push(item('@ref-pair', '@ref-pair ', wording.refPairDoc, true));
+        }
         if (kind === 'sequence') {
           const notes = noteJumpWording(vscode.l10n.t);
           items.push(item('@anchor', '@anchor ', notes.anchorDoc, false), item('@goto', '@goto ', notes.gotoDoc, true));

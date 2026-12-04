@@ -93,6 +93,7 @@ Issue a JWT valid for one hour.
 | Arrow label equals a heading | `Auth->>DB: Fetch user` links to the heading `Fetch user` automatically. |
 | Numbered heading | `### 3. Fetch user` also links to `Fetch user` (`3.`, `3)`, `(3)`, `③`, `1.2.3` and similar prefixes are ignored when no heading matches exactly). To number the steps, `autonumber` is recommended instead (see below). |
 | `%% @ref <heading>` | Links the **next** arrow to `<heading>` when its label differs from the heading. |
+| `%% @ref-pair <heading>` | Links the **next** arrow and the first later arrow with its sender and receiver swapped to the same heading. Sequence diagrams only. |
 | `<!-- link-headings:end -->` | Optional. Ends the description column. Without it, the column extends to the next diagram with `%% @link-headings` or the end of the document. |
 | Front matter | Optional. The metadata between the `---` lines is shown at the top as a table, or as the document's header with `type: design_doc` (see [Design document header](#design-document-header)). |
 
@@ -101,14 +102,15 @@ Rules:
 - Only headings **after** the diagram (up to the end of the description column) are linked.
 - Labels and headings are compared after trimming and collapsing whitespace; `<br/>` in a label counts as a space.
 - Long arrow labels are broken into lines, so that they do not widen the diagram and make it smaller (in all sequence diagrams). They are broken at `mdDesignDoc.messageWrapWidth` characters, a full-width one counting as 2 (40 by default; 0 does not break them). A label with `<br>` is shown as written.
-- Only diagrams with `%% @link-headings` are shown side by side (even if no arrow is linked). Other diagrams are rendered normally, and an `@ref` in them is reported as a warning.
+- Only diagrams with `%% @link-headings` are shown side by side (even if no arrow is linked). Other diagrams are rendered normally, and an `@ref` or `@ref-pair` in them is reported as a warning.
 - `%% @link-headings` has no effect on a diagram inside a list or blockquote; this is reported as a warning.
-- An `@ref` whose heading cannot be found is reported as a warning at the top of the preview. The × button hides the warnings temporarily; they are shown again when they change.
+- If several calls are waiting for a return, the return matches the most recent call with the sender and receiver swapped. An `@ref` or `@ref-pair` on the return itself takes precedence and still completes the earlier pair.
+- A missing heading named by `@ref` or `@ref-pair`, or a missing return for `@ref-pair`, is reported at the top of the preview. The × button hides the warnings temporarily until they change.
 - With `autonumber`, linked headings show the arrow's number, unless the heading already starts with it (`### 3. Fetch user`). Turn `mdDesignDoc.headingNumbers` off to hide them.
 - To number the steps, use `autonumber` and write the headings without numbers. Numbers written in the headings drift from the arrows' when arrows are added or removed, or when several arrows are linked to one heading. A numbered heading whose number differs from that of an arrow linked to it is reported in the Problems panel, with a quick fix that removes the number. The quick fix is not offered when the number is not plain text at the start of the heading (for example in bold), when the heading without it would have the text of another heading, or when an arrow or a `%% @ref` names the heading with its number.
 - To help spot missing descriptions, arrows without a linked heading are shown faded, and headings at the same level as the linked ones but without an arrow get a "no arrow" mark. Diagrams with no links at all get no marks.
 - The same warnings and missing links are also reported in the Problems panel for open Markdown files, even when no preview is open. A diagram with `%% @link-headings` but no links at all is reported there too.
-- In the editor, the headings of the overview are completed after `%% @ref ` (those without an arrow first). The missing-link diagnostics come with quick fixes (light bulb, `Ctrl+.`): link the arrow to a heading without an arrow by writing a `@ref`, add a heading with the arrow's text to the overview, point a broken `@ref` to an existing heading, or remove the number of a heading that differs from its arrow's.
+- In the editor, type `%% @` in a sequence diagram to complete `@ref-pair`. The editor completes overview headings after `%% @ref ` and `%% @ref-pair `, listing headings without an arrow first. Use the quick fixes for missing links (light bulb, `Ctrl+.`) to write an `@ref` to a heading without an arrow, add a heading to the overview, point a broken `@ref` or `@ref-pair` to an existing heading, or remove a heading number that differs from its arrow's number.
 - Warnings, marks and tooltips are shown in English or Japanese, following the VS Code display language.
 
 ![The arrow "Refund ID" without a heading is faded, and the heading "Restock items" without an arrow gets a "no arrow" mark](images/screenshot-link-checks.png)

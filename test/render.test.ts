@@ -7,6 +7,8 @@ const md = createMarkdown();
 const doc = (...lines: string[]): string => lines.join('\n');
 const hid = (text: string): string => HEADING_ID_PREFIX + slugify(text);
 
+const REF_PAIR = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber', '%% @ref-pair 取得', 'A->>B: 要求', 'B-->>A: 応答', '```');
+
 const SAMPLE = doc(
   '# シーケンス',
   '',
@@ -259,9 +261,24 @@ describe('numbered headings', () => {
     expect(diagrams[0].messages.map((m) => m.target)).toEqual([hid('1. 取得'), hid('2. 取得')]);
     expect(warnings).toEqual([]);
   });
+
+  it('keeps the return on the call heading among headings with the same text', () => {
+    const { diagrams, warnings } = linkDiagrams(md.parse(doc(REF_PAIR, '## 1. 取得', '## 2. 取得'), {}));
+    expect(diagrams[0].messages.map((m) => [m.target, m.numberInHeading])).toEqual([
+      [hid('1. 取得'), true],
+      [hid('1. 取得'), false],
+    ]);
+    expect(warnings).toEqual([]);
+  });
 });
 
 describe('renderDocument', () => {
+  it('sends both arrow numbers to the same heading for @ref-pair', () => {
+    const html = renderDocument(md, doc(REF_PAIR, '## 取得'));
+    expect(html).toContain('&quot;number&quot;:1,&quot;target&quot;:&quot;sn-取得&quot;');
+    expect(html).toContain('&quot;number&quot;:2,&quot;target&quot;:&quot;sn-取得&quot;');
+  });
+
   it('wraps paired diagrams and their overview', () => {
     const html = renderDocument(md, SAMPLE);
     const pairStart = html.indexOf('<div class="seqnotes-pair"');
