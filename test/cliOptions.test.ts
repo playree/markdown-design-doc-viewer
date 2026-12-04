@@ -12,7 +12,12 @@ describe('parseCommandLine trace', () => {
       command: 'trace',
       inputs: [join(cwd, 'docs'), join(cwd, 'other.md')],
       format: 'md',
+      root: cwd,
     });
+  });
+
+  it('resolves the separate ledger root', () => {
+    expect(parseCommandLine(['trace', '--root', 'shared', 'docs'], cwd)).toMatchObject({ root: join(cwd, 'shared') });
   });
 
   it.each(['md', 'csv', 'json'])('accepts the %s format', (format) => {

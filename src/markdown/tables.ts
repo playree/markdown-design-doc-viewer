@@ -39,7 +39,7 @@ export interface TableOption {
 
 /** Reads `key=value,value key=value`, where a value with spaces or commas is quoted (`"桁 最小"`). */
 export function parseTableOptions(text: string): TableOption[];
-/** Strict options require assignments, nonempty values and closing quotes. */
+/** Strict options require assignments, nonempty values and closing quotes, and allow doubled quotes in quoted values. */
 export function parseTableOptions(text: string, strict: true): TableOption[] | undefined;
 export function parseTableOptions(text: string, strict = false): TableOption[] | undefined {
   const options: TableOption[] = [];
@@ -72,11 +72,14 @@ export function parseTableOptions(text: string, strict = false): TableOption[] |
     const values: string[] = [];
     for (;;) {
       let value: string;
-      if (text[pos] === '"') {
-        const end = text.indexOf('"', pos + 1);
-        if (strict && end < 0) {
+      if (strict && text[pos] === '"') {
+        const quoted = read(/"(?:[^"]|"")*"/g);
+        if (!quoted) {
           return undefined;
         }
+        value = quoted.slice(1, -1).replace(/""/g, '"');
+      } else if (text[pos] === '"') {
+        const end = text.indexOf('"', pos + 1);
         value = text.slice(pos + 1, end < 0 ? text.length : end);
         pos = end < 0 ? text.length : end + 1;
       } else {

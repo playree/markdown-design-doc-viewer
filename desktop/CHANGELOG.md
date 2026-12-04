@@ -4,6 +4,8 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
+- The preview checks `src` IDs against local TSV or CSV source ledgers declared in `trace-sources`. Hover over a heading to see the matching process descriptions.
+
 - The preview and exported HTML show requirement, source process and change badges below headings, plus alerts for open questions and reasons for omissions. The preview warns about invalid annotations and undeclared requirement references. See [Traceability](../README.md#traceability).
 - In a sequence diagram, `%% @ref-pair <heading>` links a call and its return to the same heading. The preview warns when the call or return is missing.
 - The `detail=` table option folds some columns of a table, such as validation rules, as detailed design, shown with a button in the header. The columns follow **View** > **Show Details** and the button of exported files, are printed, and are left out by **File** > **Export as HTML without Details...**. While comparing revisions, deleted text and rows follow the folding of the table's detail columns. See [Tables of items](../README.md#tables-of-items).

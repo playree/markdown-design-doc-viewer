@@ -50,6 +50,8 @@ When the app is running, a file opened from the file manager or the command line
 
 When the file is saved, the preview is updated, keeping its scroll position. **File** > **Reload** (Ctrl+R, ⌘R) reads it again. The files of a [wireframe](../README.md#wireframes) (its HTML and style sheets) are read from the folder of the document: after changing them, **File** > **Reload** shows them.
 
+The app also reads [source ledgers](../README.md#source-ledgers) from the document's folder and its subfolders. A symlink must resolve inside this folder to a file of the same format. Use **File** > **Reload** after editing a ledger.
+
 **View** > **Sidebar** (Ctrl+B, ⌘B) shows or hides a sidebar. Its **Files** tab lists the Markdown files of a folder and of its subfolders as a tree, and its **History** tab the Git history of the document.
 
 - Whether it is shown, and its width (drag its right edge), are kept for the next launch.

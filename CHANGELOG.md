@@ -4,6 +4,8 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- Declare TSV or CSV source ledgers with `trace-sources` to check `src` IDs and see their descriptions by hovering over a heading. `md-design-doc trace` reports documented, omitted and uncovered processes across the input documents.
+
 - Run `md-design-doc trace` to report requirements, open questions, changes and omissions with links across multiple design documents. The command writes Markdown, CSV or JSON and runs without Chrome. See [Traceability reports](docs/cli.md#traceability-reports).
 - Add requirement, source process and change badges below headings with `<!-- trace: … -->`. `[!TODO]` and `[!OMIT]` blockquotes show open questions and reasons for omissions in the preview and exported HTML. Invalid annotations and undeclared requirement references are reported as warnings, including in the CLI. See [Traceability](README.md#traceability).
 - In a sequence diagram, `%% @ref-pair <heading>` links a call and its return to the same heading. The preview warns when the call or return is missing. VS Code completes the directive and heading and offers quick fixes for a missing heading.

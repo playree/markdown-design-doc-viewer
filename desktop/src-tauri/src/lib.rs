@@ -46,6 +46,7 @@ const IMAGE_EXTENSIONS: &[&str] = &["apng", "avif", "bmp", "gif", "ico", "jpeg",
 
 /// The files of the wireframes of a document (`read_wireframe`): their HTML and their style sheets.
 const WIREFRAME_EXTENSIONS: &[&str] = &["html", "htm", "css"];
+const TRACE_SOURCE_EXTENSIONS: &[&str] = &["tsv", "csv"];
 
 /// The files a link opens with their default app. The others are shown in their folder instead, so that a link
 /// in a document cannot run a program.
@@ -917,11 +918,23 @@ async fn read_image(window: Window, windows: State<'_, Windows>, path: String) -
 /// the folder of the document (or below it), also when its symbolic links are followed, as `read_image`.
 #[tauri::command]
 async fn read_wireframe(window: Window, windows: State<'_, Windows>, path: String) -> Result<String, String> {
-    let document = shown_document(&window, &windows);
+    read_document_text(&window, &windows, &path, WIREFRAME_EXTENSIONS, "Not a file of a wireframe in the folder of the document.")
+}
+
+/// Reads a UTF-8 source ledger inside the folder of the document, including after resolving symbolic links.
+#[tauri::command]
+async fn read_trace_source(window: Window, windows: State<'_, Windows>, path: String) -> Result<String, String> {
+    let error = "Not a source ledger in the folder of the document.";
+    let extension = TRACE_SOURCE_EXTENSIONS.iter().copied().find(|ext| has_extension(Path::new(&path), &[*ext])).ok_or(error)?;
+    read_document_text(&window, &windows, &path, &[extension], error)
+}
+
+fn read_document_text(window: &Window, windows: &Windows, path: &str, extensions: &[&str], error: &str) -> Result<String, String> {
+    let document = shown_document(window, windows);
     let folder = document.as_deref().map(Path::new).and_then(Path::parent).ok_or("The window shows no document.")?;
-    let path = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
-    if !path.is_file() || !has_extension(&path, WIREFRAME_EXTENSIONS) || !path.starts_with(folder) {
-        return Err("Not a file of a wireframe in the folder of the document.".to_string());
+    let path = dunce::canonicalize(path).map_err(|e| e.to_string())?;
+    if !path.is_file() || !has_extension(&path, extensions) || !path.starts_with(folder) {
+        return Err(error.to_string());
     }
     let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
     let mut text = String::from_utf8(bytes).map_err(|_| "The file is not UTF-8 text.".to_string())?;
@@ -1375,6 +1388,7 @@ pub fn run() {
             open_export,
             read_image,
             read_wireframe,
+            read_trace_source,
             git_log,
             git_show,
             git_branches,

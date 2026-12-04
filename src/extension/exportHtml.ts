@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
-import { embeddableFile, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
+import { embeddableFile, readTraceSources, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
 import { readSettings, type Comparison, type PreviewManager, type Settings } from './previewPanel';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { createMarkdown } from '../markdown/render';
@@ -28,8 +28,8 @@ async function renderWithImages(
   omitDetails: boolean,
 ): Promise<{ html: string; title: string; diff?: DiffView }> {
   const folders = await realEmbeddableFolders(uri);
-  const { files: wireframes } = await readWireframes(md, uri, source);
-  const env = { t: vscode.l10n.t, frontMatter: settings.frontMatter, headingNumbers: settings.headingNumbers, messageWrapWidth: settings.messageWrapWidth, wireframes };
+  const [{ files: wireframes }, traceSources] = await Promise.all([readWireframes(md, uri, source), readTraceSources(md, uri, source)]);
+  const env = { t: vscode.l10n.t, frontMatter: settings.frontMatter, headingNumbers: settings.headingNumbers, messageWrapWidth: settings.messageWrapWidth, wireframes, traceSources };
   const resolveImage = async (src: string): Promise<string> => {
     const image = resolveDocumentPath(uri, imagePath(src));
     try {

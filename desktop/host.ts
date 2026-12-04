@@ -19,6 +19,8 @@ import { formatRevisionDate, parseGitLog, type Revision } from '../src/git/gitLo
 import { WEBVIEW_TITLES, type DiffView, type FromWebview, type PreviewTheme, type ToWebview } from '../src/shared/protocol';
 import { createMarkdown, escapeHtml, renderTokens, type RenderEnv } from '../src/markdown/render';
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
+import { attachTraceSources, traceSourcePaths } from '../src/markdown/traceability';
+import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSources';
 import type { FolderTree } from './folderTree';
 import { lang, t } from './l10n';
 import { isInside, isMarkdownPath, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from './paths';
@@ -160,6 +162,10 @@ function readWireframes(doc: OpenedDocument, srcs: string[]): Promise<WireframeF
   return loadWireframes(md, srcs, (path) => invoke<string>('read_wireframe', { path: resolveDocumentPath(doc.dir, path) }).catch(() => undefined));
 }
 
+function readTraceSources(doc: OpenedDocument, paths: string[]): Promise<TraceSourceFiles> {
+  return loadTraceSources(paths, (path) => invoke<string>('read_trace_source', { path: resolveDocumentPath(doc.dir, path) }));
+}
+
 async function renderNow(): Promise<void> {
   if (ready && listShown) {
     await renderDesignDocs();
@@ -192,18 +198,22 @@ async function renderNow(): Promise<void> {
   // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
   const env: RenderEnv = { ...base };
   const tokens = md.parse(doc.text, env);
-  const wireframes = await readWireframes(doc, wireframeSources(tokens));
+  const [wireframes, traceSources] = await Promise.all([
+    readWireframes(doc, wireframeSources(tokens)),
+    readTraceSources(doc, traceSourcePaths(tokens)),
+  ]);
   // Also the changes of the file made meanwhile.
   const compared = comparison?.path === doc.path ? comparison : undefined;
   let html: string;
   let diff: DiffView | undefined;
   if (compared) {
     // Parsed again with the revision, with an env of its own (the footnotes of a parse are kept in it).
-    const result = renderDiff(md, compared.source, doc.text, { ...base, wireframes });
+    const result = renderDiff(md, compared.source, doc.text, { ...base, wireframes, traceSources });
     html = result.html;
     diff = { label: compared.label, old: result.old, stats: result.stats };
   } else {
     attachWireframes(md, tokens, wireframes);
+    attachTraceSources(tokens, traceSources, t);
     html = renderTokens(md, tokens, { ...env, wireframes });
   }
   if (images.length > 0) {
@@ -1022,7 +1032,12 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
   if (!target) {
     return undefined;
   }
-  const env = { t, ...renderSettings(), wireframes: await readWireframes(doc, wireframeSources(md.parse(doc.text, {}))) };
+  const tokens = md.parse(doc.text, {});
+  const [wireframes, traceSources] = await Promise.all([
+    readWireframes(doc, wireframeSources(tokens)),
+    readTraceSources(doc, traceSourcePaths(tokens)),
+  ]);
+  const env = { t, ...renderSettings(), wireframes, traceSources };
   const image = (src: string): Promise<string> => exportedImage(doc.dir, src, target);
   // With the differences from the commit it is compared with, if any, as the window shows it.
   const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;

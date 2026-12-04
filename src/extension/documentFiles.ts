@@ -1,11 +1,13 @@
 /**
  * The files a Markdown document uses besides itself, for its preview, its export and its diagnostics: the paths of its
- * images and links, and its wireframes (src/markdown/wireframe.ts).
+ * images and links, wireframes and source ledgers.
  */
 import type { MarkdownIt, Token } from 'markdown-it';
 import { realpath } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { createMarkdown } from '../markdown/render';
+import { attachTraceSources, traceSourcePaths } from '../markdown/traceability';
+import { loadTraceSources, traceSourceExtension, type TraceSourceFiles } from '../markdown/traceSources';
 import { attachWireframes, loadWireframes, wireframeDependencies, wireframeSources, type WireframeFiles } from '../markdown/wireframe';
 import { DocumentCache, FreshComputations, RetainedFiles } from './documentCache';
 
@@ -62,13 +64,13 @@ export async function embeddableFile(uri: vscode.Uri, folders: vscode.Uri[]): Pr
 }
 
 /** The text of a file: that of its editor when it is open (with the changes not saved yet), or else read. */
-async function readText(uri: vscode.Uri): Promise<string | undefined> {
+async function readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | undefined> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
   if (open) {
     return open.getText();
   }
   try {
-    return new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
+    return new TextDecoder('utf-8', { fatal: strictUtf8 }).decode(await vscode.workspace.fs.readFile(uri));
   } catch {
     return undefined;
   }
@@ -109,8 +111,58 @@ export function readWireframes(md: MarkdownIt, document: vscode.Uri, source: str
   return loadDocumentWireframes(md, document, wireframeSources(md.parse(source, {})), readText);
 }
 
+/** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
+async function isTraceFile(uri: vscode.Uri, folders: vscode.Uri[]): Promise<boolean> {
+  const stat = await vscode.workspace.fs.stat(uri);
+  if (!(stat.type & vscode.FileType.File)) {
+    return false;
+  }
+  if (uri.scheme === 'file') {
+    return true;
+  }
+  if (stat.type & vscode.FileType.SymbolicLink) {
+    return false;
+  }
+  let parent = vscode.Uri.joinPath(uri, '..');
+  while (folders.some((folder) => isIn(parent, folder))) {
+    if ((await vscode.workspace.fs.stat(parent)).type !== vscode.FileType.Directory) {
+      return false;
+    }
+    const next = vscode.Uri.joinPath(parent, '..');
+    if (next.path === parent.path) {
+      break;
+    }
+    parent = next;
+  }
+  return true;
+}
+
+async function loadDocumentTraceSources(
+  document: vscode.Uri, paths: string[], read: (uri: vscode.Uri) => Promise<string | undefined>,
+): Promise<{ traceSources: TraceSourceFiles; dependencies: Set<string> }> {
+  const dependencies = new Set<string>();
+  const folders = paths.length ? await realEmbeddableFolders(document) : [];
+  const traceSources = await loadTraceSources(paths, async (path) => {
+    const uri = resolveDocumentPath(document, path);
+    dependencies.add(uri.toString());
+    const real = await embeddableFile(uri, folders);
+    if (!real || traceSourceExtension(real.path) !== traceSourceExtension(path)) {
+      return undefined;
+    }
+    dependencies.add(real.toString());
+    return (await isTraceFile(real, folders)) ? read(real) : undefined;
+  });
+  return { traceSources, dependencies };
+}
+
+export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, source: string): Promise<TraceSourceFiles> {
+  const { traceSources } = await loadDocumentTraceSources(document, traceSourcePaths(md.parse(source, {})), (uri) => readText(uri, true));
+  return traceSources;
+}
+
 /** What the preview and the diagnostics need of a version of a document (`DocumentAnalyzer`). */
 export interface DocumentAnalysis extends DocumentWireframes {
+  traceSources: TraceSourceFiles;
   /**
    * The document parsed with its wireframes, as with `{ t: vscode.l10n.t, wireframes: files }`. Shared: only to be
    * read (e.g. by `issuesOf`), not rendered, which changes the tokens.
@@ -119,8 +171,8 @@ export interface DocumentAnalysis extends DocumentWireframes {
 }
 
 /**
- * Parses the documents and reads their wireframes once for the preview and the diagnostics: keeps them until the
- * document or one of the files of its wireframes changes. Keeps the text of those files too while something follows
+ * Parses the documents and reads their wireframes and source ledgers once for the preview and the diagnostics.
+ * Keeps the analyses until the document or a dependency changes. Keeps the text of those files too while something follows
  * their changes (`WireframeWatcher`), so that they are not read again at each edit of the document while they are
  * not modified.
  */
@@ -130,14 +182,14 @@ export class DocumentAnalyzer implements vscode.Disposable {
   /** The analyses under way, done again when one of their files changes meanwhile. */
   private readonly computations = new FreshComputations();
   /**
-   * The text of the files of the wireframes read from the disk, by their URI, with the time they were modified and
+   * The text of the files read from the disk, by their URI, with the time they were modified and
    * their size then: read again when those differ, also when the change was not seen by the watchers.
    */
   private readonly texts = new RetainedFiles<{ mtime: number; size: number; text: Promise<string | undefined> }>();
   /** Follow the changes of the files of `texts` on the disk. */
   private readonly watchers = new Map<string, vscode.Disposable>();
   private readonly fileChanged = new vscode.EventEmitter<string>();
-  /** A file of the wireframes followed (`retain`), by its URI, was edited, saved, created or deleted. */
+  /** A file followed (`retain`), by its URI, was edited, saved, created or deleted. */
   readonly onDidChangeFile = this.fileChanged.event;
   private readonly listeners: vscode.Disposable;
 
@@ -221,17 +273,21 @@ export class DocumentAnalyzer implements vscode.Disposable {
 
   private async read(document: vscode.Uri, source: string): Promise<DocumentAnalysis> {
     const tokens = this.md.parse(source, { t: vscode.l10n.t });
-    const wireframes = await loadDocumentWireframes(this.md, document, wireframeSources(tokens), (uri) => this.readText(uri));
+    const [wireframes, sources] = await Promise.all([
+      loadDocumentWireframes(this.md, document, wireframeSources(tokens), (uri) => this.readText(uri)),
+      loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => this.readText(uri, true)),
+    ]);
     attachWireframes(this.md, tokens, wireframes.files);
-    return { tokens, ...wireframes };
+    attachTraceSources(tokens, sources.traceSources, vscode.l10n.t);
+    return { tokens, files: wireframes.files, traceSources: sources.traceSources, dependencies: new Set([...wireframes.dependencies, ...sources.dependencies]) };
   }
 
   /** `readText`, with the text read from the disk kept while the file is followed and not modified. */
-  private async readText(uri: vscode.Uri): Promise<string | undefined> {
+  private async readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | undefined> {
     const key = uri.toString();
     // An editor's text, with the changes not saved yet: not kept, as it is at hand.
     if (vscode.workspace.textDocuments.some((d) => d.uri.toString() === key)) {
-      return readText(uri);
+      return readText(uri, strictUtf8);
     }
     let stat: vscode.FileStat;
     try {
@@ -243,7 +299,7 @@ export class DocumentAnalyzer implements vscode.Disposable {
     if (kept?.mtime === stat.mtime && kept.size === stat.size) {
       return kept.text;
     }
-    const text = readText(uri);
+    const text = readText(uri, strictUtf8);
     const entry = { mtime: stat.mtime, size: stat.size, text };
     this.texts.set(key, entry);
     // Read again next time after a failure, which may not last (unless another reading replaced it).
