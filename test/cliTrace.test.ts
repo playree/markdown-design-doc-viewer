@@ -94,6 +94,19 @@ describe('trace report', () => {
     expect(html).toContain('<a href="legacy.markdown">Legacy</a>');
   });
 
+  it('renders unused requirement IDs that start with Markdown list markers as literal text', () => {
+    const file = join(cwd, 'requirements.md');
+    const ids = ['- R-1', '+ R-2', '1. R-3', '2) R-4', '---', 'R-5'];
+    writeFileSync(file, doc('---', `requirements: ${JSON.stringify(ids)}`, '---'));
+    const report = collectTraceReport([file], cwd, vi.fn());
+    const markdown = formatTraceReport(report, 'md');
+    const html = createMarkdown().render(markdown, { forExport: true });
+    for (const id of ids) {
+      expect(html).toContain(`<li>${id}</li>`);
+    }
+    expect(markdown).toContain('\n- R-5\n');
+  });
+
   it('uses one CSV row per entry with quoted fields and round-trippable JSON', () => {
     const report = collectTraceReport([orders, legacy], cwd, vi.fn());
     const csv = formatTraceReport(report, 'csv');

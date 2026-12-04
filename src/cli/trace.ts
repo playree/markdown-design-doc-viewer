@@ -125,7 +125,12 @@ function markdownTable(title: string, headers: string[], rows: string[][]): stri
 
 function markdownReport(report: TraceReport): string {
   const location = ['Document', 'Heading', 'Line'];
-  const unused = report.unusedRequirements.map((id) => `- ${markdownText(id)}`);
+  const unused = report.unusedRequirements.map((id) => {
+    // A list item's content can start another list or a thematic break. Escape its leading marker before parsing.
+    const text = markdownText(id).replace(/^(?:[-+]|\d{1,9}\.(?= |$))/, (marker) =>
+      `${marker.slice(0, -1)}&#${marker.charCodeAt(marker.length - 1)};`);
+    return `- ${text}`;
+  });
   return [
     '# Traceability',
     markdownTable('Requirements', ['Requirement', ...location], report.requirements.flatMap(({ id, references }) =>
