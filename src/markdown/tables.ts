@@ -38,7 +38,10 @@ export interface TableOption {
 }
 
 /** Reads `key=value,value key=value`, where a value with spaces or commas is quoted (`"桁 最小"`). */
-export function parseTableOptions(text: string): TableOption[] {
+export function parseTableOptions(text: string): TableOption[];
+/** Strict options require assignments, nonempty values and closing quotes. */
+export function parseTableOptions(text: string, strict: true): TableOption[] | undefined;
+export function parseTableOptions(text: string, strict = false): TableOption[] | undefined {
   const options: TableOption[] = [];
   let pos = 0;
   const skipSpaces = (): void => {
@@ -56,8 +59,14 @@ export function parseTableOptions(text: string): TableOption[] {
   for (skipSpaces(); pos < text.length; skipSpaces()) {
     const key = read(/[^\s=]+/g);
     if (text[pos] !== '=') {
+      if (strict) {
+        return undefined;
+      }
       options.push({ key: key || text[pos++], values: [] });
       continue;
+    }
+    if (strict && !key) {
+      return undefined;
     }
     pos++;
     const values: string[] = [];
@@ -65,10 +74,16 @@ export function parseTableOptions(text: string): TableOption[] {
       let value: string;
       if (text[pos] === '"') {
         const end = text.indexOf('"', pos + 1);
+        if (strict && end < 0) {
+          return undefined;
+        }
         value = text.slice(pos + 1, end < 0 ? text.length : end);
         pos = end < 0 ? text.length : end + 1;
       } else {
         value = read(/[^\s,"]+/g);
+      }
+      if (strict && (!value.trim() || (pos < text.length && !/[\s,]/.test(text[pos])))) {
+        return undefined;
       }
       values.push(value.trim());
       const before = pos;

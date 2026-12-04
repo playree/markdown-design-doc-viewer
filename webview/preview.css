@@ -427,7 +427,22 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :where(.seqnotes-viewer) img { max-width: 100%; }
 :where(.seqnotes-viewer) hr { border: 0; border-top: 1px solid var(--seqnotes-border); }
 
-/* GitHub alerts (`> [!NOTE]`) */
+/* Traceability */
+.seqnotes-trace {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35em;
+  margin: 0 0 1em;
+  font-size: 0.85em;
+}
+.seqnotes-trace > span {
+  padding: 0.1em 0.5em;
+  border: 1px solid var(--seqnotes-border);
+  border-radius: 0.4em;
+  overflow-wrap: anywhere;
+}
+
+/* Alerts (`> [!NOTE]`, `> [!TODO]`, ... ) */
 .markdown-alert {
   --seqnotes-alert: var(--vscode-charts-blue, #3794ff);
   margin: 0 0 1em;
@@ -438,6 +453,8 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 .markdown-alert-important { --seqnotes-alert: var(--vscode-charts-purple, #b180d7); }
 .markdown-alert-warning { --seqnotes-alert: var(--vscode-charts-yellow, #cca700); }
 .markdown-alert-caution { --seqnotes-alert: var(--vscode-charts-red, #f14c4c); }
+.markdown-alert-todo { --seqnotes-alert: var(--vscode-charts-yellow, #cca700); }
+.markdown-alert-omit { --seqnotes-alert: var(--seqnotes-muted); }
 .markdown-alert-title {
   display: flex;
   align-items: center;

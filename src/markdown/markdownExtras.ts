@@ -4,7 +4,7 @@
  */
 import hljs from 'highlight.js/lib/common';
 import type { MarkdownIt, StateBlock, StateCore, Token } from 'markdown-it';
-import { formatMessage } from '../shared/l10n';
+import { formatMessage, type Translate } from '../shared/l10n';
 import type { RenderEnv } from './render';
 
 /** `highlight` option of markdown-it. An empty string makes markdown-it escape the code itself. */
@@ -29,6 +29,27 @@ export interface FrontMatterEntry {
   value: string;
 }
 
+interface FrontMatterField {
+  key: string;
+  line: number;
+  rest: string;
+  lines: string[];
+}
+
+/** Reads the top-level keys with their original values and line numbers for consumers that need the value's shape. */
+export function frontMatterFields(yaml: string): FrontMatterField[] {
+  const fields: FrontMatterField[] = [];
+  for (const [line, source] of yaml.split(/\r?\n/).entries()) {
+    const m = /^\S/.test(source) ? YAML_KEY_RE.exec(source) : null;
+    if (m) {
+      fields.push({ key: unquote(m[0].replace(/\s*:\s*$/, '')), line, rest: source.slice(m[0].length).trim(), lines: [] });
+    } else if (fields.length > 0 && !/^#/.test(source)) {
+      fields[fields.length - 1].lines.push(source);
+    }
+  }
+  return fields;
+}
+
 const unquote = (s: string): string => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) : s);
 
 /** Drops a trailing ` # comment` from a value. A `#` inside quotes or without a space before it is part of the value. */
@@ -47,16 +68,8 @@ function stripComment(s: string): string {
  * with commas, a block scalar (`|`, `>`) and other nested values keep their lines.
  */
 export function parseFrontMatter(yaml: string): FrontMatterEntry[] {
-  const entries: { key: string; rest: string; lines: string[] }[] = [];
-  for (const line of yaml.split(/\r?\n/)) {
-    const m = /^\S/.test(line) ? YAML_KEY_RE.exec(line) : null;
-    if (m) {
-      entries.push({ key: unquote(m[0].replace(/\s*:\s*$/, '')), rest: stripComment(line.slice(m[0].length).trim()), lines: [] });
-    } else if (entries.length > 0 && !/^#/.test(line)) {
-      entries[entries.length - 1].lines.push(line);
-    }
-  }
-  return entries.map(({ key, rest, lines }) => {
+  return frontMatterFields(yaml).map(({ key, rest: raw, lines }) => {
+    const rest = stripComment(raw);
     while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
       lines.pop();
     }
@@ -168,7 +181,15 @@ function frontMatter(md: MarkdownIt): void {
   };
 }
 
-const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\][ \t]*(?:\n|$)/i;
+const ALERT_RE = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION|TODO|OMIT)\][ \t]*(?:\n|$)/i;
+
+export type TraceAlertKind = 'todo' | 'omit';
+
+export const TRACE_ALERT_KIND = 'seqnotesTraceAlertKind';
+
+export function traceAlertTitle(kind: TraceAlertKind, t: Translate): string {
+  return kind === 'todo' ? t('To verify') : t('Omitted');
+}
 
 /** Icons shown before the title of each alert, as on GitHub: Octicons (MIT, GitHub; see ThirdPartyNotices.txt). */
 const ALERT_ICONS: Record<string, [name: string, path: string]> = {
@@ -186,12 +207,14 @@ function alertIcon(type: string): string {
 
 /**
  * Turns `> [!NOTE]` blockquotes into `<div class="markdown-alert markdown-alert-note">` with an icon and a title.
- * Like GitHub, only top-level blockquotes with some text after the marker are converted.
+ * Only top-level blockquotes are converted. For GitHub's types, they must have content after the marker.
  * Runs before the inline rule, so editing the paragraph's content is enough.
  */
 function githubAlerts(md: MarkdownIt): void {
   md.core.ruler.after('block', 'seqnotes_alerts', (state: StateCore) => {
     const tokens = state.tokens;
+    const t = (state.env as RenderEnv | undefined)?.t ?? formatMessage;
+    let lines: string[] | undefined;
     for (let i = 0; i < tokens.length; i++) {
       const open = tokens[i];
       const inline = tokens[i + 2];
@@ -203,12 +226,22 @@ function githubAlerts(md: MarkdownIt): void {
         continue;
       }
       const type = m[1].toLowerCase();
+      const traceKind = type === 'todo' || type === 'omit' ? type : undefined;
+      if (traceKind && open.map && m[0].length < inline.content.length) {
+        lines ??= state.src.split('\n');
+        if (!/^ {0,3}>/.test(lines[open.map[0] + 1])) {
+          continue;
+        }
+      }
       let close = i + 1;
       while (tokens[close].type !== 'blockquote_close' || tokens[close].level !== open.level) {
         close++;
       }
-      if (m[0].length === inline.content.length && close === i + 4) {
+      if (!traceKind && m[0].length === inline.content.length && close === i + 4) {
         continue;
+      }
+      if (traceKind) {
+        open.meta = { ...open.meta, [TRACE_ALERT_KIND]: traceKind };
       }
       open.tag = 'div';
       open.attrJoin('class', `markdown-alert markdown-alert-${type}`);
@@ -219,15 +252,22 @@ function githubAlerts(md: MarkdownIt): void {
       const paragraph = tokens[i + 1];
       if (paragraph.map && inline.content !== '') {
         paragraph.map = [paragraph.map[0] + 1, paragraph.map[1]];
+        inline.map = paragraph.map;
       }
       const title = [new state.Token('paragraph_open', 'p', 1), new state.Token('inline', '', 0), new state.Token('paragraph_close', 'p', -1)];
       title[0].attrSet('class', 'markdown-alert-title');
       title[0].map = open.map;
-      title[1].content = type[0].toUpperCase() + type.slice(1);
-      // The inline rule appends the parsed title after the icon.
-      const icon = new state.Token('html_inline', '', 0);
-      icon.content = alertIcon(type);
-      title[1].children = [icon];
+      if (traceKind) {
+        const label = new state.Token('text', '', 0);
+        label.content = traceAlertTitle(traceKind, t);
+        title[1].children = [label];
+      } else {
+        title[1].content = type[0].toUpperCase() + type.slice(1);
+        // The inline rule appends the parsed title after the icon.
+        const icon = new state.Token('html_inline', '', 0);
+        icon.content = alertIcon(type);
+        title[1].children = [icon];
+      }
       title.forEach((t, k) => (t.level = open.level + (k === 1 ? 2 : 1)));
       title[0].block = title[2].block = true;
       // A marker on a paragraph of its own leaves an empty paragraph behind.

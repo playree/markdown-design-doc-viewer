@@ -149,6 +149,13 @@ A screen design can show the wireframe of the screen beside the description of i
 - `title`, `version`, `product`, `status` and `updated` are shown in a row as the document's header. Other keys are shown in a table folded below the header (closed by default).
 - Also write a `#` heading with the same text as `title` at the start of the body.
 
+## Traceability
+
+- If the document declares requirements, list their IDs in front matter as `requirements: [R-02, R-14]` or with one `- R-02` item per line.
+- Write one standalone comment after the relevant top-level heading, for example `<!-- trace: req=R-02,R-14 src=A-1-3 change="Updated for checkout" -->`. Only blank lines may separate it from the heading. `req` and `src` take comma-separated IDs, and `change` takes one value. If the section is folded as detailed design, put `<!-- detail -->` before the heading.
+- Write `> [!TODO]` on its own line, followed by a quoted line with what needs to be verified. To record an intentional omission, write `> [!OMIT]` and give the reason on the following quoted line. Use a separate heading with the corresponding `src` for a specific omitted process.
+- Fix traceability warnings along with the other diagnostics. In the Problems panel, informational TODO diagnostics point to open questions, and unused declared requirements point to the front matter.
+
 ## Footnotes
 
 - Write notes that would interrupt the text (reasons, background, history, minor caveats) as footnotes: `[^label]` where the note applies, and the definition `[^label]: note` gathered at the end of the document. Give the label a name that tells what the note is about (`[^expiry]`).
