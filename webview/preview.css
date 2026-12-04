@@ -1185,6 +1185,56 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 }
 .seqnotes-toc button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 
+/* The marks of the sections with an open question, an omission or a change (toc.ts): a dot beside the line when closed,
+   their names after the text when open. A dot takes the color of the first mark. */
+.seqnotes-toc-marked { --seqnotes-toc-mark: var(--vscode-charts-blue, #3794ff); }
+.seqnotes-toc-marked[data-marks^="omit"] { --seqnotes-toc-mark: var(--seqnotes-muted); }
+.seqnotes-toc-marked[data-marks^="todo"] { --seqnotes-toc-mark: var(--vscode-charts-yellow, #cca700); }
+/* The line is shortened to leave room for the dot. */
+.seqnotes-toc-marked button::before { width: calc(10px - var(--seqnotes-toc-depth, 0) * 2px); }
+.seqnotes-toc-marked button::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 0;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--seqnotes-toc-mark);
+}
+.seqnotes-toc-marks { display: none; }
+.seqnotes-toc-mark {
+  --seqnotes-toc-mark: var(--vscode-charts-blue, #3794ff);
+  flex: none;
+  padding: 0 4px;
+  border: 1px solid var(--seqnotes-toc-mark);
+  border-radius: 3px;
+  font-size: 10px;
+  line-height: 1.4;
+}
+.seqnotes-toc-mark[data-mark="todo"] { --seqnotes-toc-mark: var(--vscode-charts-yellow, #cca700); }
+.seqnotes-toc-mark[data-mark="omit"] { --seqnotes-toc-mark: var(--seqnotes-muted); }
+.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+}
+.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked button::after { display: none; }
+.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marked .seqnotes-toc-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.seqnotes-toc:is(:hover, :has(:focus-visible)) .seqnotes-toc-marks {
+  display: inline-flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  max-width: 100%;
+  gap: 3px;
+}
+
 /* ---------------------------------------------------------------- Differences from a revision (diff.ts) */
 
 [data-seqnotes-diff] { --seqnotes-diff-color: var(--vscode-editorGutter-addedBackground, #2ea043); }

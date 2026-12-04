@@ -4,12 +4,13 @@
  * the design documents of the workspace (designDocs.ts) or of the folder of the desktop app. Its search box and
  * sortable columns are added by the script of the page (webview/indexList.ts).
  */
-import type { MarkdownIt } from 'markdown-it';
+import type { MarkdownIt, Token } from 'markdown-it';
 import type { DiffStats } from '../diff/diffRender';
 import { frontMatterEntries, titleOf } from './exportPage';
 import type { Translate } from '../shared/l10n';
 import { DESIGN_DOC_META, frontMatterValue, isDesignDoc } from '../markdown/markdownExtras';
 import { escapeHtml } from '../markdown/render';
+import type { TraceSummary } from '../markdown/traceability';
 
 export interface DocumentInfo {
   title: string;
@@ -25,7 +26,11 @@ export interface DocumentInfo {
  * design document.
  */
 export function documentInfo(md: MarkdownIt, source: string, fallback: string, frontMatter = true): DocumentInfo {
-  const tokens = md.parse(source, {});
+  return documentInfoOf(md.parse(source, {}), fallback, frontMatter);
+}
+
+/** `documentInfo` of a document already parsed. */
+export function documentInfoOf(tokens: Token[], fallback: string, frontMatter = true): DocumentInfo {
   const entries = frontMatterEntries(tokens);
   const meta: Record<string, string> = {};
   for (const { key } of frontMatter ? DESIGN_DOC_META : []) {
@@ -84,6 +89,37 @@ export interface IndexEntry extends Omit<DocumentInfo, 'designDoc'> {
    * blocks changed, or whether the revision did not have it.
    */
   changes?: { stats: DiffStats; isNew: boolean };
+  /** Its open questions and changes (`[!TODO]` with text, and the `change` of `trace` comments), in the list of VS Code. */
+  trace?: TraceCounts;
+}
+
+export interface TraceCounts {
+  todos: number;
+  /** The number of headings with a `change`, by its value (in the order they first appear). */
+  changes: { change: string; count: number }[];
+}
+
+/** The numbers of the list for the items of a document (`traceSummary`). */
+export function traceCounts({ todos, changes }: Pick<TraceSummary, 'todos' | 'changes'>): TraceCounts {
+  const counts = new Map<string, number>();
+  for (const { change } of changes) {
+    counts.set(change, (counts.get(change) ?? 0) + 1);
+  }
+  return { todos: todos.length, changes: [...counts].map(([change, count]) => ({ change, count })) };
+}
+
+/** The cells of the numbers of open questions and changes: empty for none, sorted by the numbers. */
+function traceCells(trace: TraceCounts | undefined): string {
+  if (!trace) {
+    return '<td class="seqnotes-index-todos"></td><td class="seqnotes-index-trace-changes"></td>';
+  }
+  const changes = trace.changes.reduce((sum, { count }) => sum + count, 0);
+  // The values of `change` are free text: their numbers are in the tooltip.
+  const title = trace.changes.map(({ change, count }) => `${change}: ${count}`).join('\n');
+  return (
+    `<td class="seqnotes-index-todos" data-seqnotes-sort="${trace.todos}">${trace.todos ? `<span>${trace.todos}</span>` : ''}</td>` +
+    `<td class="seqnotes-index-trace-changes" data-seqnotes-sort="${changes}"${title ? ` title="${escapeHtml(title)}"` : ''}>${changes ? `<span>${changes}</span>` : ''}</td>`
+  );
 }
 
 /** The cell of the changes of a document: their numbers as in the bar of the differences (webview/diffBar.ts). */
@@ -146,11 +182,14 @@ export interface IndexBodyOptions {
 export function indexBody(title: string, entries: IndexEntry[], t: Translate, { empty = '', fileLabel, filterPlaceholder, keepOrder = false }: IndexBodyOptions = {}): string {
   const columns = DESIGN_DOC_META.filter(({ key }) => entries.some((entry) => key in entry.meta));
   const changes = entries.some((entry) => entry.changes !== undefined);
+  // Like the entries of the front matter, only when a document has some.
+  const trace = entries.some((entry) => entry.trace && (entry.trace.todos > 0 || entry.trace.changes.length > 0));
   // Named for the script, which keeps the column sorted by while the columns change.
   const headers = [
     { key: 'title', label: t('Title') },
     { key: 'file', label: fileLabel ?? t('File') },
     ...columns.map(({ key, label }) => ({ key, label: t(label) })),
+    ...(trace ? [{ key: 'todos', label: t('To verify') }, { key: 'trace-changes', label: t('Change') }] : []),
     ...(changes ? [{ key: 'changes', label: t('Changes') }] : []),
   ];
   const head = '<thead><tr>' + headers.map(({ key, label }) => `<th data-seqnotes-column="${key}">${escapeHtml(label)}</th>`).join('') + '</tr></thead>\n';
@@ -164,6 +203,7 @@ export function indexBody(title: string, entries: IndexEntry[], t: Translate, { 
         return `<td class="seqnotes-index-${key}">${value === undefined ? '' : `<span>${escapeHtml(value)}</span>`}</td>`;
       })
       .join('') +
+    (trace ? traceCells(entry.trace) : '') +
     (!changes ? '' : entry.changes ? changesCell(entry.changes, t) : '<td class="seqnotes-index-changes"></td>') +
     '</tr>\n';
   const tables = groupByFolder(entries, keepOrder).map(

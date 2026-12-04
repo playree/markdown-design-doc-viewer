@@ -290,6 +290,8 @@ export class Preview {
   /** The last update, so that an earlier one that ends later (reading the wireframes) does not replace it. */
   private updates = 0;
   private readonly exports = new Map<number, { resolve: (body: string) => void; reject: (error: Error) => void }>();
+  /** The heading to scroll to after the next render, until an update has sent it. */
+  private pendingHeading: { id: string } | undefined;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -382,6 +384,20 @@ export class Preview {
     }
   }
 
+  /** Scrolls to a heading by its rendered ID once the document is rendered again. */
+  async revealHeading(id: string): Promise<void> {
+    const heading = { id };
+    this.pendingHeading = heading;
+    try {
+      await this.update();
+    } catch (error) {
+      if (this.pendingHeading === heading) {
+        this.pendingHeading = undefined;
+      }
+      throw error;
+    }
+  }
+
   /** Shows the differences of the document from a revision, or the document alone without. */
   compare(comparison: Comparison | undefined): Promise<void> {
     this.compared = comparison;
@@ -430,12 +446,13 @@ export class Preview {
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
       wireframes: analysis.files, traceSources: analysis.traceSources };
+    const headingId = this.pendingHeading?.id;
     // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
     if (this.compared) {
       const { html, old, stats } = renderDiff(this.md, this.compared.source, source, env);
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, diff: { label: this.compared.label, old, stats } });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, headingId, diff: { label: this.compared.label, old, stats } });
     } else {
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, headingId });
     }
   }
 
@@ -444,11 +461,12 @@ export class Preview {
     if (!this.ready || this.disposed) {
       return;
     }
-    const { html, ...others } = message;
+    const { html, headingId, ...others } = message;
     const rest = JSON.stringify(others);
-    if (html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
+    if (headingId !== undefined || html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
       this.lastUpdate = { html, rest };
       this.post(message);
+      this.pendingHeading = undefined;
     }
   }
 

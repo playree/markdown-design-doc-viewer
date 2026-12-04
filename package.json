@@ -143,6 +143,12 @@
         "icon": "$(go-to-file)"
       },
       {
+        "command": "mdDesignDoc.openTraceItemInPreview",
+        "title": "%mdDesignDoc.openTraceItemInPreview.title%",
+        "category": "%category%",
+        "icon": "$(open-preview)"
+      },
+      {
         "command": "mdDesignDoc.copyDesignDocPath",
         "title": "%mdDesignDoc.copyDesignDocPath.title%",
         "category": "%category%"
@@ -165,6 +171,12 @@
           "name": "%mdDesignDoc.designDocs.name%",
           "when": "workspaceFolderCount > 0",
           "icon": "$(list-flat)"
+        },
+        {
+          "id": "mdDesignDoc.traceability",
+          "name": "%mdDesignDoc.traceability.name%",
+          "when": "workspaceFolderCount > 0",
+          "icon": "$(checklist)"
         }
       ]
     },
@@ -172,6 +184,10 @@
       {
         "view": "mdDesignDoc.designDocs",
         "contents": "%mdDesignDoc.designDocs.welcome%"
+      },
+      {
+        "view": "mdDesignDoc.traceability",
+        "contents": "%mdDesignDoc.traceability.welcome%"
       }
     ],
     "customEditors": [
@@ -277,6 +293,10 @@
           "when": "false"
         },
         {
+          "command": "mdDesignDoc.openTraceItemInPreview",
+          "when": "false"
+        },
+        {
           "command": "mdDesignDoc.copyDesignDocPath",
           "when": "false"
         },
@@ -309,6 +329,11 @@
           "command": "mdDesignDoc.refreshDesignDocs",
           "when": "view == mdDesignDoc.designDocs",
           "group": "navigation@2"
+        },
+        {
+          "command": "mdDesignDoc.refreshDesignDocs",
+          "when": "view == mdDesignDoc.traceability",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -341,6 +366,16 @@
           "command": "mdDesignDoc.copyDesignDocRelativePath",
           "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
           "group": "6_copypath@2"
+        },
+        {
+          "command": "mdDesignDoc.openTraceItemInPreview",
+          "when": "view == mdDesignDoc.traceability && viewItem == traceItem",
+          "group": "inline"
+        },
+        {
+          "command": "mdDesignDoc.openTraceItemInPreview",
+          "when": "view == mdDesignDoc.traceability && viewItem == traceItem",
+          "group": "navigation"
         }
       ]
     },

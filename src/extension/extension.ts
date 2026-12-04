@@ -9,6 +9,7 @@ import { exportHtml } from './exportHtml';
 import { compareWithRevision } from './history';
 import { PreviewManager, readSettings } from './previewPanel';
 import { registerSkillInstaller } from './skillInstall';
+import { traceItemTarget, TraceView } from './traceView';
 
 function targetUri(arg: unknown): vscode.Uri | undefined {
   if (arg instanceof vscode.Uri) {
@@ -55,6 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
     designDocs,
     designDocsPanel,
     new DesignDocsView(designDocs),
+    new TraceView(designDocs),
     new DiagnosticsManager(analyzer),
     registerAuthoringProviders(),
     registerSkillInstaller(context),
@@ -73,6 +75,14 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('mdDesignDoc.showDesignDocs', () => designDocsPanel.show()),
     vscode.commands.registerCommand('mdDesignDoc.refreshDesignDocs', () => designDocs.refresh()),
+    vscode.commands.registerCommand('mdDesignDoc.openTraceItemInPreview', (node: unknown) => {
+      const target = traceItemTarget(node);
+      if (!target) {
+        return;
+      }
+      const preview = manager.show(target.uri, vscode.ViewColumn.Active);
+      return target.headingId === undefined ? undefined : preview.revealHeading(target.headingId);
+    }),
     vscode.commands.registerCommand('mdDesignDoc.openDesignDocInEditor', (node: unknown) => {
       const uri = nodeUri(node);
       return uri && vscode.commands.executeCommand('vscode.open', uri);

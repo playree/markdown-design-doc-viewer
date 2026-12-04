@@ -2,6 +2,7 @@
  * The table of contents at the right edge of the page: a short line per heading (h1-h5), opened into the list on
  * hover by the CSS. Shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
+import { TRACE_MARKS } from '../src/shared/protocol';
 import { isHiddenByDetails, revealHidden } from './details';
 import type { ScrollHost } from './viewerContext';
 
@@ -31,6 +32,17 @@ function headingText(heading: Element): string {
   return (clone.textContent ?? '').trim();
 }
 
+/**
+ * The marks of a heading whose section has an open question, an omission or a change (`TRACE_MARKS`): their names,
+ * translated by the renderer, in its attributes.
+ */
+function traceMarks(heading: Element): { mark: string; name: string }[] {
+  return TRACE_MARKS.flatMap((mark) => {
+    const name = heading.getAttribute(`data-seqnotes-trace-${mark}`);
+    return name === null ? [] : [{ mark, name }];
+  });
+}
+
 function revealHeading(heading: Element, scroll: ScrollHost): void {
   // A heading in a closed <details> is not displayed and would not scroll.
   revealHidden(heading);
@@ -57,17 +69,34 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
   let tocCurrent = -1;
 
   function build(enabled: boolean): void {
-    const entries = enabled
-      ? Array.from(root.querySelectorAll('h1, h2, h3, h4, h5'))
-          // Diagram labels and headings deleted from the current revision are outside the document outline.
-          .filter((heading) => !heading.closest('svg, [data-seqnotes-diff="deleted"]'))
-          .map((heading) => ({ heading, level: Number(heading.tagName[1]), text: headingText(heading) }))
-          .filter((entry) => entry.text)
-      : [];
+    const entries: { heading: Element; level: number; text: string; marks: { mark: string; name: string }[] }[] = [];
+    if (enabled) {
+      /** The entry of the section the next h6 is in: none after a heading without text, which is not listed. */
+      let owner: (typeof entries)[number] | undefined;
+      // Diagram labels and headings deleted from the current revision are outside the document outline.
+      for (const heading of root.querySelectorAll('h1, h2, h3, h4, h5, h6')) {
+        if (heading.closest('svg, [data-seqnotes-diff="deleted"]')) {
+          continue;
+        }
+        const marks = traceMarks(heading);
+        const level = Number(heading.tagName[1]);
+        if (level < 6) {
+          const text = headingText(heading);
+          owner = text ? { heading, level, text, marks } : undefined;
+          if (owner) {
+            entries.push(owner);
+          }
+        } else if (owner) {
+          // An h6 is not listed: its section marks the entry it is in.
+          const merged = owner.marks;
+          owner.marks = TRACE_MARKS.flatMap((mark) => merged.find((m) => m.mark === mark) ?? marks.find((m) => m.mark === mark) ?? []);
+        }
+      }
+    }
     const minLevel = Math.min(...entries.map((entry) => entry.level));
     const scrollTop = tocList.scrollTop;
     tocList.replaceChildren(
-      ...entries.map(({ heading, level, text }) => {
+      ...entries.map(({ heading, level, text, marks }) => {
         const item = document.createElement('li');
         item.style.setProperty('--seqnotes-toc-depth', String(level - minLevel));
         const button = document.createElement('button');
@@ -77,6 +106,24 @@ export function setupToc(root: HTMLElement, { container, title, scroll }: TocPla
         label.className = 'seqnotes-toc-text';
         label.textContent = text;
         button.append(label);
+        if (marks.length > 0) {
+          // Beside the text, which stays the heading's own; the names are read with it.
+          const badges = document.createElement('span');
+          badges.className = 'seqnotes-toc-marks';
+          badges.append(
+            ...marks.map(({ mark, name }) => {
+              const badge = document.createElement('span');
+              badge.className = 'seqnotes-toc-mark';
+              badge.dataset.mark = mark;
+              badge.title = name;
+              badge.textContent = name;
+              return badge;
+            }),
+          );
+          button.append(badges);
+          item.classList.add('seqnotes-toc-marked');
+          item.dataset.marks = marks.map(({ mark }) => mark).join(' ');
+        }
         // Keeps mouse clicks from focusing the button: the list then closes when the mouse leaves, and keys still scroll the page.
         button.addEventListener('mousedown', (e) => e.preventDefault());
         button.addEventListener('click', () => revealHeading(heading, scroll));

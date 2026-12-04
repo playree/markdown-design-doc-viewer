@@ -18,10 +18,11 @@ export interface DiffView {
 export type ToWebview =
   /**
    * Render this document. With another `uri` than the previous update (another document opened in the same
-   * window, by the desktop app), the preview starts at the top, or at `fragment` (the id of a heading) when given.
+   * window, by the desktop app), the preview starts at the top, or at the link's `fragment` when given.
+   * `headingId` selects a rendered heading by its exact ID, including on updates of the same document.
    * With `diff`, the HTML is that of `renderDiff`, and the preview shows the differences.
    */
-  | { type: 'update'; uri: string; html: string; splitMinWidth: number; syncEditor: boolean; toc: boolean; diagramLook: DiagramLook; theme: PreviewTheme; limitContentWidth: boolean; stickyTableHeader: boolean; tableTreeHighlight: boolean; showDetails: boolean; fragment?: string; diff?: DiffView }
+  | { type: 'update'; uri: string; html: string; splitMinWidth: number; syncEditor: boolean; toc: boolean; diagramLook: DiagramLook; theme: PreviewTheme; limitContentWidth: boolean; stickyTableHeader: boolean; tableTreeHighlight: boolean; showDetails: boolean; fragment?: string; headingId?: string; diff?: DiffView }
   /** Editor scrolled: align the preview so that this line is at the top. */
   | { type: 'scrollToLine'; line: number }
   /** Editor cursor moved: mark the element for this line. */
@@ -60,6 +61,15 @@ export interface IndexListState {
    */
   sort?: { column: string; descending: boolean };
 }
+
+/**
+ * The marks of a heading in the table of contents (webview/toc.ts), in this order: an open question, an omission and a
+ * change in its section. The renderer gives the heading a `data-seqnotes-trace-<mark>` attribute with the mark's
+ * translated name (`analyzeTraceability` in traceability.ts).
+ */
+export const TRACE_MARKS = ['todo', 'omit', 'change'] as const;
+
+export type TraceMark = (typeof TRACE_MARKS)[number];
 
 /**
  * Titles (tooltips) and labels of the preview's controls, in English: the host translates them and writes them on the

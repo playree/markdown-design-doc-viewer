@@ -95,7 +95,10 @@ export function setUpIndexList(index: HTMLElement, state: IndexListState = { que
       }
       let visible = 0;
       for (const row of rows) {
-        const haystack = (row.textContent ?? '').toLocaleLowerCase();
+        // The trace counts are for display and sorting. Keep the search on the original columns.
+        const haystack = Array.from(row.cells, (cell) =>
+          cell.matches('.seqnotes-index-todos, .seqnotes-index-trace-changes') ? '' : cell.textContent,
+        ).join('').toLocaleLowerCase();
         row.hidden = !filter.every((word) => haystack.includes(word));
         visible += row.hidden ? 0 : 1;
       }

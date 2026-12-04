@@ -4,6 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- The table of contents marks the headings whose sections have a TODO, an OMIT or a `change`, also in exported HTML. In VS Code, the design doc list shows the numbers of TODOs and changes of each document, and the new **Traceability** view of the Explorer lists the TODOs, omissions, changes and requirements of the workspace, opening each in the editor or the preview. See [Finding open questions and omissions](README.md#finding-open-questions-and-omissions).
 - Declare TSV or CSV source ledgers with `trace-sources` to check `src` IDs and see their descriptions by hovering over a heading. `md-design-doc trace` reports documented, omitted and uncovered processes across the input documents.
 
 - Run `md-design-doc trace` to report requirements, open questions, changes and omissions with links across multiple design documents. The command writes Markdown, CSV or JSON and runs without Chrome. See [Traceability reports](docs/cli.md#traceability-reports).

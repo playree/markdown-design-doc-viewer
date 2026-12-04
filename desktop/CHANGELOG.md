@@ -4,6 +4,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
+- The table of contents marks the headings whose sections have a TODO, an OMIT or a `change`, also in exported files. See [Finding open questions and omissions](../README.md#finding-open-questions-and-omissions).
 - The preview checks `src` IDs against local TSV or CSV source ledgers declared in `trace-sources`. Hover over a heading to see the matching process descriptions.
 
 - The preview and exported HTML show requirement, source process and change badges below headings, plus alerts for open questions and reasons for omissions. The preview warns about invalid annotations and undeclared requirement references. See [Traceability](../README.md#traceability).
