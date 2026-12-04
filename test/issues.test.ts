@@ -78,6 +78,16 @@ describe('collectIssues', () => {
     ]);
   });
 
+  it('reports a trailing @ref-pair when there is no arrow to attach it to', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', 'A->>B: Call', '%% @ref-pair Missing', '```', '## Call');
+    expect(collectIssues(md, src)).toEqual([
+      { line: 4, severity: 'warning', message: '@ref-pair "Missing" has no following arrow in the sequence diagram.' },
+    ]);
+    expect(collectIssues(md, src.replace('%% @link-headings', ''))).toEqual([
+      { line: 4, severity: 'warning', message: '@ref is ignored because the sequence diagram has no "%% @link-headings" marker.' },
+    ]);
+  });
+
   it.each([true, false])('reports @ref-pair without a marker once, with a return present: %s', (hasReturn) => {
     const src = doc('```mermaid', 'sequenceDiagram', '%% @ref-pair Call', 'A->>B: call', ...(hasReturn ? ['B-->>A: return'] : []), '```');
     expect(collectIssues(md, src)).toEqual([

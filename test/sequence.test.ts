@@ -114,6 +114,14 @@ describe('parseSequence', () => {
     ]);
   });
 
+  it('distinguishes participant metadata from a spaced return arrow sent by Link', () => {
+    const src = ['sequenceDiagram', '%% @ref-pair Call', 'A->>Link: Request', 'link Link: Details ->> Report', 'Link -->> A: Response'].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({ line: 4, ref: 'Call', pairOf: 0 });
+    expect(unpairedRefs).toBeUndefined();
+  });
+
   it('ignores frontmatter lines and keeps document line numbers', () => {
     const src = ['---', 'title: A->>B: not a message', '---', 'sequenceDiagram', 'A->>B: x'].join('\n');
     expect(parseSequence(src, 10).messages).toEqual([{ index: 0, line: 14, text: 'x' }]);

@@ -87,6 +87,8 @@ export interface ParsedSequence {
   strayDirectives: StrayNoteDirective[];
   /** `%% @ref-pair` directives whose arrows have no return. */
   unpairedRefs?: { line: number; ref: string }[];
+  /** The last `%% @ref-pair` if there is no arrow after it. */
+  unusedRefPair?: { line: number; ref: string };
   /** 0-based document line of the `%% @link-headings` marker, if present. */
   markerLine?: number;
   /** 0-based document line of an old `%% @seq-notes` marker, if present. */
@@ -240,9 +242,9 @@ export function autonumberStartRange(line: string, offset = 0): { start: number;
 /** A number of `autonumber` as mermaid draws it: with up to two decimals. */
 export const roundNumber = (n: number): number => Math.round(n * 100) / 100;
 
-// A keyword must be followed by whitespace or the line end, so that participants
-// named e.g. `Link` or `End` (`Link->>API: ...`) are still read as messages.
-const NON_MESSAGE_KEYWORDS = /^\s*(note|participant|actor|create|destroy|alt|else|opt|loop|par|and|critical|option|break|rect|box|end|activate|deactivate|autonumber|link|links|properties|details|title|accTitle|accDescr)(?=\s|$)/i;
+// A keyword must be followed by whitespace or the line end. Metadata such as `link A: …` has its colon before
+// any arrow in the text, so MESSAGE_RE already skips it and can still read an arrow from a participant named `Link`.
+const NON_MESSAGE_KEYWORDS = /^\s*(note|participant|actor|create|destroy|alt|else|opt|loop|par|and|critical|option|break|rect|box|end|activate|deactivate|autonumber|title)(?=\s|$)/i;
 
 /** Index of the first line after a leading `---` YAML frontmatter block (0 if there is none). */
 export function skipFrontmatter(lines: string[]): number {
@@ -505,6 +507,9 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   }
 
   const parsed: ParsedSequence = { messages, notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  if (pendingRef?.pair) {
+    parsed.unusedRefPair = { line: pendingRef.line, ref: pendingRef.text };
+  }
   if (calls.length > 0) {
     parsed.unpairedRefs = calls.map(({ line, ref }) => ({ line, ref }));
   }

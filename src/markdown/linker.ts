@@ -213,6 +213,9 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
   }
   if (markerLine === undefined) {
     const refLines = new Set(messages.filter((m) => m.ref !== undefined).map((m) => m.refLine ?? m.line));
+    if (sequence?.unusedRefPair) {
+      refLines.add(sequence.unusedRefPair.line);
+    }
     for (const line of refLines) {
       warnings.push({ line, message: wording.refWithoutMarker });
     }
@@ -228,6 +231,10 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
   }
   if (sequence && paired) {
     diagram.numbers = { start: sequence.startNumber, restarts: sequence.restartsNumbers === true, next: sequence.nextNumber };
+    if (sequence.unusedRefPair && wording.refPairWithoutCall) {
+      const { line, ref } = sequence.unusedRefPair;
+      warnings.push({ line, message: wording.refPairWithoutCall(ref) });
+    }
     if (wording.refPairWithoutReturn) {
       for (const { line, ref } of sequence.unpairedRefs ?? []) {
         warnings.push({ line, message: wording.refPairWithoutReturn(ref) });

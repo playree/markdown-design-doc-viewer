@@ -42,6 +42,7 @@
   "Show this sequence diagram side by side with the step headings after it.": "このシーケンス図を、後ろにある処理概要の見出しと横並びで表示します。",
   "Link the next arrow to a heading.": "直後の矢印を見出しに紐付けます。",
   "Link the next arrow and the first arrow back after it (with the participants swapped) to a heading.": "直後の矢印と、その後ろで最初に現れる逆向きの矢印を、同じ見出しに紐付けます。",
+  "@ref-pair \"{0}\" has no following arrow in the sequence diagram.": "@ref-pair「{0}」より後ろに矢印がシーケンス図にありません。",
   "@ref-pair \"{0}\" has no arrow back (with the participants swapped) after its arrow in the sequence diagram.": "@ref-pair「{0}」の矢印より後ろに、送り手と受け手が逆の矢印がシーケンス図にありません。",
   "No arrow in the sequence diagram is linked to heading \"{0}\".": "シーケンス図に見出し「{0}」と紐付いた矢印がありません。",
   "@ref is ignored because the flowchart has no \"%% @link-headings\" marker.": "フローチャートに \"%% @link-headings\" がないため、@ref は無視されます。",
