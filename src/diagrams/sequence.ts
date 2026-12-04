@@ -1,7 +1,7 @@
 /**
  * Minimal parser for mermaid `sequenceDiagram` sources.
  * Only extracts what the preview needs: the messages (arrows) in drawing order,
- * their source line and `autonumber` number, any `%% @ref <heading>` directive
+ * their source line and `autonumber` number, any `%% @ref` or `%% @ref-pair` directive
  * attached to them and the `%% @link-headings` marker that opts the diagram into the side-by-side layout.
  * Also the notes that label a place of the diagram (`Note over A: Ⓒ`, `else Ⓒ Error`, `%% @anchor`) and the notes that
  * jump to such a label (`Note over A: … → Ⓒ`, `%% @goto`).
@@ -14,10 +14,12 @@ export interface SequenceMessage {
   line: number;
   /** Message label as written after the colon. */
   text: string;
-  /** Heading text given by a preceding `%% @ref` comment. */
+  /** Heading text given by a preceding `%% @ref` or `%% @ref-pair` comment. */
   ref?: string;
-  /** 0-based line of the `%% @ref` comment. */
+  /** 0-based line of the comment that gives the heading text. */
   refLine?: number;
+  /** Index of the call when this arrow inherits its `@ref-pair`. */
+  pairOf?: number;
   /** false when a `%% @ref` above this line would apply to an earlier arrow or node on the same line. */
   refable?: boolean;
   /** Number drawn by `autonumber`, if numbering is on for this message. */
@@ -83,6 +85,10 @@ export interface ParsedSequence {
   anchors: SequenceAnchor[];
   /** The `%% @anchor` / `%% @goto` directives that apply to nothing. */
   strayDirectives: StrayNoteDirective[];
+  /** `%% @ref-pair` directives whose arrows have no return. */
+  unpairedRefs?: { line: number; ref: string }[];
+  /** The last `%% @ref-pair` if there is no arrow after it. */
+  unusedRefPair?: { line: number; ref: string };
   /** 0-based document line of the `%% @link-headings` marker, if present. */
   markerLine?: number;
   /** 0-based document line of an old `%% @seq-notes` marker, if present. */
@@ -109,10 +115,11 @@ const ARROWS = [
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const MESSAGE_RE = new RegExp(
-  '^\\s*([^:]+?)\\s*(?:\\(\\))?(' + ARROWS.map(escapeRegExp).join('|') + ')(?:\\(\\))?\\s*[+-]?\\s*([^:]+?)\\s*:(.*)$',
+  '^\\s*([^:]+?)\\s*(?:\\(\\)\\s*)?(' + ARROWS.map(escapeRegExp).join('|') + ')(?:\\s*\\(\\))?\\s*[+-]?\\s*([^:]+?)\\s*:(.*)$',
 );
 
 export const REF_RE = /^\s*%%\s*@ref\s+(.+?)\s*$/;
+const REF_PAIR_RE = /^\s*%%\s*@ref-pair\s+(.+?)\s*$/;
 
 export const LINK_HEADINGS_RE = /^\s*%%\s*@link-headings\s*$/;
 
@@ -235,9 +242,9 @@ export function autonumberStartRange(line: string, offset = 0): { start: number;
 /** A number of `autonumber` as mermaid draws it: with up to two decimals. */
 export const roundNumber = (n: number): number => Math.round(n * 100) / 100;
 
-// A keyword must be followed by whitespace or the line end, so that participants
-// named e.g. `Link` or `End` (`Link->>API: ...`) are still read as messages.
-const NON_MESSAGE_KEYWORDS = /^\s*(note|participant|actor|create|destroy|alt|else|opt|loop|par|and|critical|option|break|rect|box|end|activate|deactivate|autonumber|link|links|properties|details|title|accTitle|accDescr)(?=\s|$)/i;
+// A keyword must be followed by whitespace or the line end. Metadata such as `link A: …` has its colon before
+// any arrow in the text, so MESSAGE_RE already skips it and can still read an arrow from a participant named `Link`.
+const NON_MESSAGE_KEYWORDS = /^\s*(note|participant|actor|create|destroy|alt|else|opt|loop|par|and|critical|option|break|rect|box|end|activate|deactivate|autonumber|title)(?=\s|$)/i;
 
 /** Index of the first line after a leading `---` YAML frontmatter block (0 if there is none). */
 export function skipFrontmatter(lines: string[]): number {
@@ -269,7 +276,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   const messages: SequenceMessage[] = [];
   let markerLine: number | undefined;
   let legacyMarkerLine: number | undefined;
-  let pendingRef: { text: string; line: number } | undefined;
+  let pendingRef: { text: string; line: number; pair: boolean } | undefined;
+  const calls: { from: string; to: string; index: number; line: number; ref: string }[] = [];
   const notes: SequenceNote[] = [];
   const anchors: SequenceAnchor[] = [];
   const strayDirectives: StrayNoteDirective[] = [];
@@ -416,9 +424,27 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       nextNumber = next;
     }
     sequenceIndex = next;
+    const from = m[1].trim();
+    const to = m[3].trim();
+    // An arrow consumes the latest matching call even if it has a directive of its own.
+    for (let i = calls.length - 1; i >= 0; i--) {
+      const call = calls[i];
+      if (call.from === to && call.to === from) {
+        if (!pendingRef) {
+          message.ref = call.ref;
+          message.refLine = call.line;
+          message.pairOf = call.index;
+        }
+        calls.splice(i, 1);
+        break;
+      }
+    }
     if (pendingRef) {
       message.ref = pendingRef.text;
       message.refLine = pendingRef.line;
+      if (pendingRef.pair) {
+        calls.push({ from, to, index: message.index, line: pendingRef.line, ref: pendingRef.text });
+      }
       pendingRef = undefined;
     }
     messages.push(message);
@@ -440,9 +466,10 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
         legacyMarkerLine ??= firstLine + i;
         return;
       }
-      const ref = REF_RE.exec(raw);
+      const pair = REF_PAIR_RE.exec(raw);
+      const ref = pair ?? REF_RE.exec(raw);
       if (ref) {
-        pendingRef = { text: ref[1], line: firstLine + i };
+        pendingRef = { text: ref[1], line: firstLine + i, pair: pair !== null };
         return;
       }
       const anchorDirective = ANCHOR_RE.exec(raw);
@@ -480,6 +507,12 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   }
 
   const parsed: ParsedSequence = { messages, notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  if (pendingRef?.pair) {
+    parsed.unusedRefPair = { line: pendingRef.line, ref: pendingRef.text };
+  }
+  if (calls.length > 0) {
+    parsed.unpairedRefs = calls.map(({ line, ref }) => ({ line, ref }));
+  }
   if (startNumber) {
     parsed.startNumber = startNumber;
   }

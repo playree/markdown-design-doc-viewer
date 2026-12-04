@@ -54,12 +54,72 @@ describe('parseSequence', () => {
     expect(messages[1].ref).toBeUndefined();
   });
 
+  it('links a call and its first reverse arrow, keeping a numeric suffix in the heading', () => {
+    const src = [
+      'sequenceDiagram', '  %% @ref-pair 手順 2', '  A ->>+ B: request',
+      '  B-->>C: unrelated', '  B -->>- A: response', '  B-->>A: another response',
+    ].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 5);
+    expect(messages).toEqual([
+      { index: 0, line: 7, text: 'request', ref: '手順 2', refLine: 6 },
+      { index: 1, line: 8, text: 'unrelated' },
+      { index: 2, line: 9, text: 'response', ref: '手順 2', refLine: 6, pairOf: 0 },
+      { index: 3, line: 10, text: 'another response' },
+    ]);
+    expect(unpairedRefs).toBeUndefined();
+  });
+
+  it('uses the latest matching call for a return, even when another call is newer', () => {
+    const src = [
+      'sequenceDiagram',
+      '%% @ref-pair Outer', 'A->>B: outer call',
+      '%% @ref-pair Inner', 'A->>B: inner call',
+      '%% @ref-pair Other', 'B->>C: other call',
+      'B-->>A: inner return', 'C-->>B: other return', 'B-->>A: outer return',
+    ].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages.slice(3).map((m) => [m.ref, m.pairOf])).toEqual([['Inner', 1], ['Other', 2], ['Outer', 0]]);
+    expect(unpairedRefs).toBeUndefined();
+  });
+
+  it.each(['B () -->> A', 'B -->> () A'])('matches the return with a spaced central connection marker: %s', (arrow) => {
+    const src = ['sequenceDiagram', '%% @ref-pair Call', 'A->>B: Request', `${arrow}: Response`].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages[1]).toMatchObject({ ref: 'Call', refLine: 1, pairOf: 0 });
+    expect(unpairedRefs).toBeUndefined();
+  });
+
+  it.each(['@ref', '@ref-pair'])('lets %s on the return override the call and consumes the pair', (directive) => {
+    const src = [
+      'sequenceDiagram', '%% @ref-pair Call', 'A->>B: call',
+      `%% ${directive} Return`, 'B-->>A: return', 'A->>B: follow-up', 'B-->>A: later return',
+    ].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages[1]).toEqual({ index: 1, line: 4, text: 'return', ref: 'Return', refLine: 3 });
+    expect(messages[2].pairOf).toBe(directive === '@ref-pair' ? 1 : undefined);
+    expect(messages[3].ref).toBeUndefined();
+    expect(unpairedRefs).toBeUndefined();
+  });
+
+  it('records the directive of a call whose return is missing', () => {
+    const src = ['sequenceDiagram', '%% @ref-pair Call', 'A->>B: call', 'A-->>B: same direction'].join('\n');
+    expect(parseSequence(src, 3).unpairedRefs).toEqual([{ line: 4, ref: 'Call' }]);
+  });
+
   it('reads messages from participants named like keywords', () => {
     const src = ['sequenceDiagram', '  %% @ref 送信処理', '  Link->>API: 送信', '  End-->>Box: 完了', '  end'].join('\n');
     expect(parseSequence(src, 0).messages).toEqual([
       { index: 0, line: 2, text: '送信', ref: '送信処理', refLine: 1 },
       { index: 1, line: 3, text: '完了' },
     ]);
+  });
+
+  it('distinguishes participant metadata from a spaced return arrow sent by Link', () => {
+    const src = ['sequenceDiagram', '%% @ref-pair Call', 'A->>Link: Request', 'link Link: Details ->> Report', 'Link -->> A: Response'].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages).toHaveLength(2);
+    expect(messages[1]).toMatchObject({ line: 4, ref: 'Call', pairOf: 0 });
+    expect(unpairedRefs).toBeUndefined();
   });
 
   it('ignores frontmatter lines and keeps document line numbers', () => {

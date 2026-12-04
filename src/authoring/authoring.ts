@@ -152,13 +152,14 @@ function linkableHeadings(diagram: DiagramInfo): OverviewHeading[] {
   return headings.filter((h) => h.text !== '' && h.refTarget);
 }
 
-/** Links `message` to `heading` by rewriting its `%% @ref`, or by writing one above it. */
+/** Links `message` to `heading` by rewriting its directive, or by writing a `%% @ref` above it. */
 function linkFix(lines: string[], message: LinkedMessage, heading: string, title: string): QuickFix {
   if (message.refLine !== undefined) {
     const line = message.refLine;
+    const prefix = /^(\s*%%\s*@ref(?:-pair)?)\s/.exec(lines[line])?.[1] ?? `${indentOf(lines[line])}%% @ref`;
     return {
       title,
-      edit: { start: { line, character: 0 }, end: { line, character: lines[line].length }, text: `${indentOf(lines[line])}%% @ref ${heading}` },
+      edit: { start: { line, character: 0 }, end: { line, character: lines[line].length }, text: `${prefix} ${heading}` },
     };
   }
   const position = { line: message.line, character: 0 };
@@ -322,9 +323,10 @@ const canWriteRef = (message: LinkedMessage): boolean => message.refLine !== und
 function fixesAt(lines: string[], tokens: ReturnType<MarkdownIt['parse']>, diagrams: (DiagramInfo & { kind: MermaidKind })[], line: number, t: Translate): QuickFix[] {
   const fixes: QuickFix[] = [];
   for (const diagram of diagrams) {
-    // Arrows / nodes without a heading, or the `@ref` of one. A line may define several nodes.
+    // Arrows / nodes without a heading, or the directive of one. A pair has one directive and one place for its heading.
     const messages = diagram.messages.filter((m) => !m.target && (m.refLine === line || (m.line === line && (m.unlinked || m.ref !== undefined))));
-    for (const message of messages) {
+    const links = new Set(messages.map((m) => m.pairOf === undefined ? m : diagram.messages[m.pairOf]));
+    for (const message of links) {
       for (const heading of canWriteRef(message) ? linkableHeadings(diagram) : []) {
         const title = message.ref !== undefined ? t('Change @ref to heading "{0}"', heading.text) : t('Link to heading "{0}" with @ref', heading.text);
         fixes.push(linkFix(lines, message, heading.text, title));
@@ -339,7 +341,7 @@ function fixesAt(lines: string[], tokens: ReturnType<MarkdownIt['parse']>, diagr
     const step = diagram.headings.find((h) => h.line === line && diagram.unlinkedHeadings.includes(h.index));
     if (step && step.text !== '' && step.refTarget) {
       const wording = diagramWording(diagram.kind, t);
-      for (const m of diagram.messages.filter((m) => m.unlinked && canWriteRef(m))) {
+      for (const m of diagram.messages.filter((m) => m.unlinked && m.pairOf === undefined && canWriteRef(m))) {
         const label = normalizeLabel(m.text) || `#${m.index + 1}`;
         fixes.push(linkFix(lines, m, step.text, wording.linkItemFix(label)));
       }

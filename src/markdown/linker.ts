@@ -212,8 +212,12 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
     warnings.push({ line: legacyMarkerLine, message: translate('"%% @seq-notes" is no longer supported. Write "%% @link-headings" instead.') });
   }
   if (markerLine === undefined) {
-    for (const m of messages.filter((m) => m.ref !== undefined)) {
-      warnings.push({ line: m.refLine ?? m.line, message: wording.refWithoutMarker });
+    const refLines = new Set(messages.filter((m) => m.ref !== undefined).map((m) => m.refLine ?? m.line));
+    if (sequence?.unusedRefPair) {
+      refLines.add(sequence.unusedRefPair.line);
+    }
+    for (const line of refLines) {
+      warnings.push({ line, message: wording.refWithoutMarker });
     }
   } else if (token.level !== 0) {
     warnings.push({ line: markerLine, message: wording.markerNotTopLevel });
@@ -227,6 +231,15 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
   }
   if (sequence && paired) {
     diagram.numbers = { start: sequence.startNumber, restarts: sequence.restartsNumbers === true, next: sequence.nextNumber };
+    if (sequence.unusedRefPair && wording.refPairWithoutCall) {
+      const { line, ref } = sequence.unusedRefPair;
+      warnings.push({ line, message: wording.refPairWithoutCall(ref) });
+    }
+    if (wording.refPairWithoutReturn) {
+      for (const { line, ref } of sequence.unpairedRefs ?? []) {
+        warnings.push({ line, message: wording.refPairWithoutReturn(ref) });
+      }
+    }
   }
   return diagram;
 }
@@ -456,12 +469,16 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
     if (diagram.kind === 'wireframe') {
       linkParts(diagram, tokens, headings, numberedHeadings, steps, wording, warnings);
     } else {
+      const reportedRefLines = new Set<number>();
       for (const message of diagram.messages) {
         const label = normalizeLabel(message.ref ?? message.text);
         const number = message.number;
         // Compared as numbers, so that `01.` matches arrow 1.
         const numbered = numberedHeadings.get(label) ?? [];
-        const target = headings.get(label) ?? numbered.find((id) => Number(steps.get(id)!.value) === number) ?? numbered[0];
+        // A return follows its call even when its number would match a different numbered heading.
+        const target = message.pairOf === undefined
+          ? headings.get(label) ?? numbered.find((id) => Number(steps.get(id)!.value) === number) ?? numbered[0]
+          : diagram.messages[message.pairOf].target;
         if (target) {
           message.target = target;
           const step = steps.get(target);
@@ -469,7 +486,11 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
             message.numberInHeading = Number(step.value) === number;
           }
         } else if (message.ref !== undefined) {
-          warnings.push({ line: message.refLine ?? message.line, message: wording.refNotFound(message.ref) });
+          const line = message.refLine ?? message.line;
+          if (!reportedRefLines.has(line)) {
+            warnings.push({ line, message: wording.refNotFound(message.ref) });
+            reportedRefLines.add(line);
+          }
         }
       }
     }

@@ -64,6 +64,42 @@ describe('collectIssues', () => {
     expect(collectIssues(md, src).map((i) => i.severity)).toEqual(['warning']);
   });
 
+  it('reports a missing @ref-pair heading once, on the directive', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '%% @ref-pair Missing', 'A->>B: call', 'B-->>A: return', '```');
+    expect(collectIssues(md, src)).toEqual([
+      { line: 3, severity: 'warning', message: '@ref target heading "Missing" was not found after the sequence diagram.' },
+    ]);
+  });
+
+  it('reports a missing return on the @ref-pair directive', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '%% @ref-pair Call', 'A->>B: call', '```', '## Call');
+    expect(collectIssues(md, src)).toEqual([
+      { line: 3, severity: 'warning', message: '@ref-pair "Call" has no arrow back (with the participants swapped) after its arrow in the sequence diagram.' },
+    ]);
+  });
+
+  it('reports a trailing @ref-pair when there is no arrow to attach it to', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', 'A->>B: Call', '%% @ref-pair Missing', '```', '## Call');
+    expect(collectIssues(md, src)).toEqual([
+      { line: 4, severity: 'warning', message: '@ref-pair "Missing" has no following arrow in the sequence diagram.' },
+    ]);
+    expect(collectIssues(md, src.replace('%% @link-headings', ''))).toEqual([
+      { line: 4, severity: 'warning', message: '@ref is ignored because the sequence diagram has no "%% @link-headings" marker.' },
+    ]);
+  });
+
+  it.each([true, false])('reports @ref-pair without a marker once, with a return present: %s', (hasReturn) => {
+    const src = doc('```mermaid', 'sequenceDiagram', '%% @ref-pair Call', 'A->>B: call', ...(hasReturn ? ['B-->>A: return'] : []), '```');
+    expect(collectIssues(md, src)).toEqual([
+      { line: 2, severity: 'warning', message: '@ref is ignored because the sequence diagram has no "%% @link-headings" marker.' },
+    ]);
+  });
+
+  it('ignores @ref-pair in a flowchart', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'flowchart TD', '%% @ref-pair Missing', 'A[Call]', '```', '## Call');
+    expect(collectIssues(md, src)).toEqual([]);
+  });
+
   it('still reports a diagram without links when broken @refs and plain arrows are mixed', () => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    %% @ref ない', '    A->>B: 一', '    A->>B: 二', '```');
     expect(collectIssues(md, src).map((i) => [i.line, i.severity])).toEqual([
