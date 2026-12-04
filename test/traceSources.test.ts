@@ -35,7 +35,7 @@ describe('source ledgers in the preview', () => {
   });
 
   it('adds only matching data to the heading tooltip, and warns about unknown IDs without checking coverage', async () => {
-    const source = document('[jobs.tsv, other.csv]', '## Apply\n<!-- trace: src=A,MISSING -->');
+    const source = '\uFEFF' + document('[jobs.tsv, other.csv]', '## Apply\n<!-- trace: src=A,MISSING -->');
     const read = vi.fn(async (path: string) => path === 'jobs.tsv' ? 'A\t"<first>"\nNOT_IN_THIS_DOC\tUnused here' : 'A,Second ledger');
     const tokens = md.parse(source, {});
     const traceSources = await loadTraceSources(traceSourcePaths(tokens), read);

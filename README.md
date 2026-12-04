@@ -366,7 +366,7 @@ requirements: [R-02, R-14]
 > The UI layer sets the cookie, so this document omits it.
 ```
 
-- Use one comment per heading. Separate IDs with commas and quote values that contain spaces or commas with double quotes. The `change` key takes one value. If you also fold the section as detailed design, put its `<!-- detail -->` marker before the heading.
+- Use one comment per heading. Separate IDs with commas. Enclose values containing spaces, commas or quotes in double quotes, and double any quote inside the value. The `change` key takes one value. If you also fold the section as detailed design, put its `<!-- detail -->` marker before the heading.
 - Write each TODO or OMIT in a top-level blockquote. Put the marker on its own line and start the explanation on the next quoted line. On GitHub, both the marker and the explanation are readable as a quote. A separate heading lets you give a reason for omitting a particular source process.
 - To check requirement IDs, declare `requirements:` in the front matter as a list, either `[R-02, R-14]` on one line or one `- R-02` item per line. Use `[]` to declare an empty list. Invalid comments, out-of-list requirement IDs and alerts with empty explanations produce warnings. `export --strict` fails on those warnings. VS Code's Problems panel also lists TODOs and unused declared requirements as information.
 
@@ -382,7 +382,7 @@ trace-sources:
   - legacy/cookies.csv
 ```
 
-- Paths are relative to the document and use `/` and literal file names. In VS Code the files can be in the document's folder or an open workspace folder. The CLI permits the document's folder and `--root`. The desktop app permits the document's folder and its subfolders. These checks apply to the resolved paths of symbolic links as well. An embedded viewer reads from the paths its host permits through `readFile`.
+- Paths are relative to the document and use `/` and literal file names. In VS Code the files can be in the document's folder or an open workspace folder. The CLI permits the document's folder and `--root`. The desktop app permits the document's folder and its subfolders. These checks apply to the resolved paths of symbolic links as well. VS Code rejects links it cannot resolve on virtual file systems. An embedded viewer reads from the paths its host permits through `readFile`.
 - Use one process per line, with a unique, nonempty, case-sensitive process ID in the first column and optional descriptions in later columns. Leave out the header row. CSV fields can use double quotes, with doubled quotes for a literal quote. TSV uses literal fields separated by tabs.
 - Hover over a heading to see the process IDs, ledger paths and descriptions that match its `src`. Invalid or unreadable ledgers produce warnings. When every declared ledger is valid and readable, an ID absent from all of them produces a warning. Documents without `trace-sources` can still display `src` badges.
 - Use [the CLI report](docs/cli.md#traceability-reports) to find uncovered processes across all input documents. A valid `OMIT` applies to every `src` on its heading. To omit specific processes, give them their own child heading and reason.

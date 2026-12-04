@@ -164,8 +164,10 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
 }
 
 /** Display input values literally in Markdown text, including inside table cells and link labels. */
-function markdownText(value: string): string {
-  return value.replace(/\s+/g, ' ').trim().replace(/[\\`*_{}\[\]()<>#!|&~]/g, (char) => `&#${char.charCodeAt(0)};`);
+function markdownText(value: string, preserveWhitespace = false): string {
+  const text = preserveWhitespace ? value : value.replace(/\s+/g, ' ').trim();
+  const escaped = text.replace(/[\\`*_{}\[\]()<>#!|&~]/g, (char) => `&#${char.charCodeAt(0)};`);
+  return preserveWhitespace ? escaped.replace(/ {2,}/g, (spaces) => '&#160;'.repeat(spaces.length)).replace(/\t/g, '&#9225;') : escaped;
 }
 
 function markdownLocation({ document, href, heading, line }: TraceLocation): string[] {
@@ -201,7 +203,7 @@ function markdownReport(report: TraceReport): string {
     markdownTable('Omissions', [...location, 'Reason'], report.omissions.map((omit) => [...markdownLocation(omit), markdownText(omit.reason)])),
     ...(report.sources ? [markdownTable('Source coverage', ['Ledger', 'Process', 'Status', ...location, 'Reason'],
       report.sources.map(({ ledger, process, status, location, reason }) => [
-        markdownText(ledger), markdownText(process), { documented: 'Documented', omitted: 'Omitted', uncovered: 'Uncovered' }[status],
+        markdownText(ledger, true), markdownText(process, true), { documented: 'Documented', omitted: 'Omitted', uncovered: 'Uncovered' }[status],
         ...(location ? markdownLocation(location) : ['', '', '']), markdownText(reason?.replace(/\n/g, ' · ') ?? ''),
       ]))] : []),
   ].join('\n\n') + '\n';
@@ -224,10 +226,11 @@ function csvReport(report: TraceReport): string {
       row.push('', '', '');
     }
     for (const source of report.sources) {
+      // A spreadsheet can evaluate a quoted CSV field as a formula. Keep source coverage values as text in that case.
       rows.push([
         'source', '', ...(source.location ? location(source.location) : ['', '', '', '', '']), source.reason ?? '',
         source.ledger, source.process, source.status,
-      ]);
+      ].map((value) => /^(?:[\t\r\n]|\s*[=+@\-＝＋＠－])/u.test(value) ? `'${value}` : value));
     }
   }
   const field = (value: string): string => /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;

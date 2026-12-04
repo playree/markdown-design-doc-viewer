@@ -1,6 +1,6 @@
 /**
  * The files a Markdown document uses besides itself, for its preview, its export and its diagnostics: the paths of its
- * images and links, and its wireframes (src/markdown/wireframe.ts).
+ * images and links, wireframes and source ledgers.
  */
 import type { MarkdownIt, Token } from 'markdown-it';
 import { realpath } from 'node:fs/promises';
@@ -111,6 +111,32 @@ export function readWireframes(md: MarkdownIt, document: vscode.Uri, source: str
   return loadDocumentWireframes(md, document, wireframeSources(md.parse(source, {})), readText);
 }
 
+/** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
+async function isTraceFile(uri: vscode.Uri, folders: vscode.Uri[]): Promise<boolean> {
+  const stat = await vscode.workspace.fs.stat(uri);
+  if (!(stat.type & vscode.FileType.File)) {
+    return false;
+  }
+  if (uri.scheme === 'file') {
+    return true;
+  }
+  if (stat.type & vscode.FileType.SymbolicLink) {
+    return false;
+  }
+  let parent = vscode.Uri.joinPath(uri, '..');
+  while (folders.some((folder) => isIn(parent, folder))) {
+    if ((await vscode.workspace.fs.stat(parent)).type !== vscode.FileType.Directory) {
+      return false;
+    }
+    const next = vscode.Uri.joinPath(parent, '..');
+    if (next.path === parent.path) {
+      break;
+    }
+    parent = next;
+  }
+  return true;
+}
+
 async function loadDocumentTraceSources(
   document: vscode.Uri, paths: string[], read: (uri: vscode.Uri) => Promise<string | undefined>,
 ): Promise<{ traceSources: TraceSourceFiles; dependencies: Set<string> }> {
@@ -124,8 +150,7 @@ async function loadDocumentTraceSources(
       return undefined;
     }
     dependencies.add(real.toString());
-    const stat = await vscode.workspace.fs.stat(real);
-    return (stat.type & vscode.FileType.File) ? read(real) : undefined;
+    return (await isTraceFile(real, folders)) ? read(real) : undefined;
   });
   return { traceSources, dependencies };
 }
@@ -146,8 +171,8 @@ export interface DocumentAnalysis extends DocumentWireframes {
 }
 
 /**
- * Parses the documents and reads their wireframes once for the preview and the diagnostics: keeps them until the
- * document or one of the files of its wireframes changes. Keeps the text of those files too while something follows
+ * Parses the documents and reads their wireframes and source ledgers once for the preview and the diagnostics.
+ * Keeps the analyses until the document or a dependency changes. Keeps the text of those files too while something follows
  * their changes (`WireframeWatcher`), so that they are not read again at each edit of the document while they are
  * not modified.
  */
@@ -157,14 +182,14 @@ export class DocumentAnalyzer implements vscode.Disposable {
   /** The analyses under way, done again when one of their files changes meanwhile. */
   private readonly computations = new FreshComputations();
   /**
-   * The text of the files of the wireframes read from the disk, by their URI, with the time they were modified and
+   * The text of the files read from the disk, by their URI, with the time they were modified and
    * their size then: read again when those differ, also when the change was not seen by the watchers.
    */
   private readonly texts = new RetainedFiles<{ mtime: number; size: number; text: Promise<string | undefined> }>();
   /** Follow the changes of the files of `texts` on the disk. */
   private readonly watchers = new Map<string, vscode.Disposable>();
   private readonly fileChanged = new vscode.EventEmitter<string>();
-  /** A file of the wireframes followed (`retain`), by its URI, was edited, saved, created or deleted. */
+  /** A file followed (`retain`), by its URI, was edited, saved, created or deleted. */
   readonly onDidChangeFile = this.fileChanged.event;
   private readonly listeners: vscode.Disposable;
 

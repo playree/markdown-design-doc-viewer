@@ -84,6 +84,7 @@ md-design-doc trace docs --format json > trace-report.json
 - `trace` and `export` read `trace-sources` paths relative to the document. They permit its folder and `--root` (the current directory by default), including subfolders. A symlink must resolve inside one of these folders to a file of the same format.
 - Source coverage combines the input documents that declare the same resolved ledger path. A process can have multiple rows, one for each documented heading or heading with a reasoned omission. A heading whose only OMIT alerts have empty reasons supplies no coverage. Omissions without a `src` still appear in the omissions list. A process with no valid match is reported as uncovered at its line in the ledger.
 - When the report includes ledger coverage, CSV adds the `ledger`, `process` and `status` columns and rows of kind `source` (the omission reason is in `text`). JSON adds a `sources` array with `ledger`, `process`, `status` and, where applicable, `location` and `reason`. Status values are `documented`, `omitted` and `uncovered`.
+- CSV source cells that could be interpreted as spreadsheet formulas start with an apostrophe. Use JSON when you need the original values.
 - The report goes to stdout and traceability warnings go to stderr. Exit status is 0 when the report was written, including when there are warnings, 1 when a Markdown input could not be read and 2 for invalid arguments or an empty search result.
 
 ## Capturing screens

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -11,7 +11,7 @@ let orders: string;
 let legacy: string;
 
 beforeEach(() => {
-  cwd = mkdtempSync(join(tmpdir(), 'mddv-trace-'));
+  cwd = realpathSync(mkdtempSync(join(tmpdir(), 'mddv-trace-')));
   const folder = join(cwd, 'design');
   mkdirSync(folder);
   mkdirSync(join(folder, '.hidden'));
@@ -41,17 +41,19 @@ afterEach(() => {
 
 describe('trace report', () => {
   it('combines documented and omitted processes across inputs by their resolved ledger path', () => {
-    writeFileSync(join(cwd, 'shared.csv'), 'A,First\nB,Second\nC\nD\nE\n');
+    const ledgers = join(cwd, 'ledgers');
+    mkdirSync(ledgers);
+    writeFileSync(join(ledgers, 'shared.csv'), 'A,First\nB,Second\nC\nD\nE\n');
     writeFileSync(join(cwd, 'design', 'other.tsv'), 'A\tDifferent ledger\n');
-    symlinkSync(join(cwd, 'shared.csv'), join(cwd, 'alias.csv'), 'file');
+    symlinkSync(ledgers, join(cwd, 'alias'), 'junction');
     writeFileSync(orders, doc(
-      '---', 'trace-sources: [../shared.csv, ../alias.csv]', '---',
+      '---', 'trace-sources: [../ledgers/shared.csv, ../alias/shared.csv]', '---',
       '## Listed', '<!-- trace: src=A -->',
       '## Empty reason', '<!-- trace: src=C -->', '', '> [!OMIT]', '> <!-- placeholder -->',
       '## No src', '', '> [!OMIT]', '> No process number here.',
     ));
     writeFileSync(legacy, doc(
-      '---', 'trace-sources: [alias.csv]', '---',
+      '---', 'trace-sources: [alias/shared.csv]', '---',
       '## Omitted', '<!-- trace: src=A,B -->', '', '> [!OMIT]', '> Handled by the UI.',
       '### Documented separately', '<!-- trace: src=B -->',
     ));
@@ -60,42 +62,60 @@ describe('trace report', () => {
     const warn = vi.fn();
     const report = collectTraceReport([orders, legacy, other], cwd, warn);
     expect(report.sources).toMatchObject([
-      { ledger: 'shared.csv', process: 'A', status: 'documented', location: { heading: 'Listed', line: 5 } },
-      { ledger: 'shared.csv', process: 'A', status: 'omitted', location: { heading: 'Omitted' }, reason: 'Handled by the UI.' },
-      { ledger: 'shared.csv', process: 'B', status: 'omitted', reason: 'Handled by the UI.' },
-      { ledger: 'shared.csv', process: 'B', status: 'documented', location: { heading: 'Documented separately' } },
-      { ledger: 'shared.csv', process: 'C', status: 'uncovered' },
-      { ledger: 'shared.csv', process: 'D', status: 'uncovered' },
-      { ledger: 'shared.csv', process: 'E', status: 'uncovered' },
+      { ledger: 'ledgers/shared.csv', process: 'A', status: 'documented', location: { heading: 'Listed', line: 5 } },
+      { ledger: 'ledgers/shared.csv', process: 'A', status: 'omitted', location: { heading: 'Omitted' }, reason: 'Handled by the UI.' },
+      { ledger: 'ledgers/shared.csv', process: 'B', status: 'omitted', reason: 'Handled by the UI.' },
+      { ledger: 'ledgers/shared.csv', process: 'B', status: 'documented', location: { heading: 'Documented separately' } },
+      { ledger: 'ledgers/shared.csv', process: 'C', status: 'uncovered' },
+      { ledger: 'ledgers/shared.csv', process: 'D', status: 'uncovered' },
+      { ledger: 'ledgers/shared.csv', process: 'E', status: 'uncovered' },
       { ledger: 'design/other.tsv', process: 'A', status: 'uncovered' },
     ]);
     expect(report.omissions.map(({ reason }) => reason)).toEqual(['No process number here.', 'Handled by the UI.']);
     expect(warn.mock.calls.map(([file, issue]) => [file, issue.line])).toEqual([
       [orders, 8],
-      [join(cwd, 'shared.csv'), 2], [join(cwd, 'shared.csv'), 3], [join(cwd, 'shared.csv'), 4], [join(cwd, 'design', 'other.tsv'), 0],
+      [join(ledgers, 'shared.csv'), 2], [join(ledgers, 'shared.csv'), 3], [join(ledgers, 'shared.csv'), 4], [join(cwd, 'design', 'other.tsv'), 0],
     ]);
     const html = createMarkdown().render(formatTraceReport(report, 'md'), { forExport: true });
     expect(html).toContain('<a href="legacy.markdown#omitted">Omitted</a>');
     expect(html).toContain('<td>Handled by the UI.</td>');
     const csv = formatTraceReport(report, 'csv');
     expect(csv).toContain('text,ledger,process,status\r\n');
-    expect(csv).toContain('legacy.markdown#omitted,Handled by the UI.,shared.csv,A,omitted\r\n');
+    expect(csv).toContain('legacy.markdown#omitted,Handled by the UI.,ledgers/shared.csv,A,omitted\r\n');
     expect(JSON.parse(formatTraceReport(report, 'json')).sources).toEqual(report.sources);
   });
 
   it('allows a shared ledger inside the configured root and rejects paths or symlinks outside it', () => {
-    const ledger = join(cwd, 'outside.csv');
-    writeFileSync(ledger, 'A,Secret');
-    symlinkSync(ledger, join(cwd, 'design', 'alias.csv'), 'file');
-    writeFileSync(orders, doc('---', 'trace-sources: [../outside.csv, alias.csv]', '---', '# Apply', '<!-- trace: src=A -->'));
+    const outside = join(cwd, 'outside');
+    mkdirSync(outside);
+    writeFileSync(join(outside, 'jobs.csv'), 'A,Secret');
+    symlinkSync(outside, join(cwd, 'design', 'alias'), 'junction');
+    writeFileSync(orders, doc('---', 'trace-sources: [../outside/jobs.csv, alias/jobs.csv]', '---', '# Apply', '<!-- trace: src=A -->'));
     const warn = vi.fn();
     expect(collectTraceReport([orders], cwd, warn, join(cwd, 'design')).sources).toBeUndefined();
     expect(warn.mock.calls.map(([, issue]) => issue.message)).toEqual([
-      'Could not read source ledger "../outside.csv".', 'Could not read source ledger "alias.csv".',
+      'Could not read source ledger "../outside/jobs.csv".', 'Could not read source ledger "alias/jobs.csv".',
     ]);
     warn.mockClear();
-    expect(collectTraceReport([orders], cwd, warn).sources).toMatchObject([{ ledger: 'outside.csv', status: 'documented' }]);
+    expect(collectTraceReport([orders], cwd, warn).sources).toMatchObject([{ ledger: 'outside/jobs.csv', status: 'documented' }]);
     expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('matches literal quotes in process IDs, preserves repeated spaces in Markdown and protects CSV cells', () => {
+    writeFileSync(join(cwd, 'jobs.csv'), '"QA""2",Quoted number\nA B\nA  B\n=1+1\n');
+    writeFileSync(legacy, doc('---', 'trace-sources: [jobs.csv]', '---', '# Apply', '<!-- trace: src="QA""2","A B" -->'));
+    const report = collectTraceReport([legacy], cwd, vi.fn());
+    expect(report.sources).toMatchObject([
+      { process: 'QA"2', status: 'documented' },
+      { process: 'A B', status: 'documented' },
+      { process: 'A  B', status: 'uncovered' },
+      { process: '=1+1', status: 'uncovered' },
+    ]);
+    const html = createMarkdown().render(formatTraceReport(report, 'md'), { forExport: true });
+    expect(html).toContain('<td>A B</td>');
+    expect(html).toContain('<td>A\u00a0\u00a0B</td>');
+    expect(formatTraceReport(report, 'csv')).toContain("jobs.csv,'=1+1,uncovered");
+    expect(JSON.parse(formatTraceReport(report, 'json')).sources[3].process).toBe('=1+1');
   });
 
   it('reports malformed or invalid UTF-8 ledgers without using their partial contents', () => {

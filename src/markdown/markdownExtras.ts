@@ -124,7 +124,7 @@ export const DESIGN_DOC_META = [
 function frontMatter(md: MarkdownIt): void {
   md.block.ruler.before('table', 'seqnotes_front_matter', (state: StateBlock, startLine: number, endLine: number, silent: boolean) => {
     const line = (n: number): string => state.src.slice(state.bMarks[n], state.eMarks[n]).trimEnd();
-    if (startLine !== 0 || state.parentType !== 'root' || line(0) !== '---' || endLine < 2 || !YAML_KEY_RE.test(line(1))) {
+    if (startLine !== 0 || state.parentType !== 'root' || line(0).replace(/^\uFEFF/, '') !== '---' || endLine < 2 || !YAML_KEY_RE.test(line(1))) {
       return false;
     }
     for (let n = 1; n < endLine; n++) {
