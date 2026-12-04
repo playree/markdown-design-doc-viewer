@@ -22,6 +22,8 @@ import { renderDiff } from '../src/diff/diffRender';
 import { detailsTitles, documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
 import { createMarkdown, renderDocument, renderTokens, type RenderEnv } from '../src/markdown/render';
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
+import { attachTraceSources, traceSourcePaths } from '../src/markdown/traceability';
+import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSources';
 import { createPreview } from '../webview/preview';
 import { elementScrollHost, writeTitles } from '../webview/viewerContext';
 import { designDocListHtml, type DesignDocListContent } from './designDocList';
@@ -43,8 +45,8 @@ export interface ViewerOptions {
    */
   baseUrl?: string;
   /**
-   * Reads a file of a wireframe (its HTML, or a style sheet of it), given its path as written in the document (relative
-   * to it, or to the root with a leading `/`), decoded (`%20` is a space). Returns undefined when it cannot be read.
+   * Reads wireframes (decoded paths) or source ledgers (literal paths relative to the document). Return undefined
+   * for files the document cannot read. Source ledgers always use this callback, even when `baseUrl` is set.
    */
   readFile?: (path: string) => Promise<string | undefined>;
   /** The URL of an image `src` of the document. By default, resolved from `baseUrl`. */
@@ -171,6 +173,10 @@ function fetchFrom(baseUrl: string): (path: string) => Promise<string | undefine
 
 /** The text of the files of the wireframes read by a viewer, by their path (`readWireframes`). */
 type FileCache = Map<string, Promise<string | undefined>>;
+
+function readTraceSources(paths: string[], readFile: ViewerOptions['readFile']): Promise<TraceSourceFiles> {
+  return readFile ? loadTraceSources(paths, readFile) : Promise.resolve(new Map());
+}
 
 /**
  * Reads the files of the wireframes `srcs` (`wireframeSources`) with `readFile`, or with `fetch` from `baseUrl`;
@@ -393,7 +399,10 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
     // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
     const parsedEnv = env();
     const tokens = md.parse(markdown, parsedEnv);
-    const wireframes = sameWireframes && wireframesRead ? wireframesRead.files : await readWireframes(wireframeSources(tokens), current, files);
+    const [wireframes, traceSources] = await Promise.all([
+      sameWireframes && wireframesRead ? wireframesRead.files : readWireframes(wireframeSources(tokens), current, files),
+      readTraceSources(traceSourcePaths(tokens), current.readFile),
+    ]);
     if (destroyed || seq !== renders) {
       return;
     }
@@ -402,11 +411,12 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
     const compareWith = current.compareWith === dismissed ? undefined : current.compareWith;
     if (compareWith === undefined) {
       attachWireframes(md, tokens, wireframes ?? {});
+      attachTraceSources(tokens, traceSources, t);
       html = renderTokens(md, tokens, { ...parsedEnv, wireframes });
       diff = undefined;
     } else {
       // Parsed again with the revision (`renderDiff`), with an env of its own (the footnotes of a parse are kept in it).
-      ({ html, diff } = viewerContent(markdown, { ...env(), wireframes }, compareWith, current.compareLabel));
+      ({ html, diff } = viewerContent(markdown, { ...env(), wireframes, traceSources }, compareWith, current.compareLabel));
     }
     await show(html, diff);
   }
@@ -697,7 +707,11 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
   const lang = langOf(options.lang);
   const t = translator(lang);
   const { markdown, baseUrl } = options;
-  const wireframes = await readWireframes(wireframeSources(md.parse(markdown, {})), options);
+  const tokens = md.parse(markdown, {});
+  const [wireframes, traceSources] = await Promise.all([
+    readWireframes(wireframeSources(tokens), options),
+    readTraceSources(traceSourcePaths(tokens), options.readFile),
+  ]);
   const resolveImage = options.resolveImage ?? ((path: string) => (baseUrl === undefined ? path : (resolveUrl(path, baseUrl) ?? path)));
   // Without its query and fragment, which renderForExport adds back to a URL.
   const image = (src: string): Promise<string> => {
@@ -709,7 +723,7 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
         () => path,
       );
   };
-  const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes };
+  const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources };
   // With the differences from `compareWith`, if any, as the viewer shows them.
   let html: string;
   let title: string;

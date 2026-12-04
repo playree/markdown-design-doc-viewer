@@ -73,7 +73,7 @@ md-design-doc export docs -o site
 `trace` は、一つ以上の Markdown ファイルやフォルダを読み、入力全体を一つのレポートにまとめます。[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#トレーサビリティ)の `trace:` コメントと `[!TODO]`・`[!OMIT]` を読み取ります。Chrome は不要です。
 
 ```sh
-md-design-doc trace docs design/checkout.md > trace-report.md
+md-design-doc trace docs design/checkout.md --root . > trace-report.md
 md-design-doc trace docs --format csv > trace-report.csv
 md-design-doc trace docs --format json > trace-report.json
 ```
@@ -81,7 +81,10 @@ md-design-doc trace docs --format json > trace-report.json
 - フォルダは `export` と同じように検索します。要件 ID ごとに参照元の設計書と見出しを一覧にします。入力全体の `requirements:` に宣言されていて、どの入力文書からも参照されない ID も確認できます。
 - 要確認、変更、省略とその理由も一覧にします。項目から見出しへ、見出しがなければ文書へリンクします。見出しへのリンクにはビューアの ID を使い、同名見出しは末尾の連番で区別します。パスは実行したディレクトリからの相対パスなので、リンクをたどるには Markdown のレポートをそのディレクトリに保存してください。
 - `--format` の既定は `md` です。CSV の列は `kind,requirement,document,path,heading,line,href,text` です。行の種類には要件の参照ごとの `requirement`、未参照要件の `unused_requirement`、`todo`、`change`、`omission` があり、`text` には確認内容・変更の種類・省略理由が入ります。JSON では `requirements`、`unusedRequirements`、`todos`、`changes`、`omissions` にまとめ、参照された要件には `id` と `references` が入ります。どちらも `line` はコメントかアラートの行番号で、1 から始まります。
-- レポートは標準出力、文書内のトレーサビリティの警告は標準エラーに出ます。レポートを出力できた場合は警告があっても終了コード 0、入力を読み込めなかった場合は 1、引数の誤りや文書が見つからなかった場合は 2 です。
+- `trace` と `export` は `trace-sources` のパスを文書からの相対パスとして解決します。文書のフォルダと `--root`（既定はカレントディレクトリ）の配下を読み込めます。シンボリックリンクの解決先もその範囲内で、同じ形式のファイルである必要があります。
+- 出典の網羅状況は、同じ解決済みパスの台帳を宣言する入力文書をまとめて集計します。一つの処理に複数の記載や理由つき省略があれば、見出しごとに行を出します。空の OMIT しかない見出しは網羅に含めません。`src` がない省略も省略一覧に残ります。有効な対応先がない処理は、台帳の該当行に未対応の警告を出します。
+- 台帳の網羅状況を含むとき、CSV には `ledger`、`process`、`status` の列と `source` の行が加わります。省略理由は `text` に出ます。JSON には `sources` が加わり、各行の `ledger`、`process`、`status` と、該当する場合は `location` と `reason` が入ります。状態の値は `documented`（記載あり）、`omitted`（理由つき省略）、`uncovered`（未対応）です。
+- レポートは標準出力、トレーサビリティの警告は標準エラーに出ます。レポートを出力できた場合は警告があっても終了コード 0、入力の Markdown を読み込めなかった場合は 1、引数の誤りや文書が見つからなかった場合は 2 です。
 
 ## 画面を撮る
 

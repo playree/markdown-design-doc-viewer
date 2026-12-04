@@ -10,16 +10,18 @@ import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { capture } from './capture';
 import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { collectTraceReport, formatTraceReport } from './trace';
+import { readTraceFiles } from './traceFiles';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
 import { HeadlessRenderer } from './headless';
-import { collectIssues } from '../authoring/issues';
+import { issuesOf } from '../authoring/issues';
 import { formatMessage, translatorFor, type Translate } from '../shared/l10n';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { createMarkdown, type RenderEnv } from '../markdown/render';
-import { loadWireframes, wireframeSources, type WireframeFiles } from '../markdown/wireframe';
+import { attachTraceSources, traceSourcePaths } from '../markdown/traceability';
+import { attachWireframes, loadWireframes, wireframeSources } from '../markdown/wireframe';
 
 /** dist/, where the script runs from. */
 const DIST = __dirname;
@@ -99,11 +101,6 @@ function readWireframeFile(path: string, document: string, root: string): string
     // Not read.
   }
   return undefined;
-}
-
-/** The files of the wireframes of `document` (`source`). */
-function readWireframes(md: ReturnType<typeof createMarkdown>, source: string, document: string, root: string): Promise<WireframeFiles> {
-  return loadWireframes(md, wireframeSources(md.parse(source, {})), async (path) => readWireframeFile(path, document, root));
 }
 
 /** git, run for `--diff-base`: the one on the PATH. */
@@ -196,12 +193,16 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       const target = targets[i];
       try {
         const source = readFileSync(document, 'utf8');
-        const wireframes = await readWireframes(md, source, document, options.root);
-        for (const issue of collectIssues(md, source, t, wireframes).filter((issue) => issue.severity === 'warning')) {
+        const tokens = md.parse(source, { t });
+        const wireframes = await loadWireframes(md, wireframeSources(tokens), async (path) => readWireframeFile(path, document, options.root));
+        const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
+        attachWireframes(md, tokens, wireframes);
+        attachTraceSources(tokens, traceSources, t);
+        for (const issue of issuesOf(tokens, t).filter((issue) => issue.severity === 'warning')) {
           report('warning', document, issue.message, issue.line + 1);
           ok &&= !options.strict;
         }
-        const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes };
+        const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);
         const info = documentInfo(md, source, file, options.frontMatter);
@@ -281,7 +282,7 @@ async function main(args: string[]): Promise<number> {
       case 'capture':
         return await captureScreen(command);
       case 'trace': {
-        const summary = collectTraceReport(command.inputs, cwd, (file, issue) => report('warning', file, issue.message, issue.line + 1));
+        const summary = collectTraceReport(command.inputs, cwd, (file, issue) => report('warning', file, issue.message, issue.line + 1), command.root);
         process.stdout.write(formatTraceReport(summary, command.format));
         return 0;
       }

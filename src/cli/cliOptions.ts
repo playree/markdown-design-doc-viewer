@@ -12,7 +12,7 @@ import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWra
 
 export const USAGE = `Usage: md-design-doc export <file|folder>... [options]
        md-design-doc capture <url> -o <file.html> [options]
-       md-design-doc trace <file|folder>... [--format md|csv|json]
+       md-design-doc trace <file|folder>... [--format md|csv|json] [--root <dir>]
 
 Exports Markdown design docs to single HTML files, like the "Export Design Doc as HTML" command.
 Folders are searched for *.md and *.markdown files (except in node_modules and folders starting with a dot).
@@ -81,10 +81,11 @@ Options:
 Exit status: 0 when the file was written, 1 when the page could not be captured (e.g. a selector not found),
 2 for a wrong command line.
 
-md-design-doc trace <file|folder>... [--format md|csv|json]
+md-design-doc trace <file|folder>... [--format md|csv|json] [--root <dir>]
 
 Collects requirements, open questions, changes and omissions from Markdown files, without Chrome.
 Writes the report to stdout and traceability warnings to stderr. The default format is md.
+Source ledgers may be read from the document folder or --root (default: the current directory).
 Exit status: 0 when the report was written (warnings are allowed), 1 when a file could not be read,
 2 for a wrong command line or when no Markdown file was found.`;
 
@@ -139,6 +140,7 @@ export interface CaptureOptions {
 export interface TraceOptions {
   inputs: string[];
   format: 'md' | 'csv' | 'json';
+  root: string;
 }
 
 export type Command =
@@ -277,6 +279,7 @@ function parseTrace(args: string[], cwd: string): Command {
       allowPositionals: true,
       options: {
         format: { type: 'string' },
+        root: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -298,7 +301,7 @@ function parseTrace(args: string[], cwd: string): Command {
   if (format !== 'md' && format !== 'csv' && format !== 'json') {
     throw new UsageError(`--format must be md, csv or json: ${format}`);
   }
-  return { command: 'trace', inputs: positionals.map((input) => resolve(cwd, input)), format };
+  return { command: 'trace', inputs: positionals.map((input) => resolve(cwd, input)), format, root: resolve(cwd, values.root ?? '.') };
 }
 
 /**

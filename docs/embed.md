@@ -66,7 +66,7 @@ viewer.destroy();
 | `markdown` | (required) | The Markdown of the design document. |
 | `documentId` | | Tells the documents apart: when it changes, the viewer shows another document, from its top. While it stays the same, an update keeps the scrolling, as when the document is edited. |
 | `baseUrl` | | The URL of the folder of the document, from which the paths of its images and wireframes are resolved (and the wireframes read with `fetch`, without `readFile`). |
-| `readFile` | `fetch` from `baseUrl` | `(path) => Promise<string \| undefined>`: reads a file of a wireframe (its HTML, or a style sheet of it), given its path as written in the document (relative to it, or to the root with a leading `/`), decoded. Returns undefined when it cannot be read. The viewer reads each file once and keeps it while `readFile`, `baseUrl` and `documentId` stay the same (a file that could not be read is read again at the next render): give another `readFile` (or `baseUrl`) to read the files again, e.g. after they changed. |
+| `readFile` | `fetch` from `baseUrl` for wireframes | `(path) => Promise<string \| undefined>` reads wireframes (HTML and stylesheets) and source ledgers. Wireframe paths are decoded and relative to the document (or to the root with a leading `/`). Ledger paths are literal and relative to the document. Return undefined for disallowed or unreadable paths. Wireframes are cached while `readFile`, `baseUrl` and `documentId` stay the same, with failed reads retried. Source ledgers are read again each time the document renders and always require `readFile`. |
 | `resolveResource` | resolved from `baseUrl` | `(src) => string`: the URL of an image `src` of the document. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the viewer. Only read when the viewer is created. |
 | `theme` | `'auto'` | `'light'`, `'dark'`, or those of the system (`'auto'`). |
@@ -166,7 +166,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `markdown` | (required) | The Markdown of the design document. |
 | `title` | | The title of the page when the document has none (neither `title` in its front matter nor a `#` heading). |
 | `resolveImage` | resolved from `baseUrl` | `(path) => string \| Promise<string>`: what an image of the document (a path, not a URL) becomes in the file: a data URI that embeds it, or a URL that links it. It is given the `src` of the image without its query and fragment (`icons.svg` of `icons.svg#save`), which are added back to a URL. When it fails, the `src` is kept. |
-| `baseUrl`, `readFile` | | As for the viewer: the files of the wireframes, and the images without `resolveImage`. |
+| `baseUrl`, `readFile` | | As for the viewer. Applies to wireframe files, source ledgers, and images without `resolveImage`. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the file. |
 | `restrictHtml` | `false` | As for the viewer: the raw HTML of the document is restricted in the exported file too. |
 | `compareWith`, `compareLabel` | | As for the viewer: the exported file shows the differences from `compareWith`, with a bar that hides and shows them. |

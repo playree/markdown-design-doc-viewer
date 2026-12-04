@@ -428,7 +428,8 @@ export class Preview {
     }
     this.wireframeWatcher.watch(analysis.dependencies);
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
-    const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth, wireframes: analysis.files };
+    const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
+      wireframes: analysis.files, traceSources: analysis.traceSources };
     // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
     if (this.compared) {
       const { html, old, stats } = renderDiff(this.md, this.compared.source, source, env);

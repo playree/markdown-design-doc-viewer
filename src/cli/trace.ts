@@ -3,9 +3,11 @@ import { basename, relative, sep } from 'node:path';
 import type { Issue } from '../authoring/issues';
 import { titleOf } from '../export/exportPage';
 import { createMarkdown } from '../markdown/render';
-import { traceabilityOf, type TraceHeading } from '../markdown/traceability';
+import { attachTraceSources, matchTraceSource, traceabilityOf, type TraceHeading } from '../markdown/traceability';
+import type { parseTraceSource, SourceLedger } from '../markdown/traceSources';
 import { HEADING_ID_PREFIX } from '../shared/slug';
 import { collectDocuments, fileHref, UsageError, type TraceOptions } from './cliOptions';
+import { readTraceFiles } from './traceFiles';
 
 interface TraceLocation {
   document: string;
@@ -22,10 +24,14 @@ interface TraceReport {
   todos: (TraceLocation & { text: string })[];
   changes: (TraceLocation & { change: string })[];
   omissions: (TraceLocation & { reason: string })[];
+  sources?: { ledger: string; process: string; status: 'documented' | 'omitted' | 'uncovered'; location?: TraceLocation; reason?: string }[];
 }
 
+type SourceRow = NonNullable<TraceReport['sources']>[number];
+type SourceMatch = Omit<SourceRow, 'ledger' | 'process'>;
+
 /** Reads each input once and uses the same traceability analysis as the preview. */
-export function collectTraceReport(inputs: string[], cwd: string, warn: (file: string, issue: Issue) => void): TraceReport {
+export function collectTraceReport(inputs: string[], cwd: string, warn: (file: string, issue: Issue) => void, root = cwd): TraceReport {
   const files = collectDocuments(inputs);
   if (files.length === 0) {
     throw new UsageError('No Markdown file found.');
@@ -37,11 +43,21 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
   const todos: TraceReport['todos'] = [];
   const changes: TraceReport['changes'] = [];
   const omissions: TraceReport['omissions'] = [];
+  const ledgerCache = new Map<string, ReturnType<typeof parseTraceSource>>();
+  const coverage = new Map<SourceLedger, Map<string, SourceMatch[]>>();
 
   for (const file of files) {
     const source = readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
     const tokens = md.parse(source, {});
-    const { requirements, traces, alerts, issues } = traceabilityOf(tokens);
+    const { requirements, sources, traces, alerts, issues } = traceabilityOf(tokens);
+    const paths = sources?.paths ?? [];
+    const sourceFiles = readTraceFiles(paths, file, root, ledgerCache);
+    attachTraceSources(tokens, sourceFiles);
+    for (const ledger of sourceFiles.values()) {
+      if (ledger && 'processes' in ledger && !coverage.has(ledger)) {
+        coverage.set(ledger, new Map());
+      }
+    }
     for (const issue of issues) {
       if (issue.severity === 'warning') {
         warn(file, issue);
@@ -66,6 +82,18 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
       href: heading === undefined ? href : `${href}#${encodeURIComponent(heading.id.slice(HEADING_ID_PREFIX.length))}`,
     });
 
+    const omitReasons = new Map<string, string[]>();
+    for (const alert of alerts) {
+      if (alert.kind === 'omit' && alert.heading) {
+        const id = alert.heading.id;
+        const reasons = omitReasons.get(id) ?? [];
+        if (alert.text) {
+          reasons.push(alert.text);
+        }
+        omitReasons.set(id, reasons);
+      }
+    }
+
     for (const trace of traces) {
       const where = location(trace.line, trace.heading);
       for (const id of trace.req ?? []) {
@@ -78,6 +106,22 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
       }
       if (trace.change !== undefined) {
         changes.push({ ...where, change: trace.change });
+      }
+      const reasons = omitReasons.get(trace.heading.id);
+      if (reasons?.length === 0) {
+        continue;
+      }
+      for (const id of trace.src ?? []) {
+        for (const { ledger } of matchTraceSource(id, paths, sourceFiles)) {
+          const ledgerRows = coverage.get(ledger)!;
+          const rows = ledgerRows.get(id) ?? [];
+          rows.push({
+            status: reasons ? 'omitted' : 'documented',
+            location: where,
+            ...(reasons ? { reason: reasons.join('\n') } : {}),
+          });
+          ledgerRows.set(id, rows);
+        }
       }
     }
 
@@ -94,12 +138,28 @@ export function collectTraceReport(inputs: string[], cwd: string, warn: (file: s
     }
   }
 
+  const rows: SourceRow[] = [];
+  for (const [ledger, processes] of coverage) {
+    const path = relative(cwd, ledger.key).split(sep).join('/');
+    for (const { id, line } of ledger.processes.values()) {
+      const matches = processes.get(id);
+      if (matches) {
+        for (const match of matches) {
+          rows.push({ ledger: path, process: id, ...match });
+        }
+      } else {
+        warn(ledger.key, { line, severity: 'warning', message: `Source process "${id}" is not covered by the input documents.` });
+        rows.push({ ledger: path, process: id, status: 'uncovered' });
+      }
+    }
+  }
   return {
     requirements: [...references.keys()].sort().map((id) => ({ id, references: references.get(id)! })),
     unusedRequirements: [...declared].filter((id) => !references.has(id)).sort(),
     todos,
     changes,
     omissions,
+    ...(coverage.size > 0 ? { sources: rows } : {}),
   };
 }
 
@@ -139,6 +199,11 @@ function markdownReport(report: TraceReport): string {
     markdownTable('To verify', [...location, 'To verify'], report.todos.map((todo) => [...markdownLocation(todo), markdownText(todo.text)])),
     markdownTable('Changes', [...location, 'Change'], report.changes.map((change) => [...markdownLocation(change), markdownText(change.change)])),
     markdownTable('Omissions', [...location, 'Reason'], report.omissions.map((omit) => [...markdownLocation(omit), markdownText(omit.reason)])),
+    ...(report.sources ? [markdownTable('Source coverage', ['Ledger', 'Process', 'Status', ...location, 'Reason'],
+      report.sources.map(({ ledger, process, status, location, reason }) => [
+        markdownText(ledger), markdownText(process), { documented: 'Documented', omitted: 'Omitted', uncovered: 'Uncovered' }[status],
+        ...(location ? markdownLocation(location) : ['', '', '']), markdownText(reason?.replace(/\n/g, ' · ') ?? ''),
+      ]))] : []),
   ].join('\n\n') + '\n';
 }
 
@@ -153,6 +218,18 @@ function csvReport(report: TraceReport): string {
     ...report.changes.map((change) => ['change', '', ...location(change), change.change]),
     ...report.omissions.map((omit) => ['omission', '', ...location(omit), omit.reason]),
   ];
+  if (report.sources) {
+    rows[0].push('ledger', 'process', 'status');
+    for (const row of rows.slice(1)) {
+      row.push('', '', '');
+    }
+    for (const source of report.sources) {
+      rows.push([
+        'source', '', ...(source.location ? location(source.location) : ['', '', '', '', '']), source.reason ?? '',
+        source.ledger, source.process, source.status,
+      ]);
+    }
+  }
   const field = (value: string): string => /[",\r\n]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
   return rows.map((row) => row.map(field).join(',')).join('\r\n') + '\r\n';
 }

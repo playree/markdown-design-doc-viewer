@@ -10,6 +10,7 @@ import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
 import { detailCells, tableOptions, tableWarnings } from './tables';
 import { traceability, traceabilityOf } from './traceability';
+import type { TraceSourceFiles } from './traceSources';
 import { composeWireframe, sourcePath, WIREFRAME_TOKEN, wireframeOf, wireframes, type WireframeFiles } from './wireframe';
 
 export { HEADING_ID_PREFIX, slugify };
@@ -33,6 +34,8 @@ export type RenderEnv = Env & {
    * shown by their text, and their parts are not linked.
    */
   wireframes?: WireframeFiles;
+  /** Source ledgers read by the host, indexed by the paths declared in the front matter. */
+  traceSources?: TraceSourceFiles;
   /**
    * Renders for an exported file: without what only helps the author (warnings, marks of missing links)
    * or the editor sync (source lines).
@@ -342,7 +345,9 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
     const wording = diagramWording(diagram.kind, t);
     for (const index of env.forExport ? [] : diagram.unlinkedHeadings) {
       tokens[index].attrJoin('class', 'seqnotes-unlinked');
-      tokens[index].attrSet('title', wording.unlinkedHeadingTitle);
+      const heading = tokens[index];
+      const title = heading.attrGet('title');
+      heading.attrSet('title', title ? `${wording.unlinkedHeadingTitle}\n${title}` : wording.unlinkedHeadingTitle);
       // Shown by the CSS (`content: attr(...)`).
       tokens[index].attrSet('data-seqnotes-mark', wording.unlinkedHeadingMark);
     }

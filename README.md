@@ -372,6 +372,21 @@ requirements: [R-02, R-14]
 
 See the [traceability example](examples/traceability.md).
 
+### Source ledgers
+
+To check `src` against a list of processes from an earlier design, declare the UTF-8 TSV or CSV files in the front matter. Use a one-line list or one path per line.
+
+```yaml
+trace-sources:
+  - legacy/order-processes.tsv
+  - legacy/cookies.csv
+```
+
+- Paths are relative to the document and use `/` and literal file names. In VS Code the files can be in the document's folder or an open workspace folder. The CLI permits the document's folder and `--root`. The desktop app permits the document's folder and its subfolders. These checks apply to the resolved paths of symbolic links as well. An embedded viewer reads from the paths its host permits through `readFile`.
+- Use one process per line, with a unique, nonempty, case-sensitive process ID in the first column and optional descriptions in later columns. Leave out the header row. CSV fields can use double quotes, with doubled quotes for a literal quote. TSV uses literal fields separated by tabs.
+- Hover over a heading to see the process IDs, ledger paths and descriptions that match its `src`. Invalid or unreadable ledgers produce warnings. When every declared ledger is valid and readable, an ID absent from all of them produces a warning. Documents without `trace-sources` can still display `src` badges.
+- Use [the CLI report](docs/cli.md#traceability-reports) to find uncovered processes across all input documents. A valid `OMIT` applies to every `src` on its heading. To omit specific processes, give them their own child heading and reason.
+
 ## Folding the detailed design
 
 A design document that is the input of its implementation holds parts of the detailed design along with the basic design. To let readers see the basic design first, mark the detailed parts with HTML comments: the preview folds them into bars.

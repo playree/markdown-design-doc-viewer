@@ -5,6 +5,7 @@ import { headingText } from './linker';
 import { frontMatterFields, TRACE_ALERT_KIND, traceAlertTitle, type TraceAlertKind } from './markdownExtras';
 import type { RenderEnv } from './render';
 import { parseTableOptions } from './tables';
+import { isTraceSourcePath, type SourceLedger, type SourceProcess, type TraceSourceFiles } from './traceSources';
 
 const TRACE_START = /^\s*<!--[ \t]*trace[ \t]*:/;
 const TRACE_INLINE = /<!--[ \t]*trace[ \t]*:/y;
@@ -49,6 +50,7 @@ interface TraceAlert {
 
 interface Traceability {
   requirements?: string[];
+  sources?: { paths: string[]; line: number };
   traces: Trace[];
   alerts: TraceAlert[];
   issues: Issue[];
@@ -126,7 +128,7 @@ function readRequirementId(source: string, start: number, flow = false): { value
 
 const blankOrComment = (source: string): boolean => /^\s*(?:#.*)?$/.test(source);
 
-function requirementIds(rest: string, lines: string[]): string[] | undefined {
+function scalarList(rest: string, lines: string[]): string[] | undefined {
   const body = lines.filter((line) => !blankOrComment(line));
   if (rest.startsWith('[') && body.length === 0) {
     const ids: string[] = [];
@@ -174,24 +176,90 @@ function sourceSpace(char: string | undefined): boolean {
   return char === ' ' || char === '\t';
 }
 
-function requirementsOf(token: Token, issues: Issue[], t: Translate): { ids: string[]; line: number } | undefined {
-  const fields = frontMatterFields(token.content).filter(({ key }) => key === 'requirements');
-  if (!fields.length) {
+function frontMatterList(
+  fields: ReturnType<typeof frontMatterFields>, firstLine: number, key: string, issues: Issue[], t: Translate,
+): { items: string[]; line: number } | undefined {
+  const declarations = fields.filter((field) => field.key === key);
+  if (!declarations.length) {
     return undefined;
   }
-  const [field, duplicate] = fields;
-  const firstLine = (token.map?.[0] ?? 0) + 1;
+  const [field, duplicate] = declarations;
   if (duplicate) {
-    issues.push({ line: firstLine + duplicate.line, severity: 'warning', message: t('Declare "requirements" only once in the front matter.') });
+    issues.push({ line: firstLine + duplicate.line, severity: 'warning', message: key === 'requirements'
+      ? t('Declare "requirements" only once in the front matter.')
+      : t('Declare "trace-sources" only once in the front matter.') });
     return undefined;
   }
   const line = firstLine + field.line;
-  const ids = requirementIds(field.rest, field.lines);
-  if (!ids) {
-    issues.push({ line, severity: 'warning', message: t('Write "requirements" as a list of requirement IDs in the front matter.') });
+  const items = scalarList(field.rest, field.lines);
+  if (!items || (key === 'trace-sources' && !items.every(isTraceSourcePath))) {
+    issues.push({ line, severity: 'warning', message: key === 'requirements'
+      ? t('Write "requirements" as a list of requirement IDs in the front matter.')
+      : t('Write "trace-sources" as a list of relative paths to TSV or CSV files.') });
     return undefined;
   }
-  return { ids: [...new Set(ids)], line };
+  return { items: [...new Set(items)], line };
+}
+
+export function traceSourcePaths(tokens: Token[]): string[] {
+  return traceabilityOf(tokens).sources?.paths ?? [];
+}
+
+export function matchTraceSource(id: string, paths: string[], files: TraceSourceFiles): {
+  path: string; ledger: SourceLedger; process: SourceProcess;
+}[] {
+  const matches: ReturnType<typeof matchTraceSource> = [];
+  const seen = new Set<string>();
+  for (const path of paths) {
+    const ledger = files.get(path);
+    if (ledger && 'processes' in ledger && !seen.has(ledger.key)) {
+      const process = ledger.processes.get(id);
+      if (process) {
+        matches.push({ path, ledger, process });
+      }
+      seen.add(ledger.key);
+    }
+  }
+  return matches;
+}
+
+/** Adds document warnings and the heading tooltip after the host has read the ledgers. */
+export function attachTraceSources(tokens: Token[], files: TraceSourceFiles, t: Translate = formatMessage): void {
+  const { sources, issues, traces } = traceabilityOf(tokens);
+  if (!sources) {
+    return;
+  }
+  const warn = (line: number, message: string): void => { issues.push({ line, severity: 'warning', message }); };
+  let complete = true;
+  for (const path of sources.paths) {
+    const file = files.get(path);
+    if (!file) {
+      warn(sources.line, t('Could not read source ledger "{0}".', path));
+      complete = false;
+    } else if ('invalidLine' in file) {
+      warn(sources.line, t('Invalid source ledger "{0}" at line {1}. Use a unique, nonempty process number and valid fields on each row.', path, file.invalidLine + 1));
+      complete = false;
+    }
+  }
+  const headings = new Map(tokens.filter((token) => token.type === 'heading_open').map((token) => [token.attrGet('id'), token]));
+  for (const trace of traces) {
+    const tooltip: string[] = [];
+    for (const id of trace.src ?? []) {
+      const matches = matchTraceSource(id, sources.paths, files);
+      if (complete && matches.length === 0) {
+        warn(trace.line, t('Source process "{0}" was not found in the declared ledgers.', id));
+      }
+      for (const { path, process } of matches) {
+        const description = process.description.join(' · ');
+        tooltip.push(description
+          ? t('Source {0} ({1}): {2}', id, path, description)
+          : t('Source {0} ({1})', id, path));
+      }
+    }
+    if (tooltip.length > 0) {
+      headings.get(trace.heading.id)?.attrSet('title', tooltip.join('\n'));
+    }
+  }
 }
 
 /** Plain text of an alert body. Comments and empty formatting do not supply a reason. */
@@ -240,8 +308,12 @@ function analyzeTraceability(md: MarkdownIt, state: StateCore): void {
   const traces: Trace[] = [];
   const alerts: TraceAlert[] = [];
   const issues: Issue[] = [];
-  const requirements = tokens[0]?.type === 'front_matter' ? requirementsOf(tokens[0], issues, t) : undefined;
-  const declared = requirements && new Set(requirements.ids);
+  const head = tokens[0];
+  const fields = head?.type === 'front_matter' ? frontMatterFields(head.content) : [];
+  const firstLine = (head?.map?.[0] ?? 0) + 1;
+  const requirements = frontMatterList(fields, firstLine, 'requirements', issues, t);
+  const sourceList = frontMatterList(fields, firstLine, 'trace-sources', issues, t);
+  const declared = requirements && new Set(requirements.items);
   const used = new Set<string>();
   const misplacedInlineLines = new Set<number>();
   const lines = state.src.split('\n');
@@ -332,15 +404,20 @@ function analyzeTraceability(md: MarkdownIt, state: StateCore): void {
   }
 
   if (requirements) {
-    for (const id of requirements.ids) {
+    for (const id of requirements.items) {
       if (!used.has(id)) {
         issues.push({ line: requirements.line, severity: 'info', message: t('Requirement "{0}" is not referenced by any heading.', id) });
       }
     }
   }
-  if (traces.length || alerts.length || issues.length || requirements) {
-    const document: Traceability = { requirements: requirements?.ids, traces, alerts, issues };
+  if (traces.length || alerts.length || issues.length || requirements || sourceList) {
+    const sources = sourceList && { paths: sourceList.items, line: sourceList.line };
+    const document: Traceability = { requirements: requirements?.items, sources, traces, alerts, issues };
     tokens[0].meta = { ...tokens[0].meta, [TRACE_DOCUMENT]: document };
+  }
+  const sourceFiles = (state.env as RenderEnv | undefined)?.traceSources;
+  if (sourceFiles) {
+    attachTraceSources(tokens, sourceFiles, t);
   }
 }
 
