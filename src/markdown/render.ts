@@ -9,6 +9,7 @@ import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange 
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
 import { detailCells, tableOptions, tableWarnings } from './tables';
+import { traceability, traceabilityOf } from './traceability';
 import { composeWireframe, sourcePath, WIREFRAME_TOKEN, wireframeOf, wireframes, type WireframeFiles } from './wireframe';
 
 export { HEADING_ID_PREFIX, slugify };
@@ -305,7 +306,7 @@ function resourceLinks(md: MarkdownIt): void {
 
 export function createMarkdown(): MarkdownIt {
   const md = markdownit({ html: true, linkify: true });
-  md.use(footnote).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
+  md.use(footnote).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(traceability).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
   return md;
 }
 
@@ -323,7 +324,8 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
   const t = env.t ?? formatMessage;
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
-  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings].sort((a, b) => a.line - b.line);
+  const traceWarnings = traceabilityOf(tokens).issues.filter((issue) => issue.severity === 'warning');
+  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings, ...traceWarnings].sort((a, b) => a.line - b.line);
   // Found in the whole document, as the warnings and links are: what is left out does not change them.
   const omitted = env.omitDetails
     ? omitDetailRanges(

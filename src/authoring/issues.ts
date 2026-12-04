@@ -5,6 +5,7 @@ import { columnBoundaries, findDetailRanges } from '../markdown/detail';
 import { headingText, linkDiagrams, numberMismatches } from '../markdown/linker';
 import { normalizeLabel } from '../diagrams/sequence';
 import { tableWarnings } from '../markdown/tables';
+import { traceabilityOf } from '../markdown/traceability';
 import type { WireframeFiles } from '../markdown/wireframe';
 
 export interface Issue {
@@ -15,7 +16,7 @@ export interface Issue {
 }
 
 /**
- * Problems of the arrow / node ⇔ heading links, of the table options and of the detail markers, for the editor diagnostics: the warnings shown in the preview,
+ * Problems of the arrow / node ⇔ heading links, table options, detail markers and traceability, for the editor diagnostics: the warnings shown in the preview,
  * and the arrows and headings the preview marks as unlinked. Sorted by line. The parts of the wireframes are only
  * checked with their `wireframes` read by the host.
  */
@@ -76,5 +77,5 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
     }
   }
 
-  return issues.sort((a, b) => a.line - b.line);
+  return issues.concat(traceabilityOf(tokens).issues).sort((a, b) => a.line - b.line);
 }

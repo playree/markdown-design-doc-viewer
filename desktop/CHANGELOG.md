@@ -4,6 +4,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
+- The preview and exported HTML show requirement, source process and change badges below headings, plus alerts for open questions and reasons for omissions. The preview warns about invalid annotations and undeclared requirement references. See [Traceability](../README.md#traceability).
 - In a sequence diagram, `%% @ref-pair <heading>` links a call and its return to the same heading. The preview warns when the call or return is missing.
 - The `detail=` table option folds some columns of a table, such as validation rules, as detailed design, shown with a button in the header. The columns follow **View** > **Show Details** and the button of exported files, are printed, and are left out by **File** > **Export as HTML without Details...**. While comparing revisions, deleted text and rows follow the folding of the table's detail columns. See [Tables of items](../README.md#tables-of-items).
 - A sequence diagram of a long sequence split into several that starts with `autonumber N` (N above 1) is checked against the sequence diagram before it: when N does not continue its numbers, a warning is shown. In a document with such a diagram, the range of the numbers of each numbered sequence diagram is shown above it, also in exported files. See [Splitting a long sequence](../README.md#splitting-a-long-sequence).

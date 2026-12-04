@@ -343,6 +343,35 @@ The documents with `type: design_doc` can be listed with their metadata:
 - The files excluded by `files.exclude`, those in `node_modules` and in folders starting with a dot are not listed.
 - In the desktop app, **View** > **Design Docs** shows the list of the folder of the sidebar in place of the document. On the command line, `--index-design-docs` lists only the design documents in `index.html` (see [the command line's README](docs/cli.md)).
 
+## Traceability
+
+Place a `trace:` comment on its own after a top-level heading. Only blank lines may intervene. The preview and exported HTML show badges below the heading for the requirements (`req`), source process IDs (`src`) and kind of change (`change`).
+
+```markdown
+---
+type: design_doc
+requirements: [R-02, R-14]
+---
+
+## Fetch pending order
+<!-- trace: req=R-02,R-14 src=A-1-3 change="Updated for checkout" -->
+
+> [!TODO]
+> Confirm the timeout with the operations team.
+
+## Set cookie
+<!-- trace: src=A-1-4 -->
+
+> [!OMIT]
+> The UI layer sets the cookie, so this document omits it.
+```
+
+- Use one comment per heading. Separate IDs with commas and quote values that contain spaces or commas with double quotes. The `change` key takes one value. If you also fold the section as detailed design, put its `<!-- detail -->` marker before the heading.
+- Write each TODO or OMIT in a top-level blockquote. Put the marker on its own line and start the explanation on the next quoted line. On GitHub, both the marker and the explanation are readable as a quote. A separate heading lets you give a reason for omitting a particular source process.
+- To check requirement IDs, declare `requirements:` in the front matter as a list, either `[R-02, R-14]` on one line or one `- R-02` item per line. Use `[]` to declare an empty list. Invalid comments, out-of-list requirement IDs and alerts with empty explanations produce warnings. `export --strict` fails on those warnings. VS Code's Problems panel also lists TODOs and unused declared requirements as information.
+
+See the [traceability example](examples/traceability.md).
+
 ## Folding the detailed design
 
 A design document that is the input of its implementation holds parts of the detailed design along with the basic design. To let readers see the basic design first, mark the detailed parts with HTML comments: the preview folds them into bars.
