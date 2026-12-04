@@ -13,6 +13,12 @@ function apply(source: string, edit: TextEdit): string {
   return source.slice(0, offset(edit.start)) + edit.text + source.slice(offset(edit.end));
 }
 
+/** Applies edits that do not overlap, from the last one. */
+function applyAll(source: string, edits: TextEdit[]): string {
+  const position = (e: TextEdit): number => e.start.line * 1e6 + e.start.character;
+  return [...edits].sort((a, b) => position(b) - position(a)).reduce(apply, source);
+}
+
 // Line numbers:          0             1                 2                  3                   4                  5                    6                  7
 const base = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    A->>B: 一', '    A->>B: 二', '    %% @ref ない', '    A->>B: 三', '```',
   // 8   9       10  11      12  13
@@ -197,6 +203,33 @@ describe('quickFixes', () => {
     const ref = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    %% @ref 3. 一', '    B-->>A: 応答', '```', '', '## 3. 一');
     expect(collectIssues(md, ref).map((i) => i.line)).toEqual([9]);
     expect(quickFixes(md, ref, 9)).toEqual([]);
+  });
+
+  it('removes the numbers of all the step headings numbered unlike their arrows that can be removed', () => {
+    const all = 'Remove the numbers from all mismatched headings';
+    // Line numbers: 0-9, then 11, 13 and 15; 17-24, then 26, 28 and 30.
+    const src = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '    %% @ref 7. 二', '    B-->>A: 応答', '    A->>B: 三', '```',
+      '', '## 3. 一', '', '## 7. 二', '', '## (5) 三',
+      '', '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 応答', '    A->>B: 応答', '    A->>B: 四', '```',
+      '', '## 3. 応答', '', '## 4. 応答', '', '## 9. 四',
+    );
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([11, 13, 15, 26, 28, 30]);
+    const fixes = quickFixesByLine(md, src, [11, 13, 15, 26, 28, 30]);
+    // Offered with the fix of each heading whose number can be removed, and only there.
+    expect(quickFixes(md, src, 11).map((f) => f.title)).toEqual(['Remove the number from the heading', all]);
+    expect(quickFixes(md, src, 30).map((f) => f.title)).toEqual(['Remove the number from the heading', all]);
+    expect([13, 26, 28].map((line) => fixes.get(line))).toEqual([[], [], []]);
+    // Once for a range of several lines.
+    expect([11, 15, 30].map((line) => fixes.get(line)!.filter((f) => f.title === all).length)).toEqual([1, 0, 0]);
+    const fix = quickFixes(md, src, 30)[1];
+    expect(fix.otherEdits!.map((e) => e.start.line)).toEqual([11, 15]);
+    const fixed = applyAll(src, [fix.edit, ...fix.otherEdits!]).split('\n');
+    expect([11, 13, 15, 26, 28, 30].map((line) => fixed[line])).toEqual(['## 一', '## 7. 二', '## 三', '## 3. 応答', '## 4. 応答', '## 四']);
+    expect(collectIssues(md, fixed.join('\n')).map((i) => i.line)).toEqual([13, 26, 28]);
+    // Only one number can be removed: its own fix does it.
+    const one = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '```', '', '## 1. 一', '', '## 3. 二');
+    expect(quickFixes(md, one, 10).map((f) => f.title)).toEqual(['Remove the number from the heading']);
   });
 
   it('changes the start number of autonumber to continue the sequence diagram before it', () => {

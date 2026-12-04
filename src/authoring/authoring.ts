@@ -20,6 +20,8 @@ export interface TextEdit {
 export interface QuickFix {
   title: string;
   edit: TextEdit;
+  /** Edits on other lines applied together with `edit`, none of them overlapping. */
+  otherEdits?: TextEdit[];
 }
 
 export interface RefCandidate {
@@ -291,7 +293,8 @@ function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate)
 /**
  * Fixes for the link problems reported on `line` by `collectIssues`: an arrow without a heading,
  * a `%% @ref` to a missing heading, a step heading without an arrow, a step heading numbered unlike its arrows and an
- * `autonumber <start>` that does not continue the numbers of the sequence diagram before it.
+ * `autonumber <start>` that does not continue the numbers of the sequence diagram before it. A numbered heading whose
+ * number can be removed also gets a fix that removes the numbers of all such headings of the document, when there are several.
  */
 export function quickFixes(md: MarkdownIt, source: string, line: number, t: Translate = formatMessage): QuickFix[] {
   return quickFixesByLine(md, source, [line], t).get(line) ?? [];
@@ -304,15 +307,34 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   // The step headings numbered unlike their arrows, by line: found once for all the lines.
   const mismatches = new Map(diagrams.flatMap((diagram) => numberMismatches(diagram).map(({ heading }) => [heading.line, { diagram, heading }] as const)));
+  // The numbers that can be removed, by line: all of them, when a line asks for one, for the fix that removes them all.
+  // Each fix checks the heading against the others without their numbers, so they can be applied together.
+  const removals = new Map<number, QuickFix>();
+  if (lines.some((line) => mismatches.has(line))) {
+    for (const [line, { diagram, heading }] of mismatches) {
+      const remove = removeNumberFix(md, sourceLines, tokens, diagram, heading, t);
+      if (remove) {
+        removals.set(line, remove);
+      }
+    }
+  }
+  // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
+  const removeAllLine = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
   const starts = new Map(diagrams.filter((d) => d.numbers?.expected !== undefined).map((d) => [d.numbers!.start!.line, d] as const));
   return new Map(
     lines.map((line) => {
       const fixes = fixesAt(sourceLines, tokens, diagrams, line, t);
-      const mismatch = mismatches.get(line);
-      const remove = mismatch && removeNumberFix(md, sourceLines, tokens, mismatch.diagram, mismatch.heading, t);
+      const remove = removals.get(line);
+      const removeAll: QuickFix | undefined = remove && line === removeAllLine
+        ? {
+            title: t('Remove the numbers from all mismatched headings'),
+            edit: remove.edit,
+            otherEdits: [...removals].filter(([other]) => other !== line).map(([, fix]) => fix.edit),
+          }
+        : undefined;
       const start = starts.get(line);
       const renumber = start && continueNumbersFix(sourceLines, start, t);
-      return [line, [...fixes, ...(remove ? [remove] : []), ...(renumber ? [renumber] : [])]];
+      return [line, [...fixes, ...(remove ? [remove] : []), ...(removeAll ? [removeAll] : []), ...(renumber ? [renumber] : [])]];
     }),
   );
 }
