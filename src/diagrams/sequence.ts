@@ -113,7 +113,7 @@ const ARROWS = [
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
 const MESSAGE_RE = new RegExp(
-  '^\\s*([^:]+?)\\s*(?:\\(\\))?(' + ARROWS.map(escapeRegExp).join('|') + ')(?:\\(\\))?\\s*[+-]?\\s*([^:]+?)\\s*:(.*)$',
+  '^\\s*([^:]+?)\\s*(?:\\(\\)\\s*)?(' + ARROWS.map(escapeRegExp).join('|') + ')(?:\\s*\\(\\))?\\s*[+-]?\\s*([^:]+?)\\s*:(.*)$',
 );
 
 export const REF_RE = /^\s*%%\s*@ref\s+(.+?)\s*$/;

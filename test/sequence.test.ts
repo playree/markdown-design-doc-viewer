@@ -82,6 +82,13 @@ describe('parseSequence', () => {
     expect(unpairedRefs).toBeUndefined();
   });
 
+  it.each(['B () -->> A', 'B -->> () A'])('matches the return with a spaced central connection marker: %s', (arrow) => {
+    const src = ['sequenceDiagram', '%% @ref-pair Call', 'A->>B: Request', `${arrow}: Response`].join('\n');
+    const { messages, unpairedRefs } = parseSequence(src, 0);
+    expect(messages[1]).toMatchObject({ ref: 'Call', refLine: 1, pairOf: 0 });
+    expect(unpairedRefs).toBeUndefined();
+  });
+
   it.each(['@ref', '@ref-pair'])('lets %s on the return override the call and consumes the pair', (directive) => {
     const src = [
       'sequenceDiagram', '%% @ref-pair Call', 'A->>B: call',
