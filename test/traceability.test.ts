@@ -165,6 +165,11 @@ describe('trace alerts', () => {
     expect(issues[1].message).toBe('Write the reason for the omission in the OMIT alert.');
   });
 
+  it('uses the visible text of a raw HTML body in a diagnostic', () => {
+    const source = doc('> [!TODO]', '> <div>Check <strong>stock &amp; prices</strong><!-- note --></div>');
+    expect(collectIssues(md, source)).toEqual([{ line: 0, severity: 'info', message: 'To verify: Check stock & prices' }]);
+  });
+
   it('leaves inline markers and nested quotes as ordinary Markdown', () => {
     const source = doc(
       '> [!TODO] On the same line', '', '- Item', '', '  > [!OMIT]', '  > Nested.', '',

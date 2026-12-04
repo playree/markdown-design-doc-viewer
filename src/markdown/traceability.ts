@@ -11,6 +11,12 @@ const TRACE_INLINE = /<!--[ \t]*trace[ \t]*:/y;
 const TRACE_BLOCK = 'seqnotes_trace';
 const TRACE_DOCUMENT = 'seqnotesTraceDocument';
 const TRACE_OFFSET = 'seqnotesTraceOffset';
+const TAG_ATTRIBUTES = `(?:[^<>"']|"[^"]*"|'[^']*')*`;
+// Read only the text for a diagnostic. The alert itself is still rendered from its original Markdown tokens.
+const HTML_TEXT = new RegExp(
+  `<!--[\\s\\S]*?(?:-->|$)|<(script|style|template)(?=[\\s/>])${TAG_ATTRIBUTES}>[\\s\\S]*?(?:</\\1\\s*>|$)|</?[a-z][\\w.:-]*(?=[\\s/>])${TAG_ATTRIBUTES}>|(?<text>[^<]+|<)`,
+  'gi',
+);
 
 interface TraceHeading {
   id: string;
@@ -204,8 +210,13 @@ function alertText(md: MarkdownIt, tokens: Token[]): string {
     } else if (token.type === 'fence' || token.type === 'code_block') {
       chunks.push(token.content);
     } else if (token.type === 'html_block') {
-      const html = token.content.replace(/<!--[\s\S]*?(?:-->|$)|<(script|style|template)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '');
-      chunks.push(md.utils.unescapeAll(html.replace(/<\/?[a-z][\w.:-]*(?:[^<>"']|"[^"]*"|'[^']*')*>/gi, '')));
+      const text: string[] = [];
+      for (const match of token.content.matchAll(HTML_TEXT)) {
+        if (match.groups?.text) {
+          text.push(match.groups.text);
+        }
+      }
+      chunks.push(md.utils.unescapeAll(text.join('')));
     }
   }
   return chunks.join(' ').replace(/\s+/g, ' ').trim();
