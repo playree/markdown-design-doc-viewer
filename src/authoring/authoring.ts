@@ -4,7 +4,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
 import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
-import { fragmentName, headingForFragment } from '../shared/slug';
+import { fragmentLinksOf, linkEditsFor, type FragmentLinks, type ReferenceEnv } from './fragmentLinks';
 
 /** A 0-based position in the Markdown document. */
 export interface Position {
@@ -21,8 +21,10 @@ export interface TextEdit {
 export interface QuickFix {
   title: string;
   edit: TextEdit;
-  /** Edits on other lines applied together with `edit`, none of them overlapping. */
+  /** Edits applied together with `edit`, none of them overlapping: on the other lines it fixes, or of the links it keeps. */
   otherEdits?: TextEdit[];
+  /** The other lines whose problems it fixes too. */
+  fixedLines?: number[];
 }
 
 export interface RefCandidate {
@@ -285,49 +287,6 @@ function numberRemovalEdits(md: MarkdownIt, lines: string[], tokens: Token[], di
   return edits;
 }
 
-/** Resolve Markdown fragment links to the source lines of their headings, which the edits leave in place. */
-function headingLinesById(tokens: Token[]): Map<string, number> {
-  const headings = new Map<string, number>();
-  for (const token of tokens) {
-    const id = token.type === 'heading_open' ? token.attrGet('id') : null;
-    if (id !== null && token.map) {
-      headings.set(String(id), token.map[0]);
-    }
-  }
-  return headings;
-}
-
-function preservesHeadingLinks(md: MarkdownIt, lines: string[], tokens: Token[], edits: Map<number, TextEdit>): boolean {
-  const fragments = new Set<string>();
-  for (const token of tokens) {
-    for (const child of token.children ?? []) {
-      const href = child.type === 'link_open' ? child.attrGet('href') : null;
-      if (typeof href === 'string' && href.startsWith('#')) {
-        fragments.add(fragmentName(href));
-      }
-    }
-  }
-  if (fragments.size === 0) {
-    return true;
-  }
-
-  const before = headingLinesById(tokens);
-  const resolve = (headings: Map<string, number>, name: string): number | undefined =>
-    headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
-  const changed = lines.map((line, index) => {
-    const edit = edits.get(index);
-    return edit ? line.slice(0, edit.start.character) + edit.text + line.slice(edit.end.character) : line;
-  });
-  const after = headingLinesById(md.parse(changed.join('\n'), {}));
-  for (const name of fragments) {
-    // Also a link that led to no heading, e.g. to an `id` written in HTML, which a heading without its number would take.
-    if (resolve(after, name) !== resolve(before, name)) {
-      return false;
-    }
-  }
-  return true;
-}
-
 /** Replaces the start number of the `autonumber <start>` of a sequence diagram that does not continue the one before it. */
 function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate): QuickFix | undefined {
   const { start, expected } = diagram.numbers ?? {};
@@ -351,7 +310,8 @@ function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate)
  * Fixes for the link problems reported on `line` by `collectIssues`: an arrow without a heading,
  * a `%% @ref` to a missing heading, a step heading without an arrow, a step heading numbered unlike its arrows and an
  * `autonumber <start>` that does not continue the numbers of the sequence diagram before it. When several heading numbers
- * can be removed together without changing existing Markdown fragment links, a fix removes them all at once.
+ * can be removed, a fix removes them all at once. Removing numbers rewrites the Markdown `#fragment` links of the document
+ * to the new ids of the headings, and is not offered when the links cannot be kept (`linkEditsFor`).
  */
 export function quickFixes(md: MarkdownIt, source: string, line: number, t: Translate = formatMessage): QuickFix[] {
   return quickFixesByLine(md, source, [line], t).get(line) ?? [];
@@ -360,7 +320,8 @@ export function quickFixes(md: MarkdownIt, source: string, line: number, t: Tran
 /** `quickFixes` for several lines, parsing the document once. */
 export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[], t: Translate = formatMessage): Map<number, QuickFix[]> {
   const sourceLines = source.split(/\r?\n/);
-  const tokens = md.parse(source, {});
+  const env: ReferenceEnv = {};
+  const tokens = md.parse(source, env);
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram).map(({ heading }) => heading) }));
   const requested = new Set(lines);
@@ -374,20 +335,30 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
       }
     }
   }
+  let links: FragmentLinks | undefined;
+  const linkEdits = (edits: TextEdit[]): TextEdit[] | undefined =>
+    linkEditsFor(md, sourceLines, tokens, (links ??= fragmentLinksOf(md, sourceLines, tokens, env)), edits);
   // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
   const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
-  const removeAllLine = firstRemoval !== undefined && preservesHeadingLinks(md, sourceLines, tokens, removals) ? firstRemoval : undefined;
+  const removeAllLinks = firstRemoval !== undefined ? linkEdits([...removals.values()]) : undefined;
   const starts = new Map(diagrams.filter((d) => d.numbers?.expected !== undefined).map((d) => [d.numbers!.start!.line, d] as const));
   return new Map(
     lines.map((line) => {
       const fixes = fixesAt(sourceLines, tokens, diagrams, line, t);
       const edit = removals.get(line);
-      const remove: QuickFix | undefined = edit && { title: t('Remove the number from the heading'), edit };
-      const removeAll: QuickFix | undefined = edit && line === removeAllLine
+      const removeLinks = edit && linkEdits([edit]);
+      const remove: QuickFix | undefined = edit && removeLinks && {
+        title: t('Remove the number from the heading'),
+        edit,
+        ...(removeLinks.length > 0 ? { otherEdits: removeLinks } : {}),
+      };
+      const others = [...removals.values()].filter((other) => other !== edit);
+      const removeAll: QuickFix | undefined = edit && line === firstRemoval && removeAllLinks
         ? {
             title: t('Remove the numbers from all mismatched headings'),
             edit,
-            otherEdits: [...removals.values()].filter((other) => other !== edit),
+            otherEdits: [...others, ...removeAllLinks],
+            fixedLines: others.map((other) => other.start.line),
           }
         : undefined;
       const start = starts.get(line);

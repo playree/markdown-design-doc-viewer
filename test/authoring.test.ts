@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixes, quickFixesByLine, refCandidates, type TextEdit } from '../src/authoring/authoring';
 import { collectIssues } from '../src/authoring/issues';
 import { createMarkdown } from '../src/markdown/render';
+import { fragmentName, headingForFragment } from '../src/shared/slug';
 
 const md = createMarkdown();
 
@@ -232,30 +233,77 @@ describe('quickFixes', () => {
     expect(quickFixes(md, one, 10).map((f) => f.title)).toEqual(['Remove the number from the heading']);
   });
 
-  it.each(['[Retry 1](#retry-1)', '[Retry 1](#sn-retry-1)', '[Retry 1][retry]\n\n[retry]: #Retry%201'])(
-    'withholds the bulk fix when %s would point to a different heading', (link) => {
-      const step = (number: number): string[] => [
-        '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '```', '', `## ${number}. Retry`, '',
-      ];
-      const src = doc(...step(7), ...step(8), '<!-- link-headings:end -->', '', '## Retry 1', '', link);
-      expect(collectIssues(md, src).map((i) => i.line)).toEqual([7, 16]);
-      for (const line of [7, 16]) {
-        expect(quickFixes(md, src, line).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
-      }
-    },
-  );
+  /** The lines of the headings the `#fragment` links of a document lead to, in the order of the webview's `scrollToFragment`. */
+  const linkTargets = (src: string): (number | undefined)[] => {
+    const tokens = md.parse(src, {});
+    const headings = new Map(tokens.filter((t) => t.type === 'heading_open').map((t) => [String(t.attrGet('id')), t.map![0]]));
+    const hrefs = tokens.flatMap((t) => (t.children ?? []).filter((c) => c.type === 'link_open').map((c) => String(c.attrGet('href'))));
+    return hrefs.filter((href) => href.startsWith('#')).map((href) => {
+      const name = fragmentName(href);
+      return headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
+    });
+  };
 
-  it('withholds the bulk fix when a link to an id written in HTML would go to a heading', () => {
+  it('rewrites the links of the document to a heading whose number it removes', () => {
+    // Line numbers: 0-6, the headings on 8 and 10, the links on 12-18 and a code block on 20-22.
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '```',
+      '', '## 一', '', '## 3. 二',
+      '', '[a](#3-二) [b](#sn-3-二) [c](<#3-二> "title") [d](#3-%E4%BA%8C) [e][r] `[f](#3-二)` [g](#一)',
+      '', '| 列 |', '|---|', '| [h](#3-二) |',
+      '', '> [r]: #3-二',
+      '', '```md', '[i](#3-二)', '```');
+    const fix = quickFixes(md, src, 10).find((f) => f.title === 'Remove the number from the heading')!;
+    const fixed = applyAll(src, [fix.edit, ...fix.otherEdits!]);
+    expect(fixed.split('\n').slice(10)).toEqual([
+      '## 二',
+      '', '[a](#二) [b](#sn-二) [c](<#二> "title") [d](#%E4%BA%8C) [e][r] `[f](#3-二)` [g](#一)',
+      '', '| 列 |', '|---|', '| [h](#二) |',
+      '', '> [r]: #二',
+      '', '```md', '[i](#3-二)', '```',
+    ]);
+    expect(linkTargets(fixed)).toEqual(linkTargets(src));
+    expect(linkTargets(src)).toEqual([10, 10, 10, 10, 10, 8, 10]);
+    // Only its own line has its problem.
+    expect(fix.fixedLines).toBeUndefined();
+  });
+
+  it('keeps the links to headings with the same text leading to the same headings', () => {
+    // Line numbers: 0-6, the step headings on 8 and 10, the headings after the overview on 14 and 16 and the links on 18.
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```',
+      '', '## 7. Retry', '', '## 8. Cancel', '', '<!-- link-headings:end -->', '', '## Retry', '', '## Retry 1',
+      '', '[a](#7-retry) [b](#retry) [c](#retry-1) [d](#8-cancel) [e](#Retry%201)');
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    const [one, all] = quickFixes(md, src, 8);
+    expect([one.title, all.title]).toEqual(['Remove the number from the heading', 'Remove the numbers from all mismatched headings']);
+
+    const single = applyAll(src, [one.edit, ...one.otherEdits!]).split('\n');
+    expect([single[8], single[18]]).toEqual(['## Retry', '[a](#retry) [b](#retry-1) [c](#retry-1-1) [d](#8-cancel) [e](#retry-1-1)']);
+    expect(linkTargets(single.join('\n'))).toEqual(linkTargets(src));
+
+    const bulk = applyAll(src, [all.edit, ...all.otherEdits!]).split('\n');
+    expect([bulk[8], bulk[10], bulk[18]]).toEqual(['## Retry', '## Cancel', '[a](#retry) [b](#retry-1) [c](#retry-1-1) [d](#cancel) [e](#retry-1-1)']);
+    expect(linkTargets(bulk.join('\n'))).toEqual(linkTargets(src));
+    expect(linkTargets(src)).toEqual([8, 14, 16, 10, 16]);
+    expect(all.fixedLines).toEqual([10]);
+  });
+
+  it('withholds a fix when a link to an id written in HTML would go to a heading', () => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
       '## 7. Retry', '', '## 8. Cancel', '', '<a id="retry"></a>', '', '[Retry](#retry)');
     expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 8)).toEqual([]);
     expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
   });
 
-  it('withholds the bulk fix when it would break a link to a heading whose number is removed', () => {
+  it.each([
+    ['a link written in HTML would lead elsewhere', '<a href="#7-retry">Retry</a>'],
+    ['rewriting a link would change the id of its heading', '## Notes on [retry](#7-retry)'],
+    ['the new id is also written in HTML', '[Retry](#7-retry)\n\n<span id="retry"></span>'],
+  ])('withholds a fix when %s', (_, text) => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
-      '## 7. Retry', '', '## 8. Cancel', '', '[Retry](#7-retry)');
+      '## 7. Retry', '', '## 8. Cancel', '', '<!-- link-headings:end -->', '', text);
     expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 8)).toEqual([]);
     expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
   });
 
