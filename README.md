@@ -17,7 +17,7 @@ Each arrow (or flowchart node) in the diagram is linked to a heading in the desc
 ## Features
 
 - **Side-by-side layout** — when the preview is wide enough, the diagram stays on the left (sticky) while the descriptions scroll on the right, with a line between linked steps. On narrow panes it falls back to the normal vertical layout.
-- **Arrow / node ⇔ heading links** — hover or click an arrow (or a flowchart node, an ER diagram entity, a state or a part of a wireframe) to highlight its description, or click a heading to find it in the diagram.
+- **Arrow / node ⇔ heading links** — hover or click an arrow (or a flowchart node, an ER diagram entity, a state or a part of a wireframe) to highlight its description, or click a heading to find it in the diagram. A sequence diagram and a flowchart written one right after the other can share their steps, shown in tabs (see [Sequence diagrams and flowcharts in tabs](#sequence-diagrams-and-flowcharts-in-tabs)).
 - **Notes that jump** — in a sequence diagram, a note like "503 → Ⓒ" that points to a branch labeled Ⓒ is shown like a link: hover it to highlight the branch, click it to scroll there (and to its step), and go back with the button next to the label (see [Notes that jump to a branch](#notes-that-jump-to-a-branch)).
 - **Editor sync** — the preview follows the editor's scroll position and cursor (an arrow or node is highlighted when the cursor is on its line). Double-click in the preview to jump to the source line.
 - **Plain Markdown** — the link syntax is made of mermaid comments and HTML comments, so the same file still renders correctly on GitHub and in the built-in Markdown preview.
@@ -246,6 +246,44 @@ erDiagram
 - Entities and states without a linked heading are shown faded, and headings without one get a "no entity" or "no state" mark.
 
 See [examples/er-diagram.md](examples/er-diagram.md) and [examples/state-diagram.md](examples/state-diagram.md).
+
+### Sequence diagrams and flowcharts in tabs
+
+Diagrams with `%% @link-headings` written one right after the other (with only blank lines between them) are linked to the same steps after them, and shown in tabs in the left column. For a process with many branches, write a flowchart of it (where it branches and joins) right after its sequence diagram (who calls whom). GitHub and other viewers show the two diagrams one after the other.
+
+````markdown
+```mermaid
+%% @link-headings
+sequenceDiagram
+    title Calls
+    User->>API: Apply coupon
+    API->>DB: Look up coupon
+```
+
+```mermaid
+---
+title: Branches
+---
+%% @link-headings
+flowchart TD
+    A[Apply coupon] --> B[Look up coupon]
+    B --> C{Coupon valid?}
+```
+
+### Apply coupon
+### Look up coupon
+### Coupon valid?
+````
+
+- Grouped are the top-level mermaid diagrams (sequence diagrams, flowcharts, ER diagrams and state diagrams) with `%% @link-headings` and nothing but blank lines between them. With a paragraph or `<!-- link-headings:end -->` between them, each diagram is linked to the headings after it as before. Wireframes are not grouped. Write the text about the diagrams before them.
+- A tab is named after the title of its diagram (`title:` in the front matter of the mermaid diagram, or the `title` statement of a sequence diagram), or else after its kind ("Sequence diagram", "Flowchart", …). Tabs with the same name are numbered.
+- Hovering or clicking a heading highlights its items in all the diagrams of the group. The tab of a hidden diagram with such items shows a dot, and clicking a heading whose items are only in a hidden diagram switches to its tab. So does going to an item of a hidden diagram with the editor cursor, a note that jumps, or the previous / next change. The tab selected stays selected while the document is edited.
+- Headings no diagram of the group is linked to get a "not in diagrams" mark. A heading linked to only one of the diagrams is not marked, as a decision node of a flowchart may have no arrow in the sequence diagram. Arrows and nodes without a heading are still shown faded in each diagram.
+- When one of the diagrams is horizontal (`LR` / `RL`), the steps of the group are shown below the diagrams.
+- Exported HTML has the tabs too. Printed, all the diagrams of the group are shown one after the other under the names of their tabs. While the document is compared with its Git history, the tab of a changed diagram shows a dot.
+- Searching the preview (`Ctrl+F`) does not find text in the diagrams of hidden tabs.
+
+See [examples/diagram-tabs.md](examples/diagram-tabs.md).
 
 ### Wireframes
 

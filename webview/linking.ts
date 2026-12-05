@@ -3,6 +3,7 @@
  */
 import { fragmentName, headingForFragment } from '../src/shared/slug';
 import { revealHidden } from './details';
+import { hiddenTabPanel, markActiveTabs } from './diagramTabs';
 import { tableCellShownAt } from './tableTree';
 import type { ScrollHost } from './viewerContext';
 
@@ -77,6 +78,8 @@ export function showActive(root: Element, active: Active | undefined): void {
     elements = Array.from(active.pair.querySelectorAll(`[data-seqnotes-target="${target}"], [data-seqnotes-section="${target}"]`));
     elements.forEach((el) => el.classList.add(ACTIVE));
   }
+  // The items of a step may be in the hidden diagram of a tab.
+  markActiveTabs(root, ACTIVE);
   highlighted.set(root, { active, elements });
 }
 
@@ -138,7 +141,9 @@ export function revealCounterpart(active: Active & { kind: 'message' | 'heading'
       scroll.reveal(section, 'nearest', 'smooth');
     }
   } else {
-    const item = active.pair.querySelector(`.seqnotes-item[data-seqnotes-target="${escaped}"]`);
+    // That of the diagram shown, else that of the hidden diagram of another tab, which is selected.
+    const items = Array.from(active.pair.querySelectorAll(`.seqnotes-item[data-seqnotes-target="${escaped}"]`));
+    const item = items.find((el) => !hiddenTabPanel(el)) ?? items[0];
     if (item) {
       scrollColumnTo(item, true, scroll);
     }

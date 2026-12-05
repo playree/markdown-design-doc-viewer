@@ -120,15 +120,15 @@ export interface ControlAttributes {
 const hasClass = (className: string | null | undefined, name: string): boolean => (className ?? '').split(/\s+/).includes(name);
 
 /**
- * true for a form control that the renderer writes: the checkbox of a task list (src/markdown/markdownExtras.ts), and the
- * buttons of a table (src/markdown/tables.ts). Its other controls, those of the raw HTML, are removed.
+ * true for a form control that the renderer writes: the checkbox of a task list (src/markdown/markdownExtras.ts), the
+ * buttons of a table (src/markdown/tables.ts), and the tabs of the diagrams of a group (src/markdown/render.ts). Its other controls, those of the raw HTML, are removed.
  */
 export function allowedControl(tag: string, { type, className, disabled = false }: ControlAttributes): boolean {
   switch (tag.toLowerCase()) {
     case 'input':
       return type?.toLowerCase() === 'checkbox' && disabled && hasClass(className, 'task-list-item-checkbox');
     case 'button':
-      return type?.toLowerCase() === 'button' && ['seqnotes-table-plain-toggle', 'seqnotes-table-detail-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle']
+      return type?.toLowerCase() === 'button' && ['seqnotes-table-plain-toggle', 'seqnotes-table-detail-toggle', 'seqnotes-tree-toggle', 'seqnotes-table-group-toggle', 'seqnotes-diagram-tab']
         .some((allowed) => hasClass(className, allowed));
     default:
       return true;

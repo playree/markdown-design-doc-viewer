@@ -169,3 +169,29 @@ export function noteJumpWording(t: Translate): {
     backTitle: t('Back to the note you jumped from'),
   };
 }
+
+/** The name of a kind of mermaid diagram, which a tab of its group shows when the diagram has no title. */
+export function diagramKindName(kind: MermaidKind, t: Translate): string {
+  switch (kind) {
+    case 'sequence':
+      return t('Sequence diagram');
+    case 'flowchart':
+      return t('Flowchart');
+    case 'er':
+      return t('ER diagram');
+    case 'state':
+      return t('State diagram');
+  }
+}
+
+/**
+ * The texts about the step headings of the diagrams written one right after the other, laid out with the same overview
+ * in tabs: a heading no item of any of them is linked to.
+ */
+export function groupWording(t: Translate): Pick<LinkWording, 'unlinkedHeadingTitle' | 'unlinkedHeadingMark' | 'unlinkedHeading'> {
+  return {
+    unlinkedHeadingTitle: t('No item of the diagrams in the tabs is linked to this heading.'),
+    unlinkedHeadingMark: t('not in diagrams'),
+    unlinkedHeading: (heading) => t('No item of the diagrams in the tabs is linked to heading "{0}".', heading),
+  };
+}

@@ -1059,6 +1059,74 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   font-size: 0.85em;
 }
 
+/*
+ * The diagrams written one right after the other, in tabs (render.ts, webview/diagramTabs.ts): the diagram of the tab
+ * selected is shown. The tabs stay at the top of a diagram column that scrolls.
+ */
+.seqnotes-diagram-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 0 8px;
+  border-bottom: 1px solid var(--seqnotes-border);
+  background: var(--vscode-editor-background, transparent);
+}
+.seqnotes-viewer.seqnotes-wide .seqnotes-pair:not(.seqnotes-pair-stacked) > .seqnotes-seq-col > .seqnotes-diagram-tabs {
+  position: sticky;
+  top: -8px;
+  z-index: 2;
+  margin-top: -8px;
+  padding-top: 8px;
+}
+.seqnotes-diagram-tab {
+  position: relative;
+  margin: 0 0 -1px;
+  padding: 3px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--seqnotes-muted);
+  font: inherit;
+  font-size: 0.85em;
+  cursor: pointer;
+}
+.seqnotes-diagram-tab:hover { color: var(--vscode-foreground, inherit); }
+.seqnotes-diagram-tab[aria-selected="true"] {
+  border-bottom-color: var(--vscode-panelTitle-activeBorder, var(--seqnotes-accent));
+  color: var(--vscode-foreground, inherit);
+}
+.seqnotes-diagram-tab:focus { outline: none; }
+.seqnotes-diagram-tab:focus-visible { outline: 1px solid var(--vscode-focusBorder, var(--seqnotes-accent)); outline-offset: -1px; }
+/* A dot on the tab of a hidden diagram with the items of the step highlighted, or with changes (in their colors). */
+.seqnotes-diagram-tab.seqnotes-tab-changed { --seqnotes-tab-dot: var(--vscode-editorGutter-modifiedBackground, #005fb8); }
+.seqnotes-diagram-tab.seqnotes-tab-changed[data-seqnotes-tab-diff="added"] { --seqnotes-tab-dot: var(--vscode-editorGutter-addedBackground, #2ea043); }
+.seqnotes-diagram-tab.seqnotes-tab-has-active { --seqnotes-tab-dot: var(--seqnotes-accent); }
+.seqnotes-diagram-tab:is(.seqnotes-tab-has-active, .seqnotes-tab-changed:not(:where(.seqnotes-diff-off *)))[aria-selected="false"]::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 6px;
+  border-radius: 50%;
+  vertical-align: middle;
+  background: var(--seqnotes-tab-dot);
+}
+.seqnotes-tab-panel:not(.seqnotes-tab-selected) { display: none; }
+
+@media print {
+  /* All the diagrams of the tabs, each under its label. */
+  .seqnotes-diagram-tabs { display: none; }
+  .seqnotes-tab-panel:not(.seqnotes-tab-selected) { display: block; }
+  .seqnotes-tab-panel::before {
+    content: attr(data-seqnotes-tab-label);
+    display: block;
+    margin: 1em 0 0.3em;
+    color: var(--seqnotes-muted);
+    font-size: 0.85em;
+    font-weight: 600;
+  }
+}
+
 /* Arrows / nodes without a step, and steps at the level of the linked ones without an arrow / node. */
 .messageText.seqnotes-unlinked:not(.seqnotes-current) { opacity: 0.55; }
 .seqnotes-node.seqnotes-unlinked:not(.seqnotes-current) .label { opacity: 0.55; }

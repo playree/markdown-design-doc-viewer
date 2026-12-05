@@ -14,6 +14,7 @@ import {
   setupDetailColumns,
   spanDetailColumnsForPrint,
 } from './details';
+import { markTabChanges, restoreTabs, setUpDiagramTabs, tabStates } from './diagramTabs';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
@@ -306,6 +307,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     if (diff) {
       markChanges(content, diff, sanitizeContent, titles.seqnotesDiffOldDiagram ?? '');
       markDetailChanges(content, titles);
+      markTabChanges(content);
     }
     renderWireframes(content, restricted);
     const cache = await queueRender(() => renderDiagrams(content, idPrefix, dark, look, isCurrent));
@@ -551,6 +553,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     const details = keep && !resetDetails ? detailStates(root) : undefined;
     const detailColumns = keep && !resetDetails ? detailColumnStates(root) : undefined;
     resetDetails = false;
+    // And the diagram shown in each group of tabs.
+    const tabs = keep ? tabStates(root) : undefined;
 
     // Its reference is replaced.
     footnotePopup.hide();
@@ -573,6 +577,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     restoreFolded(root, folded);
     restorePlain(root, plain);
+    restoreTabs(root, tabs);
     // A list of documents: its search and order are kept with the state, also when the list is shown again.
     const index = root.querySelector<HTMLElement>('.seqnotes-index');
     const input = index ? setUpIndexList(index, ctx.getState()?.indexList, (indexList) => ctx.setState({ ...ctx.getState()!, indexList })) : undefined;
@@ -725,6 +730,7 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   setupTableTree(root, signal);
   setupDetailColumns(root, signal);
+  setUpDiagramTabs(root, signal);
   // The folded columns of the detailed design are printed (preview.css), as in exported HTML (webview/export.ts).
   window.addEventListener('beforeprint', () => spanDetailColumnsForPrint(root, true), { signal });
   window.addEventListener('afterprint', () => spanDetailColumnsForPrint(root, false), { signal });

@@ -15,6 +15,7 @@ import {
   setupDetailColumns,
   type DetailState,
 } from './details';
+import { setUpDiagramTabs } from './diagramTabs';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -150,6 +151,9 @@ if (diffLabel !== undefined && diffStats !== undefined) {
   // The button of the ranges of the detailed design goes above the bar.
   document.body.classList.add('seqnotes-with-diff-bar');
 }
+
+// The diagrams written one right after the other, shown in tabs.
+setUpDiagramTabs(root);
 
 // The list of the documents (index.html).
 const index = root.querySelector<HTMLElement>('.seqnotes-index');
