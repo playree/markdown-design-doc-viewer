@@ -110,12 +110,12 @@ export function registerAuthoringProviders(): vscode.Disposable {
           action.edit = new vscode.WorkspaceEdit();
           action.edit.replace(document.uri, toRange(fix.edit), fix.edit.text);
           action.diagnostics = diagnostics.filter((d) => d.range.start.line === line);
-          if (fix.otherEdits) {
-            for (const edit of fix.otherEdits) {
-              action.edit.replace(document.uri, toRange(edit), edit.text);
-            }
+          for (const edit of fix.otherEdits ?? []) {
+            action.edit.replace(document.uri, toRange(edit), edit.text);
+          }
+          if (fix.fixedLines) {
             // The problems of the other lines it fixes too.
-            const others = new Set(fix.otherEdits.map((edit) => edit.start.line));
+            const others = new Set(fix.fixedLines);
             action.diagnostics.push(
               ...vscode.languages.getDiagnostics(document.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE && others.has(d.range.start.line)),
             );

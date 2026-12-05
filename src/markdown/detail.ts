@@ -279,6 +279,13 @@ function range(tokens: Token[], start: number, end: number, explicit: boolean, l
 /** The `id` and the number of the reference (`subId`) of a footnote reference or of its back link. */
 type FootnoteMeta = { id: number; subId?: number };
 
+/** The id of a footnote or a reference, using markdown-it-footnote's numbering. */
+export function footnoteFragmentId(token: Token, anchorName: (token: Token) => string): string {
+  const { subId = 0 } = token.meta as FootnoteMeta;
+  const prefix = token.type === 'footnote_open' ? 'fn' : 'fnref';
+  return prefix + anchorName(token) + (subId > 0 ? `:${subId}` : '');
+}
+
 /**
  * Leaves the ranges of the detailed design out of an exported file (`omitDetails`): returns the indexes of the tokens
  * not to render (the ranges with their markers, and the footnotes only they refer to), after taking out what would point
@@ -427,12 +434,7 @@ function omitFootnotes(
     const subId = token.type === 'footnote_open' ? meta.subId : subNumbers.get(meta.id)?.get(meta.subId ?? 0);
     token.meta = { ...meta, id: numbers.get(meta.id), subId };
   };
-  // Match the ids rendered by markdown-it-footnote, using its own numbering (including any document prefix).
-  const fragmentId = (token: Token): string => {
-    const { subId = 0 } = token.meta as FootnoteMeta;
-    const prefix = token.type === 'footnote_open' ? 'fn' : 'fnref';
-    return prefix + anchorName(token) + (subId > 0 ? `:${subId}` : '');
-  };
+  const fragmentId = (token: Token): string => footnoteFragmentId(token, anchorName);
   const ids = new Map<string, string | null>();
   for (const [id, indexes] of items) {
     for (const i of indexes) {

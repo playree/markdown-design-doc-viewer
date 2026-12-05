@@ -13,6 +13,16 @@ export function slugify(text: string): string {
   return slug || 'section';
 }
 
+/** Allocates a heading id in document order, including collisions with an already suffixed slug. */
+export function reserveHeadingId(base: string, used: Set<string>): string {
+  let id = base;
+  for (let n = 1; used.has(id); n++) {
+    id = `${base}-${n}`;
+  }
+  used.add(id);
+  return id;
+}
+
 /** The decoded name of a `#fragment` link. */
 export function fragmentName(href: string): string {
   const name = href.slice(1);

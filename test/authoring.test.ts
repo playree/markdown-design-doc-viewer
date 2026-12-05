@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixes, quickFixesByLine, refCandidates, type TextEdit } from '../src/authoring/authoring';
 import { collectIssues } from '../src/authoring/issues';
 import { createMarkdown } from '../src/markdown/render';
+import { fragmentName, headingForFragment } from '../src/shared/slug';
 
 const md = createMarkdown();
 
@@ -232,30 +233,176 @@ describe('quickFixes', () => {
     expect(quickFixes(md, one, 10).map((f) => f.title)).toEqual(['Remove the number from the heading']);
   });
 
-  it.each(['[Retry 1](#retry-1)', '[Retry 1](#sn-retry-1)', '[Retry 1][retry]\n\n[retry]: #Retry%201'])(
-    'withholds the bulk fix when %s would point to a different heading', (link) => {
-      const step = (number: number): string[] => [
-        '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '```', '', `## ${number}. Retry`, '',
-      ];
-      const src = doc(...step(7), ...step(8), '<!-- link-headings:end -->', '', '## Retry 1', '', link);
-      expect(collectIssues(md, src).map((i) => i.line)).toEqual([7, 16]);
-      for (const line of [7, 16]) {
-        expect(quickFixes(md, src, line).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
-      }
+  /** The lines of the headings the `#fragment` links of a document lead to, in the order of the webview's `scrollToFragment`. */
+  const linkTargets = (src: string): (number | undefined)[] => {
+    const tokens = md.parse(src, {});
+    const headings = new Map(tokens.filter((t) => t.type === 'heading_open').map((t) => [String(t.attrGet('id')), t.map![0]]));
+    const hrefs = tokens.flatMap((t) => (t.children ?? []).filter((c) => c.type === 'link_open').map((c) => String(c.attrGet('href'))));
+    return hrefs.filter((href) => href.startsWith('#')).map((href) => {
+      const name = fragmentName(href);
+      return headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
+    });
+  };
+
+  it('rewrites the links of the document to a heading whose number it removes', () => {
+    // Line numbers: 0-6, the headings on 8 and 10, the links on 12-18 and a code block on 20-22.
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '```',
+      '', '## 一', '', '## 3. 二',
+      '', '[a](#3-二) [b](#sn-3-二) [c](<#3-二> "title") [d](#3-%E4%BA%8C) [e][r] `[f](#3-二)` [g](#一)',
+      '', '| 列 |', '|---|', '| [h](#3-二) |',
+      '', '> [r]: #3-二',
+      '', '```md', '[i](#3-二)', '```');
+    const fix = quickFixes(md, src, 10).find((f) => f.title === 'Remove the number from the heading')!;
+    const fixed = applyAll(src, [fix.edit, ...fix.otherEdits!]);
+    expect(fixed.split('\n').slice(10)).toEqual([
+      '## 二',
+      '', '[a](#二) [b](#sn-二) [c](<#二> "title") [d](#%E4%BA%8C) [e][r] `[f](#3-二)` [g](#一)',
+      '', '| 列 |', '|---|', '| [h](#二) |',
+      '', '> [r]: #二',
+      '', '```md', '[i](#3-二)', '```',
+    ]);
+    expect(linkTargets(fixed)).toEqual(linkTargets(src));
+    expect(linkTargets(src)).toEqual([10, 10, 10, 10, 10, 8, 10]);
+    // Only its own line has its problem.
+    expect(fix.fixedLines).toBeUndefined();
+  });
+
+  it('keeps the links to headings with the same text leading to the same headings', () => {
+    // Line numbers: 0-6, the step headings on 8 and 10, the headings after the overview on 14 and 16 and the links on 18.
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```',
+      '', '## 7. Retry', '', '## 8. Cancel', '', '<!-- link-headings:end -->', '', '## Retry', '', '## Retry 1',
+      '', '[a](#7-retry) [b](#retry) [c](#retry-1) [d](#8-cancel) [e](#Retry%201)');
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    const [one, all] = quickFixes(md, src, 8);
+    expect([one.title, all.title]).toEqual(['Remove the number from the heading', 'Remove the numbers from all mismatched headings']);
+
+    const single = applyAll(src, [one.edit, ...one.otherEdits!]).split('\n');
+    expect([single[8], single[18]]).toEqual(['## Retry', '[a](#retry) [b](#retry-1) [c](#retry-1-1) [d](#8-cancel) [e](#retry-1-1)']);
+    expect(linkTargets(single.join('\n'))).toEqual(linkTargets(src));
+
+    const bulk = applyAll(src, [all.edit, ...all.otherEdits!]).split('\n');
+    expect([bulk[8], bulk[10], bulk[18]]).toEqual(['## Retry', '## Cancel', '[a](#retry) [b](#retry-1) [c](#retry-1-1) [d](#cancel) [e](#retry-1-1)']);
+    expect(linkTargets(bulk.join('\n'))).toEqual(linkTargets(src));
+    expect(linkTargets(src)).toEqual([8, 14, 16, 10, 16]);
+    expect(all.fixedLines).toEqual([10]);
+  });
+
+  it('rewrites only the destinations of links, wherever markdown-it finds them', () => {
+    const step = (text: string): string => doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: fn1', '```', '', '## 7. fn1', '', text);
+    const fixedDoc = (src: string): string | undefined => {
+      const fix = quickFixes(md, src, 7).find((f) => f.title === 'Remove the number from the heading');
+      return fix && applyAll(src, [fix.edit, ...(fix.otherEdits ?? [])]);
+    };
+    const fixed = (src: string): string[] | undefined => fixedDoc(src)?.split('\n').slice(9);
+    // Not escaped text, an image or a reference definition markdown-it does not take; a list item; an inline footnote.
+    const src = step(doc('[e][r] \\[lit](#7-fn1) ![i](#7-fn1) [a](#7-fn1)', '', '- [r]: #7-fn1', '', '[r]: #other', '', 'text ^[see [x](#7-fn1)]'));
+    expect(fixed(src)).toEqual(['[e][r] \\[lit](#7-fn1) ![i](#7-fn1) [a](#sn-fn1)', '', '- [r]: #sn-fn1', '', '[r]: #other', '', 'text ^[see [x](#sn-fn1)]']);
+    expect(linkTargets(fixedDoc(src)!)).toEqual(linkTargets(src));
+    // With the prefix, as the webview would go to a footnote `fn1` before the heading (one may be added later).
+    expect(fixed(step('[a](#7-fn1)'))).toEqual(['[a](#sn-fn1)']);
+    // An `id` in an HTML comment is not one.
+    expect(fixed(step('[a](#7-fn1)\n\n<!-- <span id="fn1"></span> -->'))?.[0]).toBe('[a](#sn-fn1)');
+  });
+
+  const retryDocument = (body: string, intro = ''): string => doc(
+    intro, '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '```', '',
+    '## 7. Retry', '', '<!-- link-headings:end -->', '', body,
+  );
+
+  it.each(['<a href="&#35;7-retry">Retry</a>', '<a title="x > y" href="#7-retry">Retry</a>', '<textarea><!--</textarea><a href="#7-retry">Retry</a>'])(
+    'withholds the fix when it would break the HTML link %s', (html) => {
+      expect(quickFixes(md, retryDocument(html), 8)).toEqual([]);
     },
   );
 
-  it('withholds the bulk fix when a link to an id written in HTML would go to a heading', () => {
+  it('keeps links to a raw HTML id that precedes a heading with the same id', () => {
+    const source = retryDocument('[Raw target](#7-retry)', '<span title="x > y" id="sn-7&#45;retry">Raw</span>');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...(fix.otherEdits ?? [])])).toBe(source.replace('## 7. Retry', '## Retry'));
+  });
+
+  it('only gives priority to footnote anchors and references that exist', () => {
+    const source = retryDocument('[Footnote](#fn1) [Back](#fnref1%3A1) [Heading](#fn2)\n\n## fn2\n\na[^note] b[^note]\n\n[^note]: Note')
+      .replace('A->>B: Retry', 'A->>B: fn2').replace('## 7. Retry', '## 7. fn2');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      source.replace('## 7. fn2', '## fn2').replace('[Heading](#fn2)', '[Heading](#fn2-1)'),
+    );
+  });
+
+  it.each([
+    ['[ref]:\n  #7-retry', '[ref]:\n  #retry'],
+    ['> [ref]:\n>   <#7-retry>', '> [ref]:\n>   <#retry>'],
+    ['- [ref]:\n    #7-retry', '- [ref]:\n    #retry'],
+  ])('rewrites the destination on the next line of a reference definition', (before, after) => {
+    const source = retryDocument(`[a][ref] [b][ref]\n\n${before}`);
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      retryDocument(`[a][ref] [b][ref]\n\n${after}`).replace('## 7. Retry', '## Retry'),
+    );
+  });
+
+  it.each([
+    ['> [Retry](#7-retry)', '> [Retry](#retry)'],
+    ['> [Retry](\n>   #7-retry)', '> [Retry](\n>   #retry)'],
+    ['> - [Retry](\n>   #7-retry)', '> - [Retry](\n>   #retry)'],
+  ])('rewrites the destination of a link in a block quote: %s', (before, after) => {
+    const source = retryDocument(before);
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(retryDocument(after).replace('## 7. Retry', '## Retry'));
+  });
+
+  it('does not confuse an existing fragment link with a marker for an image destination', () => {
+    const source = retryDocument('![img](#7-retry) [r](#7-retry)\n\n> [x](\n>   #mddv-link-site-0)');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      source.replace('## 7. Retry', '## Retry').replace('[r](#7-retry)', '[r](#retry)'),
+    );
+  });
+
+  it('keeps image destinations that share a reference definition with a link', () => {
+    const source = retryDocument('![img][ref] [link][ref]\n\n[ref]: #7-retry');
+    expect(quickFixes(md, source, 8)).toEqual([]);
+  });
+
+  it('reuses the document parse across a range of plain heading fixes', () => {
+    const count = 20;
+    const steps = Array.from({ length: count }, (_, i) => i);
+    const source = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber',
+      ...steps.map((i) => `    A->>B: Step ${i}`), '```', '',
+      ...steps.flatMap((i) => [`## ${count + i}. Step ${i}`, '']),
+      ...steps.flatMap((i) => [`[Step ${i}](#${count + i}-step-${i})`, '']));
+    const parser = createMarkdown();
+    const parse = vi.spyOn(parser, 'parse');
+    const lines = steps.map((i) => count + 6 + i * 2);
+    const fixes = quickFixesByLine(parser, source, lines);
+    const all = fixes.get(lines[0])![1];
+    expect(all.otherEdits).toHaveLength(count * 2 - 1);
+    for (const [i, line] of lines.entries()) {
+      const [fix] = fixes.get(line)!;
+      expect(fix.otherEdits?.map((edit) => edit.text)).toEqual([`#step-${i}`]);
+    }
+    // The original document and the marked link scan are the only full-document parses.
+    expect(parse.mock.calls.filter(([text]) => text.includes('```mermaid'))).toHaveLength(2);
+  });
+
+  it('withholds a fix when a link to an id written in HTML would go to a heading', () => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
       '## 7. Retry', '', '## 8. Cancel', '', '<a id="retry"></a>', '', '[Retry](#retry)');
     expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 8)).toEqual([]);
     expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
   });
 
-  it('withholds the bulk fix when it would break a link to a heading whose number is removed', () => {
+  it.each([
+    ['a link written in HTML would lead elsewhere', '<a href="#7-retry">Retry</a>'],
+    ['rewriting a link would change the id of its heading', '## Notes on [retry](#7-retry)'],
+    ['the new id is also written in HTML', '[Retry](#7-retry)\n\n<span id="retry"></span>'],
+  ])('withholds a fix when %s', (_, text) => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
-      '## 7. Retry', '', '## 8. Cancel', '', '[Retry](#7-retry)');
+      '## 7. Retry', '', '## 8. Cancel', '', '<!-- link-headings:end -->', '', text);
     expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 8)).toEqual([]);
     expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
   });
 
