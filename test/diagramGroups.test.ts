@@ -5,10 +5,13 @@ import { diagramTitle } from '../src/diagrams/diagramTitle';
 import { renderDiff } from '../src/diff/diffRender';
 import { linkDiagrams } from '../src/markdown/linker';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
+import { restoredTabIndexes } from '../webview/diagramTabs';
 
 const md = createMarkdown();
 
 const doc = (...lines: string[]): string => lines.join('\n');
+const tabLabels = (html: string): string[] =>
+  Array.from(html.matchAll(/<button [^>]+ role="tab" [^>]+>([^<]*)<\/button>/g), ([, label]) => label);
 
 const SEQUENCE = ['```mermaid', '%% @link-headings', 'sequenceDiagram', '    C->>S: 注文を受け付ける', '    S->>S: 在庫を引き当てる', '    S-->>C: 予備', '```'];
 const FLOWCHART = ['```mermaid', '%% @link-headings', 'flowchart TD', '    A[注文を受け付ける] --> B{在庫あり?}', '    B -->|はい| C[在庫を引き当てる]', '```'];
@@ -52,6 +55,14 @@ describe('diagrams written one right after the other', () => {
     }
   });
 
+  it.each(['[guide]: /guide', '[^note]: A footnote'])('are not grouped across %s, even though the definition is removed from the token stream', (definition) => {
+    const src = doc(...SEQUENCE, '', definition, '', ...FLOWCHART, '', ...STEPS, '', '[Guide][guide] and a note[^note].');
+    const { diagrams } = linkDiagrams(md.parse(src, {}));
+    expect(diagrams.map((d) => d.group)).toEqual([undefined, undefined]);
+    expect(diagrams[0].messages.every((m) => m.target === undefined)).toBe(true);
+    expect(diagrams[1].messages.every((m) => m.target !== undefined)).toBe(true);
+  });
+
   it('do not take a wireframe or a diagram without the marker into the group', () => {
     const plain = FLOWCHART.filter((line) => line !== '%% @link-headings');
     const { diagrams } = linkDiagrams(md.parse(doc(...SEQUENCE, '', ...plain, '', ...STEPS), {}));
@@ -77,12 +88,17 @@ describe('diagrams written one right after the other', () => {
   it('label the tabs with the titles of the diagrams, and number the same labels', () => {
     const titled = doc('```mermaid', '---', 'title: 処理の流れ', '---', '%% @link-headings', 'flowchart TD', 'A[注文を受け付ける]', '```');
     const html = renderDocument(md, doc(...SEQUENCE.slice(0, 3), '    title 注文の処理', ...SEQUENCE.slice(3), titled, ...SEQUENCE, '', ...STEPS));
-    expect(html.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['注文の処理', '処理の流れ', 'Sequence diagram']);
+    expect(tabLabels(html)).toEqual(['注文の処理', '処理の流れ', 'Sequence diagram']);
     const twice = renderDocument(md, doc(...SEQUENCE, ...SEQUENCE, ...STEPS));
-    expect(twice.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['Sequence diagram 1', 'Sequence diagram 2']);
+    expect(tabLabels(twice)).toEqual(['Sequence diagram 1', 'Sequence diagram 2']);
     const titledAs = (title: string): string[] => ['```mermaid', '---', `title: ${title}`, '---', '%% @link-headings', 'flowchart TD', 'A[注文を受け付ける]', '```'];
     const clash = renderDocument(md, doc(...titledAs('流れ'), ...titledAs('流れ'), ...titledAs('流れ 1'), ...STEPS));
-    expect(clash.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['流れ 2', '流れ 3', '流れ 1']);
+    expect(tabLabels(clash)).toEqual(['流れ 2', '流れ 3', '流れ 1']);
+  });
+
+  it('keeps a diagram with an indented delimiter inside its YAML title in the group', () => {
+    const flowchart = ['```mermaid', '---', 'title: |', '  First', '  ---', '  Last', '---', ...FLOWCHART.slice(1)];
+    expect(tabLabels(renderDocument(md, doc(...SEQUENCE, ...flowchart, ...STEPS)))).toEqual(['Sequence diagram', 'First\n---\nLast']);
   });
 
   it('stack the group when one of the diagrams is horizontal', () => {
@@ -145,7 +161,9 @@ describe('diagramTitle', () => {
     expect(diagramTitle('---\ntitle: "Order: flow"\nconfig:\n  title: no\n---\nflowchart TD', 'flowchart')).toBe('Order: flow');
     expect(diagramTitle("---\ntitle: 'It''s' # comment\n---\nflowchart TD", 'flowchart')).toBe("It's");
     expect(diagramTitle('---\ntitle: Plain # comment\n---\nerDiagram', 'er')).toBe('Plain');
-    expect(diagramTitle('---\ntitle: >\n  Folded\n---\nerDiagram', 'er')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: >-\n  Folded\n  title\n---\nerDiagram', 'er')).toBe('Folded title');
+    expect(diagramTitle('---\n"title": |\n  First\n  Second\n---\nflowchart TD', 'flowchart')).toBe('First\nSecond');
+    expect(diagramTitle('---\ntitle: [\n---\nflowchart TD', 'flowchart')).toBeUndefined();
   });
 
   it('reads the title statement of a sequence diagram only', () => {
@@ -153,5 +171,27 @@ describe('diagramTitle', () => {
     expect(diagramTitle('sequenceDiagram\n  title: Login', 'sequence')).toBe('Login');
     expect(diagramTitle('flowchart TD\n  title Login', 'flowchart')).toBeUndefined();
     expect(diagramTitle('sequenceDiagram\n  A->>B: title', 'sequence')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: From YAML\n---\nsequenceDiagram\n  title First\n  TITLE: Last', 'sequence')).toBe('Last');
+  });
+});
+
+describe('tab selection restoration', () => {
+  it('reserves the group with the same labels before using a position match', () => {
+    const existing = { labels: ['Calls', 'Branches'], selected: 0 };
+    const added = { labels: ['New calls', 'New branches'], selected: 0 };
+    expect(restoredTabIndexes([added, existing], [{ ...existing, selected: 1 }])).toEqual([0, 1]);
+    expect(restoredTabIndexes([{ ...added, heading: 'sn-start' }, { ...existing, heading: 'sn-start-1' }], [{ ...existing, heading: 'sn-start', selected: 1 }])).toEqual([0, 1]);
+  });
+
+  it('distinguishes groups with the same tab labels by their overview headings', () => {
+    const existing = { heading: 'sn-checkout', labels: ['Sequence diagram', 'Flowchart'], selected: 0 };
+    const added = { ...existing, heading: 'sn-login' };
+    expect(restoredTabIndexes([added, existing], [{ ...existing, selected: 1 }])).toEqual([0, 1]);
+  });
+
+  it('keeps a renamed tab by position and a moved tab by label', () => {
+    const previous = { labels: ['Calls', 'Branches'], selected: 1 };
+    expect(restoredTabIndexes([{ labels: ['Calls', 'Decisions'], selected: 0 }], [previous])).toEqual([1]);
+    expect(restoredTabIndexes([{ heading: 'sn-start', labels: ['Branches', 'Calls'], selected: 1 }], [{ ...previous, heading: 'sn-start' }])).toEqual([0]);
   });
 });

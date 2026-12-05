@@ -515,6 +515,16 @@ export function createPreview(ctx: ViewerContext): Preview {
     return m ? Number(m[1]) : undefined;
   }
 
+  function saveTabSelection(): void {
+    const state = ctx.getState();
+    if (state && state.uri === shownContent?.uri) {
+      const groups = tabStates(root);
+      if (groups.length || state.diagramTabs) {
+        ctx.setState({ ...state, diagramTabs: groups.length ? { uri: state.uri, groups } : undefined });
+      }
+    }
+  }
+
   async function update(html: string, diff: DiffView | undefined): Promise<void> {
     lastHtml = html;
     lastDiff = diff;
@@ -553,8 +563,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     const details = keep && !resetDetails ? detailStates(root) : undefined;
     const detailColumns = keep && !resetDetails ? detailColumnStates(root) : undefined;
     resetDetails = false;
-    // And the diagram shown in each group of tabs.
-    const tabs = keep ? tabStates(root) : undefined;
+    const savedTabs = ctx.getState()?.diagramTabs;
+    const persistedTabs = savedTabs && savedTabs.uri === content.uri ? savedTabs.groups : undefined;
+    const tabs = keep && shownContent ? tabStates(root) : persistedTabs;
 
     // Its reference is replaced.
     footnotePopup.hide();
@@ -577,7 +588,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     restoreFolded(root, folded);
     restorePlain(root, plain);
-    initTabs(root, tabs);
+    initTabs(root, ctx.idPrefix, tabs);
     // A list of documents: its search and order are kept with the state, also when the list is shown again.
     const index = root.querySelector<HTMLElement>('.seqnotes-index');
     const input = index ? setUpIndexList(index, ctx.getState()?.indexList, (indexList) => ctx.setState({ ...ctx.getState()!, indexList })) : undefined;
@@ -625,6 +636,7 @@ export function createPreview(ctx: ViewerContext): Preview {
       markLine(currentLine, false);
     }
     shownContent = content;
+    saveTabSelection();
   }
 
   const toc = setupToc(root, { container: el, title: titles.seqnotesTocTitle ?? '', scroll });
@@ -730,7 +742,7 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   setupTableTree(root, signal);
   setupDetailColumns(root, signal);
-  setUpDiagramTabs(root, signal);
+  setUpDiagramTabs(root, signal, saveTabSelection);
   // The folded columns of the detailed design are printed (preview.css), as in exported HTML (webview/export.ts).
   window.addEventListener('beforeprint', () => spanDetailColumnsForPrint(root, true), { signal });
   window.addEventListener('afterprint', () => spanDetailColumnsForPrint(root, false), { signal });

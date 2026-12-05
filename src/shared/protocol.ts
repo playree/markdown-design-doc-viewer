@@ -50,6 +50,14 @@ export interface WebviewState {
   split?: number;
   /** The search and the order of a list of documents (webview/indexList.ts). */
   indexList?: IndexListState;
+  /** The selected diagram in each group of the document. */
+  diagramTabs?: { uri: string; groups: DiagramTabState[] };
+}
+
+export interface DiagramTabState {
+  heading?: string;
+  labels: string[];
+  selected: number;
 }
 
 /** What a list of documents shows (webview/indexList.ts): kept while the list is updated. */

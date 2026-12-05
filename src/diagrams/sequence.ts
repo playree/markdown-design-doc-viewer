@@ -252,7 +252,9 @@ export function skipFrontmatter(lines: string[]): number {
   if (first < 0 || lines[first].trim() !== '---') {
     return 0;
   }
-  const close = lines.findIndex((line, i) => i > first && line.trim() === '---');
+  // A more deeply indented `---` can be content in a YAML block scalar.
+  const delimiter = lines[first].trimEnd();
+  const close = lines.findIndex((line, i) => i > first && line.trimEnd() === delimiter);
   return close < 0 ? lines.length : close + 1;
 }
 

@@ -153,7 +153,7 @@ if (diffLabel !== undefined && diffStats !== undefined) {
 }
 
 // The diagrams written one right after the other, shown in tabs.
-initTabs(root);
+initTabs(root, 'seqnotes');
 setUpDiagramTabs(root);
 
 // The list of the documents (index.html).

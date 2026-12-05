@@ -5,7 +5,7 @@ import { diagramKindName, diagramWording, groupWording, noteJumpWording, rowWord
 import { diagramTitle } from '../diagrams/diagramTitle';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/sequenceWrap';
 import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
-import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
+import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type DiagramInfo, type DiagramKind } from './linker';
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
@@ -198,6 +198,7 @@ const mermaidSource = (content: string, env: RenderEnv | undefined): string =>
   wrapSequenceMessages(content, env?.messageWrapWidth ?? DEFAULT_MESSAGE_WRAP_WIDTH);
 
 function mermaidFence(md: MarkdownIt): void {
+  md.core.ruler.push('seqnotes_diagram_gaps', (state) => markDiagramGaps(state.tokens, state.src));
   const defaultFence = md.renderer.rules.fence!;
   md.renderer.rules.fence = (tokens, idx, options, env: RenderEnv | undefined, self) => {
     const token = tokens[idx];

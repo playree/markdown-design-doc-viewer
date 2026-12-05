@@ -400,6 +400,22 @@ function wireframeDiagram(token: Token, index: number, id: number, translate: Tr
   return { id, kind: 'wireframe', fenceIndex: index, overviewStart: index + 1, rangeEnd: index + 1, messages, unlinkedHeadings: [], headings: [], paired, stacked: options.stacked, rows: [] };
 }
 
+/** Records the blank lines before each fence. Reference and footnote definitions can disappear from the token stream. */
+export function markDiagramGaps(tokens: Token[], source: string): void {
+  let lines: string[] | undefined;
+  for (const token of tokens) {
+    if (token.level !== 0 || !token.map || !isMermaidFence(token)) {
+      continue;
+    }
+    lines ??= source.split('\n');
+    let gapStart = token.map[0];
+    while (gapStart > 0 && /^[ \t]*$/.test(lines[gapStart - 1])) {
+      gapStart--;
+    }
+    token.meta = { ...token.meta, diagramGapStart: gapStart };
+  }
+}
+
 /**
  * The paired diagrams (in document order) grouped with those laid out with the same overview: mermaid diagrams written
  * one right after the other (nothing but blank lines between them, or the blocks of a revision put there by
@@ -410,7 +426,7 @@ function groupDiagrams(tokens: Token[], paired: DiagramInfo[]): DiagramInfo[][] 
   for (const diagram of paired) {
     const group = groups[groups.length - 1];
     const previous = group?.[group.length - 1];
-    if (previous && previous.kind !== 'wireframe' && diagram.kind !== 'wireframe' && onlyRevisionBetween(tokens, previous.fenceIndex + 1, diagram.fenceIndex)) {
+    if (previous && previous.kind !== 'wireframe' && diagram.kind !== 'wireframe' && diagramsAreAdjacent(tokens, previous.fenceIndex, diagram.fenceIndex)) {
       group.push(diagram);
     } else {
       groups.push([diagram]);
@@ -419,9 +435,15 @@ function groupDiagrams(tokens: Token[], paired: DiagramInfo[]): DiagramInfo[][] 
   return groups;
 }
 
-/** true when the tokens from `from` to `to` are only blocks of a revision added by `renderDiff` (or none). */
-const onlyRevisionBetween = (tokens: Token[], from: number, to: number): boolean =>
-  tokens.slice(from, to).every((t) => (t.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true);
+/** Both the current Markdown and its rendered tokens must be clear between the fences, apart from diff deletions. */
+function diagramsAreAdjacent(tokens: Token[], previous: number, next: number): boolean {
+  const previousEnd = tokens[previous].map?.[1];
+  const gapStart = tokens[next].meta?.diagramGapStart;
+  if (typeof gapStart === 'number' && previousEnd !== undefined && gapStart > previousEnd) {
+    return false;
+  }
+  return tokens.slice(previous + 1, next).every((t) => (t.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true);
+}
 
 /** Links the arrows / nodes (or parts) of `diagram` to the headings of its overview. */
 function linkItems(

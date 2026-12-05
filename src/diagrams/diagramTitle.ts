@@ -1,52 +1,38 @@
+import { JSON_SCHEMA, load } from 'js-yaml';
 import type { MermaidKind } from './diagramWording';
 import { skipFrontmatter } from './sequence';
 
-const FRONT_MATTER_TITLE_RE = /^\s*title\s*:\s*(.*?)\s*$/;
-const BLOCK_SCALAR_RE = /^[|>][-+0-9]*(?:\s+#.*)?$/;
 /** The `title` statement of a sequence diagram (`title Login` or `title: Login`). */
-const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)(.*?)\s*$/;
+const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)(.*?)\s*$/i;
 
-/** A YAML scalar written plainly or in quotes (with a comment after it or not), as text. */
-function yamlText(value: string): string {
-  const single = /^'((?:[^']|'')*)'(?:\s+#.*)?$/.exec(value);
-  if (single) {
-    return single[1].replace(/''/g, "'");
+/** Reads the YAML with the same schema Mermaid uses to read its front matter. */
+function frontMatterTitle(lines: string[], body: number): string | undefined {
+  const first = lines.findIndex((line) => line.trim() !== '');
+  const indent = /^\s*/.exec(lines[first])![0];
+  const yaml = lines.slice(first + 1, body - 1).map((line) => line.startsWith(indent) ? line.slice(indent.length) : line).join('\n');
+  try {
+    const parsed = load(yaml, { schema: JSON_SCHEMA });
+    if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'title')) {
+      const { title } = parsed as { title: unknown };
+      return title ? String(title).trim() || undefined : undefined;
+    }
+  } catch {
+    // Mermaid reports invalid YAML when it renders the diagram.
   }
-  const double = /^"((?:[^"\\]|\\.)*)"(?:\s+#.*)?$/.exec(value);
-  if (double) {
-    return double[1].replace(/\\(["\\])/g, '$1');
-  }
-  // A comment after the value (` # …`) is not part of it.
-  return value.replace(/\s+#.*$/, '');
+  return undefined;
 }
 
-/**
- * The title of a mermaid diagram, as mermaid shows it above the diagram: the `title` of its front matter, or else (a
- * sequence diagram) its `title` statement. Undefined without one.
- */
+/** The title displayed by Mermaid. A sequence diagram's `title` statement updates the front matter title. */
 export function diagramTitle(source: string, kind: MermaidKind): string | undefined {
   const lines = source.split(/\r?\n/);
   const body = skipFrontmatter(lines);
-  if (body > 0) {
-    const first = lines.findIndex((line) => line.trim() !== '');
-    for (const line of lines.slice(first + 1, body - 1)) {
-      // A key of the top level, not one of `config:`.
-      const match = /^\S/.test(line) ? FRONT_MATTER_TITLE_RE.exec(line) : null;
-      // Not a block scalar (`title: >` and the lines after it), which is not read.
-      const title = match && !BLOCK_SCALAR_RE.test(match[1]) && yamlText(match[1]).trim();
+  if (kind === 'sequence') {
+    for (let i = lines.length - 1; i >= body; i--) {
+      const title = SEQUENCE_TITLE_RE.exec(lines[i])?.[1].trim();
       if (title) {
         return title;
       }
     }
   }
-  if (kind !== 'sequence') {
-    return undefined;
-  }
-  for (const line of lines.slice(body)) {
-    const title = SEQUENCE_TITLE_RE.exec(line)?.[1].trim();
-    if (title) {
-      return title;
-    }
-  }
-  return undefined;
+  return body > 0 && lines[body - 1].trim() === '---' ? frontMatterTitle(lines, body) : undefined;
 }
