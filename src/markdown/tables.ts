@@ -17,7 +17,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import type { ItemRow, LinkWarning } from './linker';
 import type { RenderEnv } from './render';
 import { toAsciiDigits } from '../diagrams/sequence';
-import { ATTR_RE } from './htmlTags';
+import { ATTR_RE, RENDERED_HTML } from './htmlTags';
 
 const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
 /**
@@ -28,6 +28,8 @@ const ITEM_COLUMN = 'seqNotesItemColumn';
 const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
 const GROUP_COLUMN = 'seqNotesGroupColumn';
 const MERGED_COLUMN = 'seqNotesMergedColumn';
+/** In the `meta` of the `table_open` of a table with options: the names of its columns (`columnNames`), read before they are changed. */
+const COLUMN_NAMES = 'seqNotesColumnNames';
 /** In the `meta` of the `th_open`/`td_open` of a cell of a column of the detailed design, with `omitDetails`. */
 const DETAIL_CELL = 'seqNotesDetailCell';
 export const DETAIL_CELL_CLASS = 'seqnotes-cell-detail';
@@ -422,6 +424,7 @@ function formatTable(
   }
   // A column is named by the source of its header, or by its text.
   const names = header.cells.map(columnNames);
+  tokens[start].meta = { ...tokens[start].meta, [COLUMN_NAMES]: names };
   const { level, item, group, merges, details, treeColumn, shown } = resolveTableOptions(options, names, t, (message) => warn(message));
   const groups = groupsOf(rows.filter((row) => !row.head), group, details);
   const body = groups.flatMap((section) => section.rows);
@@ -740,11 +743,29 @@ export function alignDetailCells(row: Token[], { details, columns }: TableDetail
   }
 }
 
-/** The options written before the table whose `table_open` is at `start` (none without them). */
-export function tableOptionsOf(tokens: Token[], start: number): TableOption[] {
-  const before = tokens[start - 1];
-  const m = before?.type === 'html_block' ? DIRECTIVE_RE.exec(before.content.trim()) : null;
-  return m ? parseTableOptions(m[1]) : [];
+const isRendered = (token: Token): boolean => (token.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true;
+
+/**
+ * The options written before the table whose `table_open` is at `start` (none without them), with the line of their
+ * comment. The blocks of a revision put among the tokens (`renderDiff`) are skipped.
+ */
+export function tableOptionsOf(tokens: Token[], start: number): { options: TableOption[]; line?: number } {
+  let before = start - 1;
+  while (tokens[before]?.type === 'html_block' && isRendered(tokens[before])) {
+    before--;
+  }
+  const token = tokens[before];
+  const m = token?.type === 'html_block' ? DIRECTIVE_RE.exec(token.content.trim()) : null;
+  return m ? { options: parseTableOptions(m[1]), line: token.map?.[0] } : { options: [] };
+}
+
+/**
+ * The names of the columns of the table whose `table_open` is at `start` (`columnNames` of the cells of its header row,
+ * without the cells added to show a group heading), as the table options find them: read before the options change the
+ * cells (`merge=` adds the text of the cells merged into a cell).
+ */
+export function tableColumnNames(tokens: Token[], start: number, header: Row): string[][] {
+  return ((tokens[start].meta as Record<string, string[][]> | null)?.[COLUMN_NAMES]) ?? header.cells.filter((cell) => !isGroupHeadingCell(tokens[cell.open])).map(columnNames);
 }
 
 /** Whether the cell opened by `token` is the one added to show a group heading (`group`), not a cell of the source. */

@@ -165,15 +165,17 @@ export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, sou
 
 /**
  * The candidates of the `.mdddrc.json` of `document`, the nearest first: from its folder up to its workspace folder
- * (only its folder outside the workspace, none when it is untitled), compared by their real paths when local.
+ * (only its folder outside the workspace, none when it is untitled). For a local file, whether it is in the workspace
+ * folder is told by their real paths; the candidates keep the paths of the workspace, those of the editors of the files.
  */
 async function rulesConfigCandidates(document: vscode.Uri): Promise<vscode.Uri[]> {
   const folder = vscode.Uri.joinPath(document, '..');
-  const workspace = vscode.workspace.getWorkspaceFolder(document)?.uri;
-  if (document.scheme === 'file') {
-    const real = async (uri: vscode.Uri): Promise<string | undefined> => (await realUri(uri))?.fsPath;
-    const root = workspace && (await real(workspace));
-    return documentConfigFolders(document.scheme, (await real(folder)) ?? folder.fsPath, root).map((path) => vscode.Uri.joinPath(vscode.Uri.file(path), RULES_CONFIG_FILE));
+  let workspace = vscode.workspace.getWorkspaceFolder(document)?.uri;
+  if (workspace && document.scheme === 'file') {
+    const [realFolder, realRoot] = await Promise.all([realUri(folder), realUri(workspace)]);
+    if (!realFolder || !realRoot || !isIn(realFolder, realRoot)) {
+      workspace = undefined;
+    }
   }
   return documentConfigFolders(document.scheme, folder.path, workspace?.path, posix).map((path) => folder.with({ path: posix.join(path, RULES_CONFIG_FILE) }));
 }
@@ -197,10 +199,24 @@ async function loadDocumentRules(
     if (!(stat.type & vscode.FileType.File)) {
       continue;
     }
-    const name = vscode.workspace.asRelativePath(uri);
-    const text = await read(uri);
     // The nearest one, also when it cannot be read: not that of a folder above.
-    return { rules: text === undefined ? unreadableRulesConfig(name, (t) => t('It is not UTF-8 text.')) : parseRulesConfig(text, name), dependencies };
+    const name = vscode.workspace.asRelativePath(uri);
+    const real = await realUri(uri);
+    if (real && posix.basename(real.path) !== RULES_CONFIG_FILE) {
+      // A symbolic link to another file is not read: its text could be shown in the messages.
+      return { rules: unreadableRulesConfig(name, (t) => t('It cannot be read: {0}', t('Not a file named .mdddrc.json.'))), dependencies };
+    }
+    const text = await read(uri);
+    if (text !== undefined) {
+      return { rules: parseRulesConfig(text, name), dependencies };
+    }
+    let reason: string | undefined;
+    try {
+      await vscode.workspace.fs.readFile(uri);
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    return { rules: unreadableRulesConfig(name, (t) => (reason === undefined ? t('It is not UTF-8 text.') : t('It cannot be read: {0}', reason))), dependencies };
   }
   return { dependencies };
 }

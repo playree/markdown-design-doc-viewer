@@ -371,5 +371,6 @@
   "Column \"{0}\" of the table of kind \"{1}\" is empty.": "種類「{1}」の表の列「{0}」が空です。",
   "\"{0}\" matches the pattern \"{1}\".": "\"{0}\" がパターン \"{1}\" に一致します。",
   "It is not UTF-8 text.": "UTF-8 のテキストではありません。",
-  "It cannot be read: {0}": "読み込めません: {0}"
+  "It cannot be read: {0}": "読み込めません: {0}",
+  "Not a file named .mdddrc.json.": ".mdddrc.json という名前のファイルではありません。"
 }

@@ -9,7 +9,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import { columnBoundaries, findDetailRanges, type DetailRange } from '../markdown/detail';
 import { headingText, linkDiagrams } from '../markdown/linker';
 import { frontMatterValues } from '../markdown/markdownExtras';
-import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableOptionsOf, type Cell } from '../markdown/tables';
+import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableColumnNames, tableOptionsOf, type Cell } from '../markdown/tables';
 import { stripStepNumber } from '../diagrams/sequence';
 import { CONFIG_RULE, frontMatterOf, matchedSchemas, type PatternRule, type PatternScope, type RulesConfig, type RuleSet, type Severity, type TableRule } from './config';
 
@@ -30,16 +30,6 @@ interface Heading {
   line: number;
 }
 
-/** The names of a column: its header as written, and without the emphasis or code around it (`**項目名**`). */
-function columnNamesOf(cell: Cell): string[] {
-  const source = cell.inline.content.trim();
-  let plain = source;
-  for (let m = /^(\*\*|__|\*|_|`)(.+)\1$/.exec(plain); m; m = /^(\*\*|__|\*|_|`)(.+)\1$/.exec(plain)) {
-    plain = m[2].trim();
-  }
-  return [source, plain];
-}
-
 /**
  * The problems of the document by the rules of `config`, with their rule IDs and severities (none for the rules turned
  * off). The errors of the config itself are reported on the first line instead, without applying any rule.
@@ -54,12 +44,23 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
   }
   const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
   // In the order the rules apply: the severity of a pattern where it is written, then the table of its set.
+  // A pattern replaced by a later one of the same id loses its severity too, but not that of a table.
   const severities = new Map<string, Severity>();
+  const ownSeverities = new Set<string>();
   for (const set of sets) {
-    for (const pattern of set.patterns.filter((p) => p.severity)) {
-      severities.set(`pattern:${pattern.id}`, pattern.severity!);
+    for (const pattern of set.patterns) {
+      const rule = `pattern:${pattern.id}`;
+      if (pattern.severity) {
+        severities.set(rule, pattern.severity);
+        ownSeverities.add(rule);
+      } else if (ownSeverities.delete(rule)) {
+        severities.delete(rule);
+      }
     }
-    set.severity.forEach((severity, rule) => severities.set(rule, severity));
+    set.severity.forEach((severity, rule) => {
+      severities.set(rule, severity);
+      ownSeverities.delete(rule);
+    });
   }
 
   const found: { line: number; rule: string; message: string }[] = [];
@@ -134,7 +135,8 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     if (!set.tables) {
       continue;
     }
-    kindsGiven = true;
+    // Kinds given (an empty `tables` gives none).
+    kindsGiven ||= set.tables.size > 0;
     for (const [kind, rule] of set.tables) {
       const known = kinds.get(kind) ?? { requiredColumns: [], nonEmpty: [] };
       kinds.set(kind, {
@@ -178,8 +180,9 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
       continue;
     }
     const cellsOf = (row: (typeof rows)[number]): Cell[] => row.cells.filter((cell) => !isGroupHeadingCell(tokens[cell.open]));
-    const names = cellsOf(header).map(columnNamesOf);
-    const layout = resolveTableOptions(tableOptionsOf(tokens, i), names);
+    const names = tableColumnNames(tokens, i, header);
+    const directive = tableOptionsOf(tokens, i);
+    const layout = resolveTableOptions(directive.options, names);
     for (const row of rows) {
       cellsOf(row).forEach((cell, column) =>
         textUnits.push({ line: tokens[row.open].map?.[0] ?? 0, text: cell.inline.content, detail: inDetail.has(cell.open) || layout.details.has(column) }),
@@ -193,7 +196,7 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     const rule = kinds.get(kind);
     if (!rule) {
       if (kindsGiven) {
-        report(tokens[i - 1]?.map?.[0] ?? tableLine, 'table.kind', t('Unknown kind of table "{0}". Write one of {1}.', kind, [...kinds.keys()].join(', ')));
+        report(directive.line ?? tableLine, 'table.kind', t('Unknown kind of table "{0}". Write one of {1}.', kind, [...kinds.keys()].join(', ')));
       }
       continue;
     }

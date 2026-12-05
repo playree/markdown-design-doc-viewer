@@ -202,8 +202,9 @@ describe('table rules', () => {
       [4, 'table.empty-cell', 'Column "Item" of the table of kind "message" is empty.'],
       [6, 'table.kind', 'Unknown kind of table "file". Write one of message.'],
     ]);
-    // Without any rule of tables, the kinds are free.
+    // Without any rule of tables (or an empty one), the kinds are free.
     expect(check(source, { rules: {} })).toEqual([]);
+    expect(check(source, { rules: { tables: {} } })).toEqual([]);
   });
 
   it('warns of a kind written wrong with the table options', () => {
@@ -227,6 +228,16 @@ describe('table rules', () => {
       [5, 'table.empty-cell', 'Column "Name" of the table of kind "message" is empty.'],
       [6, 'table.empty-cell', 'Column "Length" of the table of kind "message" is empty.'],
     ]);
+  });
+
+  it('names the columns as the table options do, before merge= changes the header', () => {
+    const source = doc(
+      '<!-- table: kind=message merge=Item,Note detail="code value" -->',
+      '| **Item** | `code` value | Note |',
+      '|---|---|---|',
+      '| `a` | `b` | c |',
+    );
+    expect(check(source, { rules: { tables: { message: { requiredColumns: ['Item', 'code value'] } }, patterns: [{ id: 'code', pattern: '`b`', scope: 'basic' }] } })).toEqual([]);
   });
 
   it('joins the columns of the kinds of the schemas, and knows the kinds of all of them', () => {
@@ -329,6 +340,15 @@ describe('several schemas', () => {
       { line: 0, rule: 'front-matter.required', severity: 'warning', message: 'Write "title" in the front matter.' },
       { line: 6, rule: 'pattern:todo', severity: 'warning', message: 'Do it now.' },
     ]);
+    // A pattern replaced without a severity of its own is a warning again, unless a table gives it one.
+    const replaced = config({
+      rules: { patterns: [{ id: 'todo', pattern: 'TODO', severity: 'off' }, { id: 'fixme', pattern: 'FIXME' }], severity: { 'pattern:fixme': 'info' } },
+      schemas: [{ name: 'Design', match: { type: 'design_doc' }, patterns: [{ id: 'todo', pattern: 'later' }, { id: 'fixme', pattern: 'now' }] }],
+    });
+    expect(checkRules(md.parse(source, {}), replaced).map(({ rule, severity }) => [rule, severity])).toEqual([
+      ['pattern:todo', 'warning'],
+      ['pattern:fixme', 'info'],
+    ]);
     rules.schemas[0].severity = { 'front-matter.required': 'off', 'pattern:fixme': 'info' };
     expect(checkRules(md.parse(source, {}), config(rules)).map(({ rule, severity }) => [rule, severity])).toEqual([
       ['pattern:fixme', 'info'],
@@ -352,6 +372,13 @@ describe('the rules in the diagnostics and the preview', () => {
     expect(renderDocument(md, source, { rules })).toContain('⚠ Line 1: Write &quot;title&quot; in the front matter. [front-matter.required]');
     expect(renderDocument(md, source, { rules })).not.toContain('TODO&quot;');
     expect(renderDiff(md, '# B', source, { rules }).html).toContain('[front-matter.required]');
+    // The blocks of the revision put among the tokens do not hide the front matter nor the table options.
+    const document = doc('---', 'title: New', '---', '<!-- table: kind=message -->', '| Item |', '|---|', '| x |');
+    const before = doc('---', 'title: Old', '---', '| Item |', '|---|', '| x |');
+    const tableRules = config({ rules: { frontMatter: { required: ['title'] }, tables: { message: { requiredColumns: ['Item', 'Type'] } } } });
+    const html = renderDiff(md, before, document, { rules: tableRules }).html;
+    expect(html).not.toContain('[front-matter.required]');
+    expect(html).toContain('The table of kind &quot;message&quot; has no column &quot;Type&quot;. [table.column]');
     expect(renderDocument(md, source, { rules, forExport: true })).not.toContain('seqnotes-warnings');
   });
 });

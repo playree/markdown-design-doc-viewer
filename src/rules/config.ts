@@ -6,6 +6,7 @@
  */
 import type { Token } from 'markdown-it';
 import type { Translate } from '../shared/l10n';
+import { RENDERED_HTML } from '../markdown/htmlTags';
 import { frontMatterFields, frontMatterValues, type FrontMatterField } from '../markdown/markdownExtras';
 import { compilePattern, type RulePattern } from './regex';
 
@@ -385,7 +386,8 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
 
 /** The fields of the front matter of a document (with their 0-based lines in it), if it has one. */
 export function frontMatterOf(tokens: Token[]): { fields: FrontMatterField[]; firstLine: number } | undefined {
-  const token = tokens[0];
+  // The first token of the document, after those of a revision put before it (`renderDiff`).
+  const token = tokens.find((token) => !(token.type === 'html_block' && (token.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true));
   if (token?.type !== 'front_matter') {
     return undefined;
   }

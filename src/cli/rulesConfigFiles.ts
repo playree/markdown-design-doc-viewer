@@ -1,5 +1,5 @@
 import { readFileSync, realpathSync, statSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { UsageError } from './cliOptions';
 import { parseRulesConfig, RULES_CONFIG_FILE, unreadableRulesConfig, type RulesConfig } from '../rules/config';
 import { configSearchFolders } from '../rules/configSearch';
@@ -70,10 +70,14 @@ export class RulesConfigFiles {
     const name = rel && !rel.startsWith(`..${sep}`) && rel !== '..' && !isAbsolute(rel) ? rel.split(sep).join('/') : file;
     let config: RulesConfig;
     try {
+      // A symbolic link to another file is not read: its text could be shown in the messages.
+      if (this.config === undefined && basename(real) !== RULES_CONFIG_FILE) {
+        throw new Error('Not a file named .mdddrc.json.');
+      }
       config = parseRulesConfig(new TextDecoder('utf-8', { fatal: true }).decode(readFileSync(real)), name);
     } catch (error) {
       const reason = error instanceof TypeError ? undefined : error instanceof Error ? error.message : String(error);
-      config = unreadableRulesConfig(name, (t) => (reason === undefined ? t('It is not UTF-8 text.') : t('It cannot be read: {0}', reason)));
+      config = unreadableRulesConfig(name, (t) => (reason === undefined ? t('It is not UTF-8 text.') : t('It cannot be read: {0}', t(reason))));
     }
     this.configs.set(real, config);
     return config;

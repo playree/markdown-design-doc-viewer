@@ -71,6 +71,14 @@ describe('the rules configs of the command line', () => {
     expect(messagesOf(new RulesConfigFiles(join(cwd, 'docs'), undefined, cwd), join(cwd, 'outside', 'api', 'a.md'))).toEqual(['Write "docs" in the front matter.']);
   });
 
+  it('does not read a link to a file of another name', () => {
+    writeFileSync(join(cwd, 'secret.txt'), 'not for the messages');
+    symlinkSync(join(cwd, 'secret.txt'), join(cwd, 'docs', 'api', '.mdddrc.json'));
+    expect(messagesOf(new RulesConfigFiles(cwd, undefined, cwd), join(cwd, 'docs', 'api', 'a.md'))).toEqual([
+      'Rules config "docs/api/.mdddrc.json": It cannot be read: Not a file named .mdddrc.json.',
+    ]);
+  });
+
   it('does not go back to the config above when the nearest one is broken', () => {
     writeFileSync(join(cwd, 'docs', 'api', '.mdddrc.json'), '{ "rules": ');
     const issues = checkRules(md.parse('', {}), new RulesConfigFiles(cwd, undefined, cwd).configOf(join(cwd, 'docs', 'api', 'a.md')));
