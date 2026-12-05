@@ -14,7 +14,7 @@ import {
   setupDetailColumns,
   spanDetailColumnsForPrint,
 } from './details';
-import { markTabChanges, restoreTabs, setUpDiagramTabs, tabStates } from './diagramTabs';
+import { initTabs, markTabChanges, setUpDiagramTabs, tabStates } from './diagramTabs';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
@@ -577,7 +577,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
     restoreFolded(root, folded);
     restorePlain(root, plain);
-    restoreTabs(root, tabs);
+    initTabs(root, tabs);
     // A list of documents: its search and order are kept with the state, also when the list is shown again.
     const index = root.querySelector<HTMLElement>('.seqnotes-index');
     const input = index ? setUpIndexList(index, ctx.getState()?.indexList, (indexList) => ctx.setState({ ...ctx.getState()!, indexList })) : undefined;

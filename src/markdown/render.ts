@@ -485,15 +485,20 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
  */
 function tabLabels(group: DiagramInfo[], tokens: Token[], t: Translate): string[] {
   const labels = group.map((d) => diagramTitle(tokens[d.fenceIndex].content, d.kind as MermaidKind) ?? diagramKindName(d.kind as MermaidKind, t));
-  const counts = new Map<string, number>();
-  labels.forEach((label) => counts.set(label, (counts.get(label) ?? 0) + 1));
-  const seen = new Map<string, number>();
+  const repeated = new Set(labels.filter((label, i) => labels.indexOf(label) !== i));
+  const used = new Set(labels.filter((label) => !repeated.has(label)));
+  const next = new Map<string, number>();
   return labels.map((label) => {
-    if (counts.get(label)! < 2) {
+    if (!repeated.has(label)) {
       return label;
     }
-    const n = (seen.get(label) ?? 0) + 1;
-    seen.set(label, n);
+    // Not the label of another tab (`Flow 1` after `Flow`, `Flow`).
+    let n = next.get(label) ?? 1;
+    while (used.has(`${label} ${n}`)) {
+      n++;
+    }
+    next.set(label, n + 1);
+    used.add(`${label} ${n}`);
     return `${label} ${n}`;
   });
 }

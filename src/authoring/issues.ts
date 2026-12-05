@@ -42,6 +42,17 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
         severity: 'info',
       });
     }
+    for (const { heading, numbers } of numberMismatches(diagram, diagrams)) {
+      issues.push({
+        line: heading.line,
+        message: t(
+          'The number of heading "{0}" does not match the numbers of the arrows linked to it ({1}). Remove the number from the heading: autonumber shows the arrow numbers on it.',
+          heading.text,
+          numbers.join(', '),
+        ),
+        severity: 'info',
+      });
+    }
     // Without any link, the arrows are not marked as unlinked, so the diagram is reported once instead.
     // A diagram whose only arrows have broken `@ref`s is already reported by their warnings.
     if (diagram.messages.every((m) => !m.target)) {
@@ -65,17 +76,6 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
     }
     for (const row of diagram.rows.filter((r) => r.unlinked)) {
       issues.push({ line: row.line, message: rowWording(t).unlinked(row.item), severity: 'info' });
-    }
-    for (const { heading, numbers } of numberMismatches(diagram)) {
-      issues.push({
-        line: heading.line,
-        message: t(
-          'The number of heading "{0}" does not match the numbers of the arrows linked to it ({1}). Remove the number from the heading: autonumber shows the arrow numbers on it.',
-          heading.text,
-          numbers.join(', '),
-        ),
-        severity: 'info',
-      });
     }
   }
 

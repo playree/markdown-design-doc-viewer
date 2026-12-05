@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { collectIssues } from '../src/authoring/issues';
-import { refCandidates } from '../src/authoring/authoring';
+import { quickFixes, refCandidates } from '../src/authoring/authoring';
 import { diagramTitle } from '../src/diagrams/diagramTitle';
 import { renderDiff } from '../src/diff/diffRender';
 import { linkDiagrams } from '../src/markdown/linker';
@@ -80,6 +80,9 @@ describe('diagrams written one right after the other', () => {
     expect(html.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['注文の処理', '処理の流れ', 'Sequence diagram']);
     const twice = renderDocument(md, doc(...SEQUENCE, ...SEQUENCE, ...STEPS));
     expect(twice.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['Sequence diagram 1', 'Sequence diagram 2']);
+    const titledAs = (title: string): string[] => ['```mermaid', '---', `title: ${title}`, '---', '%% @link-headings', 'flowchart TD', 'A[注文を受け付ける]', '```'];
+    const clash = renderDocument(md, doc(...titledAs('流れ'), ...titledAs('流れ'), ...titledAs('流れ 1'), ...STEPS));
+    expect(clash.match(/<button [^>]+>[^<]+<\/button>/g)?.map((b) => b.replace(/<[^>]+>/g, ''))).toEqual(['流れ 2', '流れ 3', '流れ 1']);
   });
 
   it('stack the group when one of the diagrams is horizontal', () => {
@@ -109,6 +112,22 @@ describe('diagrams written one right after the other', () => {
     expect(candidates?.candidates.map((c) => c.text)).toEqual(['どこにもない', '注文を受け付ける', '在庫あり?', '在庫を引き当てる']);
   });
 
+  it('offer the steps the other diagram is linked to for an unlinked item', () => {
+    // The node 予備 of a flowchart after a sequence diagram that links all the steps.
+    const flowchart = ['```mermaid', '%% @link-headings', 'flowchart TD', '    A[注文を受け付ける]', '    B[予備]', '    A --> B', '```'];
+    const sequence = SEQUENCE.filter((line) => !line.includes('予備'));
+    const src = doc(...sequence, ...flowchart, '## 注文を受け付ける', '## 在庫を引き当てる');
+    const line = src.split('\n').indexOf('    B[予備]');
+    expect(quickFixes(md, src, line).map((f) => f.title)).toEqual(['Link to heading "在庫を引き当てる" with @ref', 'Add heading "予備" to the overview']);
+  });
+
+  it('check the numbers of the headings against the arrows of all the diagrams, once', () => {
+    const numbered = (...arrows: string[]): string[] => ['```mermaid', '%% @link-headings', 'sequenceDiagram', 'autonumber', ...arrows.map((a) => `A->>B: ${a}`), '```'];
+    const src = doc(...numbered('受付', '引当'), ...numbered('検証', '予備', '引当'), '## 1. 受付', '## 2. 引当', '## 検証', '## 予備');
+    const messages = collectIssues(md, src).filter((i) => i.message.startsWith('The number of heading'));
+    expect(messages.map((i) => i.message)).toEqual([expect.stringContaining('"2. 引当" does not match the numbers of the arrows linked to it (2, 3)')]);
+  });
+
   it('stay grouped in a comparison where a block between them was deleted', () => {
     const before = doc(...SEQUENCE, '', 'フローチャート:', '', ...FLOWCHART, '', ...STEPS);
     const after = doc(...SEQUENCE, '', ...FLOWCHART, '', ...STEPS);
@@ -126,6 +145,7 @@ describe('diagramTitle', () => {
     expect(diagramTitle('---\ntitle: "Order: flow"\nconfig:\n  title: no\n---\nflowchart TD', 'flowchart')).toBe('Order: flow');
     expect(diagramTitle("---\ntitle: 'It''s' # comment\n---\nflowchart TD", 'flowchart')).toBe("It's");
     expect(diagramTitle('---\ntitle: Plain # comment\n---\nerDiagram', 'er')).toBe('Plain');
+    expect(diagramTitle('---\ntitle: >\n  Folded\n---\nerDiagram', 'er')).toBeUndefined();
   });
 
   it('reads the title statement of a sequence diagram only', () => {

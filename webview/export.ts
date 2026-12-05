@@ -15,7 +15,7 @@ import {
   setupDetailColumns,
   type DetailState,
 } from './details';
-import { setUpDiagramTabs } from './diagramTabs';
+import { initTabs, setUpDiagramTabs } from './diagramTabs';
 import { setupDiffBar } from './diffBar';
 import { setupFootnotePopup } from './footnotePopup';
 import { setUpIndexList } from './indexList';
@@ -153,6 +153,7 @@ if (diffLabel !== undefined && diffStats !== undefined) {
 }
 
 // The diagrams written one right after the other, shown in tabs.
+initTabs(root);
 setUpDiagramTabs(root);
 
 // The list of the documents (index.html).

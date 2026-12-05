@@ -581,6 +581,11 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
   return { diagrams, warnings };
 }
 
+/** The diagrams of the group of `diagram` (found in `diagrams` by their ids), or `diagram` alone. */
+export function groupOf(diagram: DiagramInfo, diagrams: readonly DiagramInfo[]): DiagramInfo[] {
+  return diagram.group?.map((id) => diagrams.find((d) => d.id === id) ?? diagram).filter((d, i, all) => all.indexOf(d) === i) ?? [diagram];
+}
+
 /** A step heading numbered by hand (`### 3. Fetch user`) with a number other than that of an arrow linked to it. */
 export interface NumberMismatch {
   heading: OverviewHeading;
@@ -593,15 +598,20 @@ export interface NumberMismatch {
  * preview shows the arrow's number next to the heading's: the numbers drift apart as arrows are added or removed.
  * A heading with the very text of the arrow (or of its `%% @ref`), such as `2.0 Upgrade`, is not numbered by hand.
  */
-export function numberMismatches(diagram: DiagramInfo): NumberMismatch[] {
+export function numberMismatches(diagram: DiagramInfo, diagrams: readonly DiagramInfo[] = [diagram]): NumberMismatch[] {
+  // Those of a group, whose diagrams share the headings, with the first one.
+  if (diagram.group && diagram.group[0] !== diagram.id) {
+    return [];
+  }
+  const messages = groupOf(diagram, diagrams).flatMap((d) => d.messages);
   const text = new Map(diagram.headings.map((h) => [h.id, h.text]));
   const mismatched = new Set(
-    diagram.messages
+    messages
       .filter((m) => m.numberInHeading === false && normalizeLabel(m.ref ?? m.text) !== text.get(m.target!))
       .map((m) => m.target),
   );
   const numbersByHeading = new Map<string, number[]>();
-  for (const { target, number } of diagram.messages) {
+  for (const { target, number } of messages) {
     if (target !== undefined && number !== undefined && mismatched.has(target)) {
       const numbers = numbersByHeading.get(target);
       if (numbers) {

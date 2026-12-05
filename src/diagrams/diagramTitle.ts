@@ -2,6 +2,7 @@ import type { MermaidKind } from './diagramWording';
 import { skipFrontmatter } from './sequence';
 
 const FRONT_MATTER_TITLE_RE = /^\s*title\s*:\s*(.*?)\s*$/;
+const BLOCK_SCALAR_RE = /^[|>][-+0-9]*(?:\s+#.*)?$/;
 /** The `title` statement of a sequence diagram (`title Login` or `title: Login`). */
 const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)(.*?)\s*$/;
 
@@ -31,7 +32,8 @@ export function diagramTitle(source: string, kind: MermaidKind): string | undefi
     for (const line of lines.slice(first + 1, body - 1)) {
       // A key of the top level, not one of `config:`.
       const match = /^\S/.test(line) ? FRONT_MATTER_TITLE_RE.exec(line) : null;
-      const title = match && yamlText(match[1]).trim();
+      // Not a block scalar (`title: >` and the lines after it), which is not read.
+      const title = match && !BLOCK_SCALAR_RE.test(match[1]) && yamlText(match[1]).trim();
       if (title) {
         return title;
       }

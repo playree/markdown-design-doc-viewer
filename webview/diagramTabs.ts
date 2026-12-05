@@ -23,7 +23,10 @@ export function selectTab(pair: Element, index: number): void {
     return;
   }
   panels.forEach((panel, i) => panel.classList.toggle(SELECTED, i === index));
-  tabsOf(pair).forEach((tab, i) => tab.setAttribute('aria-selected', String(i === index)));
+  tabsOf(pair).forEach((tab, i) => {
+    tab.setAttribute('aria-selected', String(i === index));
+    tab.tabIndex = i === index ? 0 : -1;
+  });
 }
 
 /** The panel of a tab not selected that holds `el`, which is not displayed. */
@@ -76,32 +79,39 @@ export function markTabChanges(content: ParentNode): void {
 /** The tab selected in each group of `root`, with the labels of its tabs, to select it again in an update. */
 export interface TabState {
   labels: string;
+  count: number;
   selected: number;
 }
+
+const labelsOf = (pair: Element): string => tabsOf(pair).map((tab) => tab.textContent).join('\n');
 
 export function tabStates(root: ParentNode): TabState[] {
   return pairsOf(root).map((pair) => {
     const tabs = tabsOf(pair);
-    return { labels: tabs.map((tab) => tab.textContent).join('\n'), selected: Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true')) };
+    return { labels: labelsOf(pair), count: tabs.length, selected: Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true')) };
   });
 }
 
 /**
- * Selects again the tabs of `states` (`tabStates`) in the groups of `root`: in the group at the same place with the same
- * tabs, or else in the first other one with them, as when a group is added before.
+ * Selects a tab in each group of `root`: again that of `states` (`tabStates`) in the group at the same place with the
+ * same tabs, else in the first other one with them (as when a group is added before), else in the group at the same
+ * place with as many tabs (as when a title is being typed); otherwise the one the renderer selected. Only the tab selected
+ * is in the order of the Tab key: the arrow keys move between them.
  */
-export function restoreTabs(root: ParentNode, states: TabState[] | undefined): void {
-  if (!states?.length) {
-    return;
-  }
+export function initTabs(root: ParentNode, states?: TabState[]): void {
   const used = new Set<TabState>();
+  const take = (state: TabState | undefined): TabState | undefined => (state && !used.has(state) ? state : undefined);
   pairsOf(root).forEach((pair, i) => {
-    const labels = tabsOf(pair).map((tab) => tab.textContent).join('\n');
-    const state = states[i]?.labels === labels && !used.has(states[i]) ? states[i] : states.find((s) => s.labels === labels && !used.has(s));
+    const labels = labelsOf(pair);
+    const count = tabsOf(pair).length;
+    const state =
+      take(states?.[i]?.labels === labels ? states[i] : undefined) ??
+      take(states?.find((s) => s.labels === labels && !used.has(s))) ??
+      take(states?.[i]?.count === count ? states[i] : undefined);
     if (state) {
       used.add(state);
-      selectTab(pair, state.selected);
     }
+    selectTab(pair, state?.selected ?? Math.max(0, panelsOf(pair).findIndex((panel) => panel.classList.contains(SELECTED))));
   });
 }
 
