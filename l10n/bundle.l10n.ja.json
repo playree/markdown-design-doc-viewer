@@ -30,6 +30,7 @@
   "Link to heading \"{0}\" with @ref": "@ref で見出し「{0}」に紐付ける",
   "The number of heading \"{0}\" does not match the numbers of the arrows linked to it ({1}). Remove the number from the heading: autonumber shows the arrow numbers on it.": "見出し「{0}」の番号が、紐付いた矢印の番号（{1}）と合っていません。見出しから番号を外してください（autonumber で矢印の番号が表示されます）。",
   "Remove the number from the heading": "見出しの番号を外す",
+  "Remove the numbers from all mismatched headings": "番号の合わないすべての見出しから番号を外す",
   "autonumber {0} does not continue the numbers of the sequence diagram before it, whose next number is {1}.": "autonumber {0} が前のシーケンス図の番号の続きになっていません（続きの番号は {1}）。",
   "Change to autonumber {0}": "autonumber {0} に変更",
   "Number {0}": "番号 {0}",

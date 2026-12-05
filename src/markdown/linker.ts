@@ -538,14 +538,22 @@ export function numberMismatches(diagram: DiagramInfo): NumberMismatch[] {
       .filter((m) => m.numberInHeading === false && normalizeLabel(m.ref ?? m.text) !== text.get(m.target!))
       .map((m) => m.target),
   );
+  const numbersByHeading = new Map<string, number[]>();
+  for (const { target, number } of diagram.messages) {
+    if (target !== undefined && number !== undefined && mismatched.has(target)) {
+      const numbers = numbersByHeading.get(target);
+      if (numbers) {
+        numbers.push(number);
+      } else {
+        numbersByHeading.set(target, [number]);
+      }
+    }
+  }
   return diagram.headings
     .filter((h) => mismatched.has(h.id))
     .map((heading) => ({
       heading,
-      numbers: diagram.messages
-        .filter((m) => m.target === heading.id && m.number !== undefined)
-        .map((m) => m.number!)
-        .sort((a, b) => a - b),
+      numbers: (numbersByHeading.get(heading.id) ?? []).sort((a, b) => a - b),
     }));
 }
 
