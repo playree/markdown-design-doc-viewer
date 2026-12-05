@@ -23,6 +23,7 @@ interface Unit {
 
 interface Heading {
   level: number;
+  topLevel: boolean;
   /** As written, with its number and its Markdown. */
   source: string;
   /** Its text (without its Markdown), the name of a chapter without its number. */
@@ -43,24 +44,24 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     return config.errors.map((error) => ({ line: 0, severity: 'warning', rule: CONFIG_RULE, message: t('Rules config "{0}": {1}', config.name, error(t)) }));
   }
   const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
-  // In the order the rules apply: the severity of a pattern where it is written, then the table of its set.
-  // A pattern replaced by a later one of the same id loses its severity too, but not that of a table.
-  const severities = new Map<string, Severity>();
-  const ownSeverities = new Set<string>();
+  const patterns = new Map<string, PatternRule>();
   for (const set of sets) {
     for (const pattern of set.patterns) {
-      const rule = `pattern:${pattern.id}`;
-      if (pattern.severity) {
-        severities.set(rule, pattern.severity);
-        ownSeverities.add(rule);
-      } else if (ownSeverities.delete(rule)) {
-        severities.delete(rule);
+      // Keep the surviving pattern at the position of its last definition.
+      patterns.delete(pattern.id);
+      patterns.set(pattern.id, pattern);
+    }
+  }
+
+  // Apply the surviving patterns' own severities and each set's severity overrides in their original order.
+  const severities = new Map<string, Severity>();
+  for (const set of sets) {
+    for (const pattern of set.patterns) {
+      if (pattern.severity && patterns.get(pattern.id) === pattern) {
+        severities.set(`pattern:${pattern.id}`, pattern.severity);
       }
     }
-    set.severity.forEach((severity, rule) => {
-      severities.set(rule, severity);
-      ownSeverities.delete(rule);
-    });
+    set.severity.forEach((severity, rule) => severities.set(rule, severity));
   }
 
   const found: { line: number; rule: string; message: string }[] = [];
@@ -96,33 +97,54 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     }
   }
 
-  // Chapters: the headings of the document (not those in lists or quotes), checked by each set on its own.
   const headings: Heading[] = tokens.flatMap((token, i) =>
-    token.type === 'heading_open' && token.level === 0
-      ? [{ level: Number(token.tag.slice(1)), source: tokens[i + 1]?.content.trim() ?? '', text: headingText(tokens[i + 1]).trim(), line: token.map?.[0] ?? 0 }]
+    token.type === 'heading_open'
+      ? [{
+        level: Number(token.tag.slice(1)),
+        topLevel: token.level === 0,
+        source: tokens[i + 1]?.content.trim() ?? '',
+        text: headingText(tokens[i + 1]).trim(),
+        line: token.map?.[0] ?? 0,
+      }]
       : [],
   );
+  // Chapter rules use top-level headings. Patterns with scope 'headings' use all of them.
+  const topLevelHeadings = headings.filter((heading) => heading.topLevel);
   const chapterName = (heading: Heading): string => stripStepNumber(heading.text)?.text ?? heading.text;
   for (const set of sets) {
     if (!set.headings) {
       continue;
     }
     let previous: { line: number; name: string } | undefined;
+    const used = new Set<Heading>();
     for (const chapter of set.headings.chapters) {
       const name = chapter.text ?? chapter.pattern?.source ?? '';
-      const heading = headings.find(
-        (h) => h.level === chapter.level && (chapter.text !== undefined ? chapterName(h) === chapter.text : chapter.pattern?.find(chapterName(h)) !== undefined),
-      );
-      if (!heading) {
-        report(0, 'heading.chapter', t('No chapter "{0}" (a level {1} heading).', name, chapter.level));
-      } else if (set.headings.order && previous && heading.line < previous.line) {
-        report(heading.line, 'heading.order', t('Chapter "{0}" comes before chapter "{1}": move it after it.', name, previous.name));
+      const matches = (heading: Heading): boolean => {
+        if (heading.level !== chapter.level || used.has(heading)) {
+          return false;
+        }
+        const text = chapterName(heading);
+        return chapter.text !== undefined ? text === chapter.text : chapter.pattern?.find(text) !== undefined;
+      };
+      const previousLine = previous?.line ?? -1;
+      const heading = topLevelHeadings.find((heading) => heading.line > previousLine && matches(heading));
+      if (heading) {
+        if (set.headings.order) {
+          used.add(heading);
+          previous = { line: heading.line, name };
+        }
+        continue;
+      }
+      const earlier = previous && topLevelHeadings.find(matches);
+      if (earlier && previous) {
+        used.add(earlier);
+        report(earlier.line, 'heading.order', t('Chapter "{0}" comes before chapter "{1}": move it after it.', name, previous.name));
       } else {
-        previous = { line: heading.line, name };
+        report(0, 'heading.chapter', t('No chapter "{0}" (a level {1} heading).', name, chapter.level));
       }
     }
     for (const rule of set.headings.format) {
-      for (const heading of headings.filter((h) => h.level === rule.level && rule.pattern.find(h.source) === undefined)) {
+      for (const heading of topLevelHeadings.filter((h) => h.level === rule.level && rule.pattern.find(h.source) === undefined)) {
         report(heading.line, 'heading.pattern', rule.message ?? t('Heading "{0}" does not match {1}.', heading.source, rule.pattern.source));
       }
     }
@@ -144,12 +166,6 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
         nonEmpty: [...new Set([...known.nonEmpty, ...rule.nonEmpty])],
       });
     }
-  }
-  const patterns = new Map<string, PatternRule>();
-  for (const pattern of sets.flatMap((set) => set.patterns)) {
-    // Replacing the one of the same id, at its place.
-    patterns.delete(pattern.id);
-    patterns.set(pattern.id, pattern);
   }
   const scopes = new Set([...patterns.values()].map((pattern) => pattern.scope));
   const units: Record<PatternScope, Unit[]> = { body: [], basic: [], headings: headings.map(({ line, source }) => ({ line, text: source, detail: false })) };

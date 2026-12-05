@@ -62,13 +62,66 @@ function stripComment(s: string): string {
   return comment ? s.slice(0, comment.index).trimEnd() : s;
 }
 
+function flowListItemValue(item: string): string {
+  if (item.startsWith('"')) {
+    try {
+      return JSON.parse(item) as string;
+    } catch {
+      return unquote(item);
+    }
+  }
+  return item.startsWith("'") ? unquote(item).replace(/''/g, "'") : item;
+}
+
+/** Reads a single-line list of scalar items, keeping delimiters and comment characters inside quotes. */
+function flowListItems(source: string): string[] | undefined {
+  if (!source.startsWith('[')) {
+    return undefined;
+  }
+  const items: string[] = [];
+  let start = 1;
+  let quote = '';
+  for (let i = start; i < source.length; i++) {
+    const char = source[i];
+    if (quote) {
+      if ((quote === '"' && char === '\\') || (quote === "'" && char === "'" && source[i + 1] === "'")) {
+        i++;
+      } else if (char === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (i === start && char.trim() === '') {
+      start++;
+    } else if (i === start && (char === '"' || char === "'")) {
+      quote = char;
+    } else if (char === ',' || char === ']') {
+      const value = flowListItemValue(source.slice(start, i).trimEnd());
+      if (value !== '') {
+        items.push(value);
+      }
+      if (char === ']') {
+        return /^\s*(?:#.*)?$/.test(source.slice(i + 1)) ? items : undefined;
+      }
+      start = i + 1;
+    }
+  }
+  return undefined;
+}
+
 /** The value of a field as shown (`value`), with its items when it is a list. */
 function readField({ rest: raw, lines: fieldLines }: FrontMatterField): { value: string; items?: string[] } {
-  const rest = stripComment(raw);
   const lines = [...fieldLines];
   while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
     lines.pop();
   }
+  if (lines.length === 0) {
+    const items = flowListItems(raw);
+    if (items) {
+      return { value: items.join(', '), items };
+    }
+  }
+  const rest = stripComment(raw);
   const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length));
   const body = lines.map((l) => l.slice(indent));
   if (/^[|>][+-]?\d*$/.test(rest)) {
@@ -76,14 +129,6 @@ function readField({ rest: raw, lines: fieldLines }: FrontMatterField): { value:
   }
   if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
     const items = body.map((l) => unquote(stripComment(l.slice(1).trim())));
-    return { value: items.join(', '), items };
-  }
-  if (body.length === 0 && /^\[.*\]$/.test(rest)) {
-    const items = rest
-      .slice(1, -1)
-      .split(',')
-      .map((item) => unquote(item.trim()))
-      .filter((item) => item !== '');
     return { value: items.join(', '), items };
   }
   return { value: [unquote(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n') };

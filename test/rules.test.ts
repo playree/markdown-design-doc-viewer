@@ -98,6 +98,14 @@ describe('the rules config', () => {
     expect(checkRules(md.parse(source, {}), example)).toEqual([]);
   });
 
+  it.each(['README.md', 'README.ja.md'])('accepts the team rules example in %s as JSON', (file) => {
+    const readme = readFileSync(join(__dirname, '..', file), 'utf8');
+    const section = readme.split(/^## /m).find((section) => section.split('\n', 1)[0].includes('.mdddrc.json'));
+    const example = /^```(\w+)\r?\n([^]*?)^```/m.exec(section ?? '');
+    expect(example?.[1]).toBe('json');
+    expect(parseRulesConfig(example?.[2] ?? '', file).errors).toEqual([]);
+  });
+
   it('applies the schemas whose match the front matter matches, items of a list one by one', () => {
     const rules = config({
       schemas: [
@@ -138,6 +146,17 @@ describe('front matter rules', () => {
   it('reports a document without front matter on its first line', () => {
     expect(check('# A', { rules: { frontMatter: { required: ['title'] } } })).toEqual([[0, 'front-matter.required', 'Write "title" in the front matter.']]);
   });
+
+  it('checks quoted flow list items as individual values for enum, pattern and match', () => {
+    const source = doc('---', `status: ["needs, review", 'ready, with notes', approved] # status`, '---');
+    const statuses = ['needs, review', 'ready, with notes', 'approved'];
+    const data = {
+      rules: { frontMatter: { properties: { status: { enum: statuses, pattern: '^(needs, review|ready, with notes|approved)$' } } } },
+      schemas: [{ name: 'Review', match: { status: 'needs, review' } }, { name: 'Notes', match: { status: 'ready, with notes' } }],
+    };
+    expect(check(source, data)).toEqual([]);
+    expect(matchedSchemaNames(config(data), md.parse(source, {}))).toEqual(['Review', 'Notes']);
+  });
 });
 
 describe('chapter rules', () => {
@@ -157,6 +176,15 @@ describe('chapter rules', () => {
       [1, 'heading.order', 'Chapter "^Process" comes before chapter "Overview": move it after it.'],
     ]);
     expect(check(doc('## 1. Overview', '## (2) Process', '## ③ Errors'), { rules: { headings: { ...rules.rules.headings, format: [] } } })).toEqual([]);
+  });
+
+  it('finds a separate heading after the preceding chapter for an overlapping pattern', () => {
+    const data = { rules: { headings: { chapters: [{ level: 2, text: 'Process result' }, { level: 2, pattern: '^Process' }], order: true } } };
+    expect(check('## Process result', data)).toEqual([[0, 'heading.chapter', 'No chapter "^Process" (a level 2 heading).']]);
+    expect(check(doc('## Process notes', '## Process result', '## Process details'), data)).toEqual([]);
+    expect(check(doc('## Process notes', '## Process result'), data)).toEqual([
+      [0, 'heading.order', 'Chapter "^Process" comes before chapter "Process result": move it after it.'],
+    ]);
   });
 
   it('checks the form of the headings as written, with their numbers', () => {
@@ -302,6 +330,13 @@ describe('pattern rules', () => {
     expect(check(source, patterns('headings'))).toEqual([[0, 'pattern:code', '"`order`" matches the pattern "code".']]);
     expect(check('## 1. Title', { rules: { patterns: [{ id: 'number', pattern: '^\\d', scope: 'headings', message: 'No numbers.' }] } })).toEqual([[0, 'pattern:number', 'No numbers.']]);
   });
+
+  it('matches Markdown headings in lists and quotes', () => {
+    expect(check(doc('- ## Check `order`', '', '> ## Get `stock`', '', '> Use `api` here.'), patterns('headings'))).toEqual([
+      [0, 'pattern:code', '"`order`" matches the pattern "code".'],
+      [2, 'pattern:code', '"`stock`" matches the pattern "code".'],
+    ]);
+  });
 });
 
 describe('several schemas', () => {
@@ -353,6 +388,20 @@ describe('several schemas', () => {
     expect(checkRules(md.parse(source, {}), config(rules)).map(({ rule, severity }) => [rule, severity])).toEqual([
       ['pattern:fixme', 'info'],
       ['pattern:todo', 'warning'],
+    ]);
+  });
+
+  it('restores the latest severity by rule ID after replacing a pattern with its own severity', () => {
+    const data = {
+      rules: { severity: { 'pattern:todo': 'off', 'pattern:fixme': 'off' } },
+      schemas: [
+        { name: 'First', severity: { 'pattern:fixme': 'info' } },
+        { name: 'Second', patterns: [{ id: 'todo', pattern: 'TODO', severity: 'info' }, { id: 'fixme', pattern: 'FIXME', severity: 'warning' }] },
+        { name: 'Third', patterns: [{ id: 'todo', pattern: 'later' }, { id: 'fixme', pattern: 'now' }] },
+      ],
+    };
+    expect(checkRules(md.parse(source, {}), config(data))).toEqual([
+      { line: 6, rule: 'pattern:fixme', severity: 'info', message: '"now" matches the pattern "fixme".' },
     ]);
   });
 });
