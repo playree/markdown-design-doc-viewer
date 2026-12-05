@@ -180,6 +180,8 @@ describe('diagramTitle', () => {
     expect(diagramTitle('sequenceDiagram\n  title: Login', 'sequence')).toBe('Login');
     expect(diagramTitle('flowchart TD\n  title Login', 'flowchart')).toBeUndefined();
     expect(diagramTitle('sequenceDiagram\n  A->>B: title', 'sequence')).toBeUndefined();
+    expect(diagramTitle('sequenceDiagram\n  title Login; A->>B: Submit', 'sequence')).toBe('Login');
+    expect(diagramTitle('sequenceDiagram\n  title: Login # comment', 'sequence')).toBe('Login');
     expect(diagramTitle('---\ntitle: From YAML\n---\nsequenceDiagram\n  title First\n  TITLE: Last', 'sequence')).toBe('Last');
   });
 });
@@ -203,6 +205,7 @@ describe('tab selection restoration', () => {
     const renamed = { ...existing, labels: ['Calls', 'Decisions'], selected: 0 };
     const added = { ...existing, heading: 'Login', selected: 0 };
     expect(restoredTabIndexes([renamed, added], [existing])).toEqual([1, 0]);
+    expect(restoredTabIndexes([added, renamed], [existing])).toEqual([0, 1]);
   });
 
   it('keeps an unchanged group when reordering the tabs of another group with the same heading', () => {

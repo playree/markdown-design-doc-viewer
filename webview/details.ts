@@ -265,17 +265,14 @@ export function revealHidden(el: Element): void {
 
 /**
  * What shows `el` on the screen: itself, the summary of the outermost closed `<details>` that hides it (the bar of a
- * folded range of the detailed design, or one written in the document), the row of the folded column of the detailed
- * design it is in, or the tab of the hidden diagram it is in, which `revealHidden` opens.
+ * folded range of the detailed design, or one written in the document), the tab of the hidden diagram it is in, or the
+ * row of the folded column of the detailed design it is in, which `revealHidden` opens.
  */
 export function shownAt(el: Element): Element {
-  const tab = tabShownAt(el);
-  if (tab) {
-    return tab;
-  }
+  // A closed `<details>` hides the tabs in it too.
   const outer = closedAround(el).at(-1);
   if (outer) {
     return outer.querySelector(':scope > summary') ?? outer;
   }
-  return (foldedColumnsAround(el) && el.closest('tr')) ?? el;
+  return tabShownAt(el) ?? (foldedColumnsAround(el) && el.closest('tr')) ?? el;
 }

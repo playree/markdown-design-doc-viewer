@@ -2,8 +2,8 @@ import { JSON_SCHEMA, load } from 'js-yaml';
 import type { MermaidKind } from './diagramWording';
 import { skipFrontmatter } from './sequence';
 
-/** The `title` statement of a sequence diagram (`title Login` or `title: Login`). */
-const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)(.*?)\s*$/i;
+/** The `title` statement of a sequence diagram (`title Login` or `title: Login`), which ends at `;` or `#` as in Mermaid. */
+const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)([^#;]*)/i;
 
 function scalarTitle(value: unknown): string | undefined {
   if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {

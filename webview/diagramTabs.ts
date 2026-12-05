@@ -114,12 +114,20 @@ export function tabStates(root: ParentNode): DiagramTabState[] {
 export function restoredTabIndexes(groups: DiagramTabState[], states: DiagramTabState[]): number[] {
   const matches: (DiagramTabState | undefined)[] = groups.map(() => undefined);
   const used = new Set<DiagramTabState>();
+  const ambiguous = new Set([...duplicateHeadings(groups), ...duplicateHeadings(states)]);
+  // A state whose heading is that of another group not matched yet is kept for it: not given to this one by position or labels.
+  const keptForAnother = (group: DiagramTabState, state: DiagramTabState): boolean =>
+    state.heading !== undefined &&
+    state.heading !== group.heading &&
+    !ambiguous.has(state.heading) &&
+    groups.some((other, j) => !matches[j] && other !== group && other.heading === state.heading);
   const match = (accept: (group: DiagramTabState, state: DiagramTabState) => boolean, byPosition = false): void => {
     groups.forEach((group, i) => {
       if (matches[i]) {
         return;
       }
-      const candidate = (state: DiagramTabState | undefined): state is DiagramTabState => state !== undefined && !used.has(state) && accept(group, state);
+      const candidate = (state: DiagramTabState | undefined): state is DiagramTabState =>
+        state !== undefined && !used.has(state) && !keptForAnother(group, state) && accept(group, state);
       const state = byPosition ? states[i] : states.find(candidate);
       if (candidate(state)) {
         matches[i] = state;
@@ -130,7 +138,6 @@ export function restoredTabIndexes(groups: DiagramTabState[], states: DiagramTab
   const sameCount = (group: DiagramTabState, state: DiagramTabState): boolean => group.labels.length === state.labels.length;
   const sameLabels = (group: DiagramTabState, state: DiagramTabState): boolean => sameCount(group, state) && group.labels.every((label, i) => label === state.labels[i]);
   const sameHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && group.heading === state.heading;
-  const ambiguous = new Set([...duplicateHeadings(groups), ...duplicateHeadings(states)]);
   const sameUniqueHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && sameHeading(group, state) && !ambiguous.has(group.heading);
   match((group, state) => sameUniqueHeading(group, state) && sameLabels(group, state));
   match(sameLabels, true);
