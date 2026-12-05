@@ -1,7 +1,7 @@
 /**
  * Highlighting of the linked arrows / nodes and steps, shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
-import { HEADING_ID_PREFIX, slugify } from '../src/shared/slug';
+import { fragmentName, headingForFragment } from '../src/shared/slug';
 import { revealHidden } from './details';
 import { tableCellShownAt } from './tableTree';
 import type { ScrollHost } from './viewerContext';
@@ -158,16 +158,11 @@ export function elementById(root: Element, id: string): Element | null {
  * be written without it.
  */
 export function scrollToFragment(root: Element, href: string, scroll: ScrollHost): void {
-  let name = href.slice(1);
-  try {
-    name = decodeURIComponent(name);
-  } catch {
-    // keep the raw fragment
-  }
+  const name = fragmentName(href);
   const byId = (id: string): Element | null => elementById(root, id);
   // A footnote first: its id (`fn1`) may also be the slug of a heading.
   const raw = byId(name);
-  const target = (raw?.closest('.footnote-item, .footnote-ref') ? raw : null) ?? byId(HEADING_ID_PREFIX + name) ?? byId(HEADING_ID_PREFIX + slugify(name)) ?? raw;
+  const target = (raw?.closest('.footnote-item, .footnote-ref') ? raw : null) ?? headingForFragment(name, byId) ?? raw;
   if (target) {
     const visible = tableCellShownAt(target);
     revealHidden(visible);

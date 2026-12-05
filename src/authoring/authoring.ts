@@ -1,9 +1,10 @@
-import type { MarkdownIt } from 'markdown-it';
+import type { MarkdownIt, Token } from 'markdown-it';
 import { diagramWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
 import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
+import { fragmentName, headingForFragment } from '../shared/slug';
 
 /** A 0-based position in the Markdown document. */
 export interface Position {
@@ -224,34 +225,21 @@ function addHeadingFix(lines: string[], tokens: ReturnType<MarkdownIt['parse']>,
 }
 
 /**
- * Removes the number written at the start of a step heading (`### 3. Fetch user` → `### Fetch user`), so that the preview shows
- * the numbers of its arrows instead. Undefined when the number is not plain text at the start of the line (e.g. emphasized),
- * when another heading would have the text without the number, when an arrow or a `%% @ref` names the heading with its number,
- * or when the rest of the line would no longer be the heading (`(3) # Fetch user` of a setext heading).
+ * Removes a plain-text number from the start of a heading, provided the rest still parses as the same kind of heading.
  */
-function removeNumberFix(
+function removeNumberEdit(
   md: MarkdownIt,
   lines: string[],
-  tokens: ReturnType<MarkdownIt['parse']>,
-  diagram: DiagramInfo,
+  tokens: Token[],
   heading: OverviewHeading,
-  t: Translate,
-): QuickFix | undefined {
-  const shown = stripStepNumber(heading.text);
-  // Another heading with the text would take the links of this one.
-  if (!shown || diagram.headings.some((h) => h !== heading && (stripStepNumber(h.text)?.text ?? h.text) === shown.text)) {
-    return undefined;
-  }
-  // Linked by its text with the number, which removing it would break.
-  if (diagram.messages.some((m) => m.target === heading.id && normalizeLabel(m.ref ?? m.text) === heading.text)) {
-    return undefined;
-  }
+  number: string,
+): TextEdit | undefined {
   const source = lines[heading.line] ?? '';
   // The `#`s of an ATX heading, or the indent of the first line of a setext heading.
   const marker = /^ {0,3}(?:#{1,6}[ \t]+)?/.exec(source)![0];
   const rest = source.slice(marker.length);
   const written = stripStepNumber(rest);
-  if (!written || written.value !== shown.value) {
+  if (!written || written.value !== number) {
     return undefined;
   }
   // `stripStepNumber` trims the text it is given.
@@ -265,10 +253,79 @@ function removeNumberFix(
   if (reparsed[0]?.type !== 'heading_open' || reparsed[0].tag !== open.tag || reparsed[0].map?.[1] !== edited.length) {
     return undefined;
   }
-  return {
-    title: t('Remove the number from the heading'),
-    edit: { start: { line: heading.line, character: start }, end: { line: heading.line, character: end }, text: '' },
-  };
+  return { start: { line: heading.line, character: start }, end: { line: heading.line, character: end }, text: '' };
+}
+
+/** Checks heading text and explicit arrow names once per overview for all the removal candidates. */
+function numberRemovalEdits(md: MarkdownIt, lines: string[], tokens: Token[], diagram: DiagramInfo, headings: OverviewHeading[]): TextEdit[] {
+  const textById = new Map<string, string>();
+  const counts = new Map<string, number>();
+  for (const { id, text } of diagram.headings) {
+    textById.set(id, text);
+    const unnumbered = stripStepNumber(text)?.text ?? text;
+    counts.set(unnumbered, (counts.get(unnumbered) ?? 0) + 1);
+  }
+  const named = new Set<string>();
+  for (const { target, ref, text } of diagram.messages) {
+    if (target !== undefined && normalizeLabel(ref ?? text) === textById.get(target)) {
+      named.add(target);
+    }
+  }
+  const edits: TextEdit[] = [];
+  for (const heading of headings) {
+    const shown = stripStepNumber(heading.text);
+    if (!shown || counts.get(shown.text) !== 1 || named.has(heading.id)) {
+      continue;
+    }
+    const edit = removeNumberEdit(md, lines, tokens, heading, shown.value);
+    if (edit) {
+      edits.push(edit);
+    }
+  }
+  return edits;
+}
+
+/** Resolve Markdown fragment links to the source lines of their headings, which the edits leave in place. */
+function headingLinesById(tokens: Token[]): Map<string, number> {
+  const headings = new Map<string, number>();
+  for (const token of tokens) {
+    const id = token.type === 'heading_open' ? token.attrGet('id') : null;
+    if (id !== null && token.map) {
+      headings.set(String(id), token.map[0]);
+    }
+  }
+  return headings;
+}
+
+function preservesHeadingLinks(md: MarkdownIt, lines: string[], tokens: Token[], edits: Map<number, TextEdit>): boolean {
+  const fragments = new Set<string>();
+  for (const token of tokens) {
+    for (const child of token.children ?? []) {
+      const href = child.type === 'link_open' ? child.attrGet('href') : null;
+      if (typeof href === 'string' && href.startsWith('#')) {
+        fragments.add(fragmentName(href));
+      }
+    }
+  }
+  if (fragments.size === 0) {
+    return true;
+  }
+
+  const before = headingLinesById(tokens);
+  const resolve = (headings: Map<string, number>, name: string): number | undefined =>
+    headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
+  const changed = lines.map((line, index) => {
+    const edit = edits.get(index);
+    return edit ? line.slice(0, edit.start.character) + edit.text + line.slice(edit.end.character) : line;
+  });
+  const after = headingLinesById(md.parse(changed.join('\n'), {}));
+  for (const name of fragments) {
+    const original = resolve(before, name);
+    if (original !== undefined && resolve(after, name) !== original) {
+      return false;
+    }
+  }
+  return true;
 }
 
 /** Replaces the start number of the `autonumber <start>` of a sequence diagram that does not continue the one before it. */
@@ -293,8 +350,8 @@ function continueNumbersFix(lines: string[], diagram: DiagramInfo, t: Translate)
 /**
  * Fixes for the link problems reported on `line` by `collectIssues`: an arrow without a heading,
  * a `%% @ref` to a missing heading, a step heading without an arrow, a step heading numbered unlike its arrows and an
- * `autonumber <start>` that does not continue the numbers of the sequence diagram before it. A numbered heading whose
- * number can be removed also gets a fix that removes the numbers of all such headings of the document, when there are several.
+ * `autonumber <start>` that does not continue the numbers of the sequence diagram before it. When several heading numbers
+ * can be removed together without changing existing Markdown fragment links, a fix removes them all at once.
  */
 export function quickFixes(md: MarkdownIt, source: string, line: number, t: Translate = formatMessage): QuickFix[] {
   return quickFixesByLine(md, source, [line], t).get(line) ?? [];
@@ -305,31 +362,32 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   const sourceLines = source.split(/\r?\n/);
   const tokens = md.parse(source, {});
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
-  // The step headings numbered unlike their arrows, by line: found once for all the lines.
-  const mismatches = new Map(diagrams.flatMap((diagram) => numberMismatches(diagram).map(({ heading }) => [heading.line, { diagram, heading }] as const)));
-  // The numbers that can be removed, by line: all of them, when a line asks for one, for the fix that removes them all.
-  // Each fix checks the heading against the others without their numbers, so they can be applied together.
-  const removals = new Map<number, QuickFix>();
-  if (lines.some((line) => mismatches.has(line))) {
-    for (const [line, { diagram, heading }] of mismatches) {
-      const remove = removeNumberFix(md, sourceLines, tokens, diagram, heading, t);
-      if (remove) {
-        removals.set(line, remove);
+  const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram).map(({ heading }) => heading) }));
+  const requested = new Set(lines);
+  const removals = new Map<number, TextEdit>();
+  if (mismatches.some(({ headings }) => headings.some((heading) => requested.has(heading.line)))) {
+    for (const { diagram, headings } of mismatches) {
+      if (headings.length > 0) {
+        for (const edit of numberRemovalEdits(md, sourceLines, tokens, diagram, headings)) {
+          removals.set(edit.start.line, edit);
+        }
       }
     }
   }
   // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
-  const removeAllLine = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
+  const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
+  const removeAllLine = firstRemoval !== undefined && preservesHeadingLinks(md, sourceLines, tokens, removals) ? firstRemoval : undefined;
   const starts = new Map(diagrams.filter((d) => d.numbers?.expected !== undefined).map((d) => [d.numbers!.start!.line, d] as const));
   return new Map(
     lines.map((line) => {
       const fixes = fixesAt(sourceLines, tokens, diagrams, line, t);
-      const remove = removals.get(line);
-      const removeAll: QuickFix | undefined = remove && line === removeAllLine
+      const edit = removals.get(line);
+      const remove: QuickFix | undefined = edit && { title: t('Remove the number from the heading'), edit };
+      const removeAll: QuickFix | undefined = edit && line === removeAllLine
         ? {
             title: t('Remove the numbers from all mismatched headings'),
-            edit: remove.edit,
-            otherEdits: [...removals].filter(([other]) => other !== line).map(([, fix]) => fix.edit),
+            edit,
+            otherEdits: [...removals.values()].filter((other) => other !== edit),
           }
         : undefined;
       const start = starts.get(line);

@@ -5,7 +5,7 @@
  */
 import type { Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
-import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
+import { fragmentName, headingForFragment } from '../shared/slug';
 import { RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import type { DiagramInfo, LinkWarning } from './linker';
 
@@ -339,17 +339,12 @@ export function omitDetailRanges(
     if (!href.startsWith('#')) {
       return href;
     }
-    let name = href.slice(1);
-    try {
-      name = decodeURIComponent(name);
-    } catch {
-      // keep the raw fragment
-    }
+    const name = fragmentName(href);
     const footnoteId = footnoteIds?.get(name);
     if (footnoteId !== undefined) {
       return footnoteId === null ? null : footnoteId === name ? href : `#${footnoteId}`;
     }
-    const heading = headings.get(HEADING_ID_PREFIX + name) ?? headings.get(HEADING_ID_PREFIX + slugify(name)) ?? headings.get(name);
+    const heading = headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
     return heading === true ? null : href;
   };
   for (const [i, token] of tokens.entries()) {

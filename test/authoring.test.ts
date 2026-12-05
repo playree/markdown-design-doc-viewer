@@ -212,7 +212,7 @@ describe('quickFixes', () => {
       '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '    %% @ref 7. 二', '    B-->>A: 応答', '    A->>B: 三', '```',
       '', '## 3. 一', '', '## 7. 二', '', '## (5) 三',
       '', '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 応答', '    A->>B: 応答', '    A->>B: 四', '```',
-      '', '## 3. 応答', '', '## 4. 応答', '', '## 9. 四',
+      '', '## 3. 応答', '', '## 4. 応答', '', '## 9. 四', '', '[二](#7-二)',
     );
     expect(collectIssues(md, src).map((i) => i.line)).toEqual([11, 13, 15, 26, 28, 30]);
     const fixes = quickFixesByLine(md, src, [11, 13, 15, 26, 28, 30]);
@@ -230,6 +230,26 @@ describe('quickFixes', () => {
     // Only one number can be removed: its own fix does it.
     const one = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: 一', '    A->>B: 二', '```', '', '## 1. 一', '', '## 3. 二');
     expect(quickFixes(md, one, 10).map((f) => f.title)).toEqual(['Remove the number from the heading']);
+  });
+
+  it.each(['[Retry 1](#retry-1)', '[Retry 1](#sn-retry-1)', '[Retry 1][retry]\n\n[retry]: #Retry%201'])(
+    'withholds the bulk fix when %s would point to a different heading', (link) => {
+      const step = (number: number): string[] => [
+        '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '```', '', `## ${number}. Retry`, '',
+      ];
+      const src = doc(...step(7), ...step(8), '<!-- link-headings:end -->', '', '## Retry 1', '', link);
+      expect(collectIssues(md, src).map((i) => i.line)).toEqual([7, 16]);
+      for (const line of [7, 16]) {
+        expect(quickFixes(md, src, line).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
+      }
+    },
+  );
+
+  it('withholds the bulk fix when it would break a link to a heading whose number is removed', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
+      '## 7. Retry', '', '## 8. Cancel', '', '[Retry](#7-retry)');
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
   });
 
   it('changes the start number of autonumber to continue the sequence diagram before it', () => {
