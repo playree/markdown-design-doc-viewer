@@ -103,7 +103,7 @@ describe('diagrams written one right after the other', () => {
 
   it('stack the group when one of the diagrams is horizontal', () => {
     const horizontal = FLOWCHART.map((line) => line.replace('flowchart TD', 'flowchart LR'));
-    expect(renderDocument(md, doc(...SEQUENCE, ...horizontal, ...STEPS))).toContain('<div class="seqnotes-pair seqnotes-pair-stacked seqnotes-pair-tabs" data-diagram="0">');
+    expect(renderDocument(md, doc(...SEQUENCE, ...horizontal, ...STEPS))).toContain('<div class="seqnotes-pair seqnotes-pair-stacked seqnotes-pair-tabs" data-diagram="0" data-seqnotes-tab-heading="注文を受け付ける">');
   });
 
   it('report a heading no diagram of the group is linked to once', () => {
@@ -164,6 +164,8 @@ describe('diagramTitle', () => {
     expect(diagramTitle('---\ntitle: >-\n  Folded\n  title\n---\nerDiagram', 'er')).toBe('Folded title');
     expect(diagramTitle('---\n"title": |\n  First\n  Second\n---\nflowchart TD', 'flowchart')).toBe('First\nSecond');
     expect(diagramTitle('---\ntitle: [\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: [First, Second]\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: { name: Flow }\n---\nflowchart TD', 'flowchart')).toBeUndefined();
   });
 
   it('reads the title statement of a sequence diagram only', () => {
@@ -180,18 +182,25 @@ describe('tab selection restoration', () => {
     const existing = { labels: ['Calls', 'Branches'], selected: 0 };
     const added = { labels: ['New calls', 'New branches'], selected: 0 };
     expect(restoredTabIndexes([added, existing], [{ ...existing, selected: 1 }])).toEqual([0, 1]);
-    expect(restoredTabIndexes([{ ...added, heading: 'sn-start' }, { ...existing, heading: 'sn-start-1' }], [{ ...existing, heading: 'sn-start', selected: 1 }])).toEqual([0, 1]);
+    expect(restoredTabIndexes([{ ...added, heading: 'Start' }, { ...existing, heading: 'Start' }], [{ ...existing, heading: 'Start', selected: 1 }])).toEqual([0, 1]);
   });
 
   it('distinguishes groups with the same tab labels by their overview headings', () => {
-    const existing = { heading: 'sn-checkout', labels: ['Sequence diagram', 'Flowchart'], selected: 0 };
-    const added = { ...existing, heading: 'sn-login' };
+    const existing = { heading: 'Checkout', labels: ['Sequence diagram', 'Flowchart'], selected: 0 };
+    const added = { ...existing, heading: 'Login' };
     expect(restoredTabIndexes([added, existing], [{ ...existing, selected: 1 }])).toEqual([0, 1]);
+  });
+
+  it('matches a renamed group before assigning its old labels to a new group', () => {
+    const existing = { heading: 'Checkout', labels: ['Calls', 'Branches'], selected: 1 };
+    const renamed = { ...existing, labels: ['Calls', 'Decisions'], selected: 0 };
+    const added = { ...existing, heading: 'Login', selected: 0 };
+    expect(restoredTabIndexes([renamed, added], [existing])).toEqual([1, 0]);
   });
 
   it('keeps a renamed tab by position and a moved tab by label', () => {
     const previous = { labels: ['Calls', 'Branches'], selected: 1 };
     expect(restoredTabIndexes([{ labels: ['Calls', 'Decisions'], selected: 0 }], [previous])).toEqual([1]);
-    expect(restoredTabIndexes([{ heading: 'sn-start', labels: ['Branches', 'Calls'], selected: 1 }], [{ ...previous, heading: 'sn-start' }])).toEqual([0]);
+    expect(restoredTabIndexes([{ heading: 'Start', labels: ['Branches', 'Calls'], selected: 1 }], [{ ...previous, heading: 'Start' }])).toEqual([0]);
   });
 });

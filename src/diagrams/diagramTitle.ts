@@ -14,7 +14,12 @@ function frontMatterTitle(lines: string[], body: number): string | undefined {
     const parsed = load(yaml, { schema: JSON_SCHEMA });
     if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'title')) {
       const { title } = parsed as { title: unknown };
-      return title ? String(title).trim() || undefined : undefined;
+      if (typeof title === 'string') {
+        return title.trim() || undefined;
+      }
+      if ((typeof title === 'number' || typeof title === 'boolean') && title) {
+        return String(title);
+      }
     }
   } catch {
     // Mermaid reports invalid YAML when it renders the diagram.

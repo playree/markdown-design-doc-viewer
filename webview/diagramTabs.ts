@@ -16,7 +16,7 @@ const CHANGED = 'seqnotes-tab-changed';
 
 const tabsOf = (pair: Element): HTMLElement[] => Array.from(pair.querySelectorAll<HTMLElement>(`:scope > .seqnotes-seq-col > .seqnotes-diagram-tabs > .${TAB}`));
 const panelsOf = (pair: Element): HTMLElement[] => Array.from(pair.querySelectorAll<HTMLElement>(`:scope > .seqnotes-seq-col > .${PANEL}`));
-const pairsOf = (root: ParentNode): Element[] => Array.from(root.querySelectorAll('.seqnotes-pair-tabs'));
+const pairsOf = (root: ParentNode): HTMLElement[] => Array.from(root.querySelectorAll<HTMLElement>('.seqnotes-pair-tabs'));
 
 /** Shows the diagram of the tab at `index` of `pair`, and hides the others. */
 function selectTab(pair: Element, index: number, notify = true): void {
@@ -82,14 +82,27 @@ export function markTabChanges(content: ParentNode): void {
   }
 }
 
-function stateOf(pair: Element): DiagramTabState {
-  const heading = pair.querySelector(':scope > .seqnotes-overview-col :is(h1, h2, h3, h4, h5, h6)[id]:not([data-seqnotes-diff="deleted"])');
+function stateOf(pair: HTMLElement): DiagramTabState {
   const tabs = tabsOf(pair);
   return {
-    heading: heading?.id,
+    heading: pair.dataset.seqnotesTabHeading,
     labels: tabs.map((tab) => tab.textContent ?? ''),
     selected: Math.max(0, tabs.findIndex((tab) => tab.getAttribute('aria-selected') === 'true')),
   };
+}
+
+function duplicateHeadings(groups: DiagramTabState[]): Set<string> {
+  const seen = new Set<string>();
+  const duplicates = new Set<string>();
+  for (const { heading } of groups) {
+    if (heading !== undefined) {
+      if (seen.has(heading)) {
+        duplicates.add(heading);
+      }
+      seen.add(heading);
+    }
+  }
+  return duplicates;
 }
 
 /** The selected tab in each group, with the information needed to find it again after an update. */
@@ -117,10 +130,13 @@ export function restoredTabIndexes(groups: DiagramTabState[], states: DiagramTab
   const sameCount = (group: DiagramTabState, state: DiagramTabState): boolean => group.labels.length === state.labels.length;
   const sameLabels = (group: DiagramTabState, state: DiagramTabState): boolean => sameCount(group, state) && group.labels.every((label, i) => label === state.labels[i]);
   const sameHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && group.heading === state.heading;
+  const ambiguous = new Set([...duplicateHeadings(groups), ...duplicateHeadings(states)]);
+  const sameUniqueHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && sameHeading(group, state) && !ambiguous.has(group.heading);
   match((group, state) => sameHeading(group, state) && sameLabels(group, state));
+  match((group, state) => sameUniqueHeading(group, state) && group.labels.some((label) => state.labels.includes(label)));
   match(sameLabels, true);
   match(sameLabels);
-  match(sameHeading);
+  match(sameUniqueHeading);
   match(sameCount, true);
   return groups.map((group, i) => {
     const state = matches[i];
