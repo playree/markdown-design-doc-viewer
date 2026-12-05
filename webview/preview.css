@@ -931,6 +931,7 @@ text.seqnotes-flash { animation: seqnotes-text-flash 1.2s ease-out; }
 /*
  * Nodes (of flowcharts, ER diagrams and state diagrams): the outline of the shape, not what is inside the label,
  * and of an ER entity its name, not the rows of its attributes. mermaid's own styles use ids, hence !important.
+ * Labels are not made bold: they are sized to their text, so a bold one would be wrapped again or cut.
  */
 .seqnotes-node.seqnotes-linked .nodeLabel:not([class*="attribute-"] *) { text-decoration: underline dotted; }
 .seqnotes-node.seqnotes-active :is(rect, polygon, circle, ellipse, path, polyline):not(.label *, .divider *, [class^="row-rect"] *) {
@@ -939,9 +940,8 @@ text.seqnotes-flash { animation: seqnotes-text-flash 1.2s ease-out; }
 }
 .seqnotes-node.seqnotes-active .nodeLabel:not([class*="attribute-"] *) {
   color: var(--seqnotes-accent) !important;
-  font-weight: bold;
 }
-.seqnotes-node.seqnotes-active text { fill: var(--seqnotes-accent) !important; font-weight: bold; }
+.seqnotes-node.seqnotes-active text { fill: var(--seqnotes-accent) !important; }
 
 /*
  * Wireframes (webview/wireframe.ts): the page of the HTML in a frame, and over it a box for each part, with its number.
@@ -1151,9 +1151,7 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 .messageText.seqnotes-current { font-weight: bold; text-decoration: underline; }
 .seqnotes-msg.seqnotes-current:not(.seqnotes-hit, .messageText) { stroke-width: 3px !important; }
 .seqnotes-node.seqnotes-current :is(rect, polygon, circle, ellipse, path, polyline):not(.label *, .divider *, [class^="row-rect"] *) { stroke-width: 3px !important; }
-.seqnotes-node.seqnotes-current .nodeLabel:not([class*="attribute-"] *) { font-weight: bold; text-decoration: underline; }
-/* The title of a composite state is sized to its text, so a bold one would be cut. */
-.seqnotes-node.statediagram-cluster:is(.seqnotes-active, .seqnotes-current) .nodeLabel { font-weight: normal; }
+.seqnotes-node.seqnotes-current .nodeLabel:not([class*="attribute-"] *) { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- Table of contents */
 

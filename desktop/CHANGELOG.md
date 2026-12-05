@@ -5,6 +5,7 @@ The desktop app has its own version, apart from the extension and the command li
 ## Unreleased
 
 - Diagrams with `%% @link-headings` written one right after the other, such as a sequence diagram and a flowchart of the same process, are linked to the same steps after them and shown in tabs, also in exported files (printed one after the other). Headings no diagram of the group is linked to get a "not in diagrams" mark. See [Sequence diagrams and flowcharts in tabs](../README.md#sequence-diagrams-and-flowcharts-in-tabs).
+- A node of a flowchart, an ER diagram or a state diagram that is highlighted (when it or its step is hovered) no longer has its label in bold, which could wrap the label again or cut it.
 - The table of contents marks the headings whose sections have a TODO, an OMIT or a `change`, also in exported files. See [Finding open questions and omissions](../README.md#finding-open-questions-and-omissions).
 - The preview checks `src` IDs against local TSV or CSV source ledgers declared in `trace-sources`. Hover over a heading to see the matching process descriptions.
 
