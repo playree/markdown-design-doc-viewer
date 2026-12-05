@@ -1,10 +1,11 @@
 import markdownit, { type Env, type MarkdownIt, type Token } from 'markdown-it';
 import footnote from 'markdown-it-footnote';
 import { formatMessage, type Translate } from '../shared/l10n';
-import { diagramWording, noteJumpWording, rowWording } from '../diagrams/diagramWording';
+import { diagramKindName, diagramWording, groupWording, noteJumpWording, rowWording, type MermaidKind } from '../diagrams/diagramWording';
+import { diagramTitle } from '../diagrams/diagramTitle';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/sequenceWrap';
 import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
-import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
+import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type DiagramInfo, type DiagramKind } from './linker';
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
@@ -197,6 +198,7 @@ const mermaidSource = (content: string, env: RenderEnv | undefined): string =>
   wrapSequenceMessages(content, env?.messageWrapWidth ?? DEFAULT_MESSAGE_WRAP_WIDTH);
 
 function mermaidFence(md: MarkdownIt): void {
+  md.core.ruler.push('seqnotes_diagram_gaps', (state) => markDiagramGaps(state.tokens, state.src));
   const defaultFence = md.renderer.rules.fence!;
   md.renderer.rules.fence = (tokens, idx, options, env: RenderEnv | undefined, self) => {
     const token = tokens[idx];
@@ -358,8 +360,10 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
   for (const diagram of diagrams) {
     const fence = tokens[diagram.fenceIndex];
     fence.meta = { ...fence.meta, seqNotes: diagram };
-    const wording = diagramWording(diagram.kind, t);
-    for (const index of env.forExport ? [] : diagram.unlinkedHeadings) {
+    // The diagrams of a group share their headings, marked once.
+    const wording = diagram.group ? groupWording(t) : diagramWording(diagram.kind, t);
+    const marksHeadings = !env.forExport && (diagram.group === undefined || diagram.group[0] === diagram.id);
+    for (const index of marksHeadings ? diagram.unlinkedHeadings : []) {
       tokens[index].attrJoin('class', 'seqnotes-unlinked');
       const heading = tokens[index];
       const title = heading.attrGet('title');
@@ -434,23 +438,72 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
   }
 
   const ranges = numberRanges(diagrams, t);
+  const rangeHtml = (diagram: DiagramInfo): string => {
+    const range = ranges.get(diagram);
+    return range === undefined ? '' : `<div class="seqnotes-number-range">${escapeHtml(range)}</div>`;
+  };
   let pos = 0;
   for (const diagram of diagrams) {
-    if (!diagram.paired) {
+    // A group is laid out with its first diagram.
+    if (!diagram.paired || (diagram.group && diagram.group[0] !== diagram.id)) {
       continue;
     }
     html += render(pos, diagram.fenceIndex);
+    const group = diagram.group?.map((id) => diagrams[id]) ?? [diagram];
     // A horizontal diagram is too wide to be put beside its overview.
-    html += `<div class="seqnotes-pair${diagram.stacked ? ' seqnotes-pair-stacked' : ''}" data-diagram="${diagram.id}">`;
-    const range = ranges.get(diagram);
-    const rangeHtml = range === undefined ? '' : `<div class="seqnotes-number-range">${escapeHtml(range)}</div>`;
-    html += `<div class="seqnotes-seq-col">${rangeHtml}${render(diagram.fenceIndex, diagram.fenceIndex + 1)}</div>`;
-    html += `<div class="seqnotes-overview-col">${render(diagram.fenceIndex + 1, diagram.rangeEnd)}</div>`;
+    const stacked = group.some((d) => d.stacked);
+    const heading = diagram.tabHeading;
+    const tabHeading = heading ? ` data-seqnotes-tab-heading="${escapeHtml(heading)}"` : '';
+    html += `<div class="seqnotes-pair${stacked ? ' seqnotes-pair-stacked' : ''}${group.length > 1 ? ' seqnotes-pair-tabs' : ''}" data-diagram="${diagram.id}"${tabHeading}>`;
+    if (group.length > 1) {
+      const labels = tabLabels(group, tokens, t);
+      // The first tab is shown until the webview selects another one (webview/diagramTabs.ts).
+      html += '<div class="seqnotes-seq-col"><div class="seqnotes-diagram-tabs" role="tablist">';
+      html += labels
+        .map((label, i) => `<button type="button" class="seqnotes-diagram-tab" role="tab" aria-selected="${i === 0}">${escapeHtml(label)}</button>`)
+        .join('');
+      html += '</div>';
+      group.forEach((member, i) => {
+        // Up to the next diagram: the blocks of a revision deleted after it (`renderDiff`), if any.
+        const end = i + 1 < group.length ? group[i + 1].fenceIndex : member.fenceIndex + 1;
+        const selected = i === 0 ? ' seqnotes-tab-selected' : '';
+        html += `<div class="seqnotes-tab-panel${selected}" role="tabpanel" data-seqnotes-tab-label="${escapeHtml(labels[i])}">`;
+        html += `${rangeHtml(member)}${render(member.fenceIndex, end)}</div>`;
+      });
+      html += '</div>';
+    } else {
+      html += `<div class="seqnotes-seq-col">${rangeHtml(diagram)}${render(diagram.fenceIndex, diagram.fenceIndex + 1)}</div>`;
+    }
+    html += `<div class="seqnotes-overview-col">${render(diagram.overviewStart, diagram.rangeEnd)}</div>`;
     html += '</div>\n';
     pos = diagram.rangeEnd;
   }
   html += render(pos, tokens.length);
   return { html, omitted };
+}
+
+/**
+ * The labels of the tabs of the diagrams of a group: their titles, or else the names of their kinds, numbered when
+ * several of them have the same label.
+ */
+function tabLabels(group: DiagramInfo[], tokens: Token[], t: Translate): string[] {
+  const labels = group.map((d) => diagramTitle(tokens[d.fenceIndex].content, d.kind as MermaidKind) ?? diagramKindName(d.kind as MermaidKind, t));
+  const repeated = new Set(labels.filter((label, i) => labels.indexOf(label) !== i));
+  const used = new Set(labels.filter((label) => !repeated.has(label)));
+  const next = new Map<string, number>();
+  return labels.map((label) => {
+    if (!repeated.has(label)) {
+      return label;
+    }
+    // Not the label of another tab (`Flow 1` after `Flow`, `Flow`).
+    let n = next.get(label) ?? 1;
+    while (used.has(`${label} ${n}`)) {
+      n++;
+    }
+    next.set(label, n + 1);
+    used.add(`${label} ${n}`);
+    return `${label} ${n}`;
+  });
 }
 
 /**

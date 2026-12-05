@@ -332,5 +332,12 @@
   "\"<!-- detail -->\" is not closed. Write \"<!-- detail:end -->\" after the details, or put a heading right after it to fold its section.": "\"<!-- detail -->\" が閉じていません。詳細の後ろに \"<!-- detail:end -->\" を書くか、直後に見出しを置いてその節を畳んでください。",
   "Fold the detailed design from here to <!-- detail:end -->, or the section of the heading right after.": "ここから <!-- detail:end --> まで、または直後の見出しの節を、詳細設計として畳みます。",
   "Fold the detailed design, with the label shown on its bar.": "詳細設計を畳み、そのバーにラベルを表示します。",
-  "End the range of the detailed design.": "詳細設計の範囲を終えます。"
+  "End the range of the detailed design.": "詳細設計の範囲を終えます。",
+  "Sequence diagram": "シーケンス図",
+  "Flowchart": "フローチャート",
+  "ER diagram": "ER 図",
+  "State diagram": "状態遷移図",
+  "No item of the diagrams in the tabs is linked to this heading.": "タブのどの図の項目もこの見出しに紐付いていません。",
+  "not in diagrams": "図になし",
+  "No item of the diagrams in the tabs is linked to heading \"{0}\".": "タブのどの図の項目も見出し \"{0}\" に紐付いていません。"
 }

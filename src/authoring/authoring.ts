@@ -2,7 +2,7 @@ import type { MarkdownIt, Token } from 'markdown-it';
 import { diagramWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
-import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
+import { diagramKind, groupOf, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
 import { fragmentLinksOf, linkEditsFor, type FragmentLinks } from './fragmentLinks';
 
@@ -151,9 +151,18 @@ export function detailMarkerCompletions(
 
 const indentOf = (line: string): string => /^\s*/.exec(line)![0];
 
-/** Headings an unlinked arrow can be linked to: the unlinked steps, or any heading when nothing is linked yet. */
+/**
+ * Headings an unlinked arrow can be linked to: the unlinked steps, or any heading when nothing is linked yet. In a group,
+ * the steps no item of its own diagram is linked to, also those of the other diagrams, which share the headings.
+ */
 function linkableHeadings(diagram: DiagramInfo): OverviewHeading[] {
-  const headings = diagram.stepLevel === undefined ? diagram.headings : diagram.headings.filter((h) => diagram.unlinkedHeadings.includes(h.index));
+  const own = new Set(diagram.messages.map((m) => m.target));
+  const headings =
+    diagram.stepLevel === undefined
+      ? diagram.headings
+      : diagram.group
+        ? diagram.headings.filter((h) => h.level === diagram.stepLevel && !own.has(h.id))
+        : diagram.headings.filter((h) => diagram.unlinkedHeadings.includes(h.index));
   return headings.filter((h) => h.text !== '' && h.refTarget);
 }
 
@@ -259,7 +268,7 @@ function removeNumberEdit(
 }
 
 /** Checks heading text and explicit arrow names once per overview for all the removal candidates. */
-function numberRemovalEdits(md: MarkdownIt, lines: string[], tokens: Token[], diagram: DiagramInfo, headings: OverviewHeading[]): TextEdit[] {
+function numberRemovalEdits(md: MarkdownIt, lines: string[], tokens: Token[], diagram: DiagramInfo, group: DiagramInfo[], headings: OverviewHeading[]): TextEdit[] {
   const textById = new Map<string, string>();
   const counts = new Map<string, number>();
   for (const { id, text } of diagram.headings) {
@@ -268,7 +277,8 @@ function numberRemovalEdits(md: MarkdownIt, lines: string[], tokens: Token[], di
     counts.set(unnumbered, (counts.get(unnumbered) ?? 0) + 1);
   }
   const named = new Set<string>();
-  for (const { target, ref, text } of diagram.messages) {
+  // Those of all the diagrams of its group, which share the headings.
+  for (const { target, ref, text } of group.flatMap((d) => d.messages)) {
     if (target !== undefined && normalizeLabel(ref ?? text) === textById.get(target)) {
       named.add(target);
     }
@@ -323,13 +333,13 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   const referenceDefinitionLines: [number, number][] = [];
   const tokens = md.parse(source, { referenceDefinitionLines });
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
-  const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram).map(({ heading }) => heading) }));
+  const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram, diagrams).map(({ heading }) => heading) }));
   const requested = new Set(lines);
   const removals = new Map<number, TextEdit>();
   if (mismatches.some(({ headings }) => headings.some((heading) => requested.has(heading.line)))) {
     for (const { diagram, headings } of mismatches) {
       if (headings.length > 0) {
-        for (const edit of numberRemovalEdits(md, sourceLines, tokens, diagram, headings)) {
+        for (const edit of numberRemovalEdits(md, sourceLines, tokens, diagram, groupOf(diagram, diagrams), headings)) {
           removals.set(edit.start.line, edit);
         }
       }

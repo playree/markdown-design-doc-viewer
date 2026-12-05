@@ -94,6 +94,7 @@ A flowchart (`flowchart TD` / `graph TD`) can be linked instead of a sequence di
 - Define each step node with its label on a line of its own before writing the edges, so that a `%% @ref <heading text>` on the line just before it applies to that node.
 - Use `TD` (top to bottom) for flows with step descriptions. `LR` / `RL` flowcharts are shown above their steps, not beside them.
 - Edge labels (`-->|Yes|`) are not linked to headings.
+- For a process with many branches, you may write a flowchart of it right after its sequence diagram: two blocks with `%% @link-headings` and nothing but blank lines between them, before the step headings. The two diagrams share the steps and are shown in tabs. Name the tabs with a title in each diagram (the `title` statement of the sequence diagram, `title:` in the front matter of the flowchart, which comes before `%% @link-headings`). Label the nodes with the texts of the arrows of the same steps, and give the decisions (`B{Coupon valid?}`) headings of their own. A step heading needs a link from only one of the two diagrams.
 
 ## ER diagram and state diagram
 

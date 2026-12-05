@@ -1,5 +1,5 @@
 import type { MarkdownIt, Token } from 'markdown-it';
-import { diagramWording, rowWording } from '../diagrams/diagramWording';
+import { diagramWording, groupWording, rowWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { columnBoundaries, findDetailRanges } from '../markdown/detail';
 import { headingText, linkDiagrams, numberMismatches } from '../markdown/linker';
@@ -31,9 +31,30 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
   const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
 
   for (const diagram of diagrams.filter((d) => d.paired)) {
+    const wording = diagramWording(diagram.kind, t);
+    // Empty without any link. The diagrams of a group share their headings, reported once (also when the first one has no link).
+    const headingWording = diagram.group ? groupWording(t) : wording;
+    for (const index of diagram.group && diagram.group[0] !== diagram.id ? [] : diagram.unlinkedHeadings) {
+      const heading = normalizeLabel(headingText(tokens[index + 1]));
+      issues.push({
+        line: tokens[index].map?.[0] ?? 0,
+        message: headingWording.unlinkedHeading(heading),
+        severity: 'info',
+      });
+    }
+    for (const { heading, numbers } of numberMismatches(diagram, diagrams)) {
+      issues.push({
+        line: heading.line,
+        message: t(
+          'The number of heading "{0}" does not match the numbers of the arrows linked to it ({1}). Remove the number from the heading: autonumber shows the arrow numbers on it.',
+          heading.text,
+          numbers.join(', '),
+        ),
+        severity: 'info',
+      });
+    }
     // Without any link, the arrows are not marked as unlinked, so the diagram is reported once instead.
     // A diagram whose only arrows have broken `@ref`s is already reported by their warnings.
-    const wording = diagramWording(diagram.kind, t);
     if (diagram.messages.every((m) => !m.target)) {
       if (diagram.messages.some((m) => m.ref === undefined)) {
         issues.push({
@@ -53,27 +74,8 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
         severity: 'info',
       });
     }
-    for (const index of diagram.unlinkedHeadings) {
-      const heading = normalizeLabel(headingText(tokens[index + 1]));
-      issues.push({
-        line: tokens[index].map?.[0] ?? 0,
-        message: wording.unlinkedHeading(heading),
-        severity: 'info',
-      });
-    }
     for (const row of diagram.rows.filter((r) => r.unlinked)) {
       issues.push({ line: row.line, message: rowWording(t).unlinked(row.item), severity: 'info' });
-    }
-    for (const { heading, numbers } of numberMismatches(diagram)) {
-      issues.push({
-        line: heading.line,
-        message: t(
-          'The number of heading "{0}" does not match the numbers of the arrows linked to it ({1}). Remove the number from the heading: autonumber shows the arrow numbers on it.',
-          heading.text,
-          numbers.join(', '),
-        ),
-        severity: 'info',
-      });
     }
   }
 

@@ -5,6 +5,7 @@
  */
 import type { DiffView } from '../src/shared/protocol';
 import { revealHidden, shownAt } from './details';
+import { tabShownAt } from './diagramTabs';
 import { tableRowShownAt } from './tableTree';
 import type { ScrollHost } from './viewerContext';
 
@@ -116,8 +117,9 @@ export function setupDiffBar(root: HTMLElement, action: DiffBarAction, { contain
       const row = tableRowShownAt(el);
       const at = shownAt(row);
       // In a closed `<details>`, check the summary's boxes. Chromium may still give the hidden target its own boxes.
+      // A target in the diagram of a tab not selected is displayed when its tab is.
       const details = at.closest('details');
-      const displayed = at.getClientRects().length > 0 && (at === row || !details || displayedIn(row, details));
+      const displayed = at.getClientRects().length > 0 && (at === row || !details || displayedIn(tabShownAt(row) ?? row, details));
       return displayed ? [{ el, at }] : [];
     });
 

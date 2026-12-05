@@ -6,6 +6,7 @@ import { isErDiagram, parseErDiagram } from '../diagrams/erDiagram';
 import { isFlowchart, parseFlowchart } from '../diagrams/flowchart';
 import { isSequenceDiagram, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
 import { isStateDiagram, parseStateDiagram } from '../diagrams/stateDiagram';
+import { RENDERED_HTML } from './htmlTags';
 import { itemRows } from './tables';
 import { partNumber, sourcePath, wireframeOf, wireframeWarnings } from './wireframe';
 
@@ -101,8 +102,20 @@ export interface DiagramInfo {
   kind: DiagramKind;
   /** Token index of the mermaid fence, or of the wireframe. */
   fenceIndex: number;
+  /**
+   * Start of the overview range (token index): after the fence, or after the last diagram of its `group`. Only meaningful
+   * when `paired`.
+   */
+  overviewStart: number;
   /** Exclusive end of the overview range (token index). Only meaningful when `paired`. */
   rangeEnd: number;
+  /**
+   * The `id`s of the diagrams laid out with the same overview, in document order, when the diagram is one of several
+   * paired mermaid diagrams written one right after the other (`groupDiagrams`). Shown in tabs, they share the headings.
+   */
+  group?: number[];
+  /** The overview heading used to recognize the group again after an edit. */
+  tabHeading?: string;
   messages: LinkedMessage[];
   /**
    * Token indices of the top-level overview headings no message links to, at the level
@@ -224,7 +237,7 @@ function mermaidDiagram(token: Token, index: number, kind: MermaidKind, id: numb
   }
   const paired = markerLine !== undefined && token.level === 0;
   const stacked = nodes?.horizontal ?? false;
-  const diagram: DiagramInfo = { id, kind, fenceIndex: index, rangeEnd: index + 1, messages, unlinkedHeadings: [], headings: [], paired, stacked, rows: [] };
+  const diagram: DiagramInfo = { id, kind, fenceIndex: index, overviewStart: index + 1, rangeEnd: index + 1, messages, unlinkedHeadings: [], headings: [], paired, stacked, rows: [] };
   // Like `@ref`, not in a diagram inside a list or blockquote, for which the marker is reported.
   if (sequence && (markerLine === undefined || paired)) {
     Object.assign(diagram, noteJumps(sequence, markerLine !== undefined, translate, warnings));
@@ -386,7 +399,97 @@ function wireframeDiagram(token: Token, index: number, id: number, translate: Tr
     warnings.push({ line: options.line ?? line, message: diagramWording('wireframe', translate).markerNotTopLevel });
   }
   const paired = options.linkHeadings && token.level === 0;
-  return { id, kind: 'wireframe', fenceIndex: index, rangeEnd: index + 1, messages, unlinkedHeadings: [], headings: [], paired, stacked: options.stacked, rows: [] };
+  return { id, kind: 'wireframe', fenceIndex: index, overviewStart: index + 1, rangeEnd: index + 1, messages, unlinkedHeadings: [], headings: [], paired, stacked: options.stacked, rows: [] };
+}
+
+/** Records the blank lines before each fence. Reference and footnote definitions can disappear from the token stream. */
+export function markDiagramGaps(tokens: Token[], source: string): void {
+  let lines: string[] | undefined;
+  for (const token of tokens) {
+    if (token.level !== 0 || !token.map || !isMermaidFence(token)) {
+      continue;
+    }
+    lines ??= source.split('\n');
+    let gapStart = token.map[0];
+    while (gapStart > 0 && /^[ \t]*$/.test(lines[gapStart - 1])) {
+      gapStart--;
+    }
+    token.meta = { ...token.meta, diagramGapStart: gapStart };
+  }
+}
+
+/**
+ * The paired diagrams (in document order) grouped with those laid out with the same overview: mermaid diagrams written
+ * one right after the other (nothing but blank lines between them, or the blocks of a revision put there by
+ * `renderDiff`). A wireframe is never grouped.
+ */
+function groupDiagrams(tokens: Token[], paired: DiagramInfo[]): DiagramInfo[][] {
+  const groups: DiagramInfo[][] = [];
+  for (const diagram of paired) {
+    const group = groups[groups.length - 1];
+    const previous = group?.[group.length - 1];
+    if (previous && previous.kind !== 'wireframe' && diagram.kind !== 'wireframe' && diagramsAreAdjacent(tokens, previous.fenceIndex, diagram.fenceIndex)) {
+      group.push(diagram);
+    } else {
+      groups.push([diagram]);
+    }
+  }
+  return groups;
+}
+
+/** Both the current Markdown and its rendered tokens must be clear between the fences, apart from diff deletions. */
+function diagramsAreAdjacent(tokens: Token[], previous: number, next: number): boolean {
+  const previousEnd = tokens[previous].map?.[1];
+  const gapStart = tokens[next].meta?.diagramGapStart;
+  if (typeof gapStart === 'number' && previousEnd !== undefined && gapStart > previousEnd) {
+    return false;
+  }
+  return tokens.slice(previous + 1, next).every((t) => (t.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true);
+}
+
+/** Links the arrows / nodes (or parts) of `diagram` to the headings of its overview. */
+function linkItems(
+  diagram: DiagramInfo,
+  tokens: Token[],
+  headings: Map<string, string>,
+  numberedHeadings: Map<string, string[]>,
+  steps: Map<string, StepNumber>,
+  translate: Translate,
+  warnings: LinkWarning[],
+): void {
+  const wording = diagramWording(diagram.kind, translate);
+  if (diagram.kind === 'wireframe') {
+    linkParts(diagram, tokens, headings, numberedHeadings, steps, wording, warnings);
+  } else {
+    const reportedRefLines = new Set<number>();
+    for (const message of diagram.messages) {
+      const label = normalizeLabel(message.ref ?? message.text);
+      const number = message.number;
+      // Compared as numbers, so that `01.` matches arrow 1.
+      const numbered = numberedHeadings.get(label) ?? [];
+      // A return follows its call even when its number would match a different numbered heading.
+      const target = message.pairOf === undefined
+        ? headings.get(label) ?? numbered.find((id) => Number(steps.get(id)!.value) === number) ?? numbered[0]
+        : diagram.messages[message.pairOf].target;
+      if (target) {
+        message.target = target;
+        const step = steps.get(target);
+        if (step && number !== undefined) {
+          message.numberInHeading = Number(step.value) === number;
+        }
+      } else if (message.ref !== undefined) {
+        const line = message.refLine ?? message.line;
+        if (!reportedRefLines.has(line)) {
+          warnings.push({ line, message: wording.refNotFound(message.ref) });
+          reportedRefLines.add(line);
+        }
+      }
+    }
+  }
+
+  for (const anchor of diagram.anchors ?? []) {
+    anchor.firstTarget = diagram.messages.slice(anchor.firstMessage, anchor.endMessage).find((m) => m.target)?.target;
+  }
 }
 
 /**
@@ -423,9 +526,10 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
     }
   }
 
-  for (const diagram of diagrams.filter((d) => d.paired)) {
-    const index = diagram.fenceIndex;
-    let end = index + 1;
+  for (const group of groupDiagrams(tokens, diagrams.filter((d) => d.paired))) {
+    const last = group[group.length - 1];
+    const start = last.fenceIndex + 1;
+    let end = start;
     while (end < tokens.length) {
       const t = tokens[end];
       if (
@@ -438,19 +542,20 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
       }
       end++;
     }
-    diagram.rangeEnd = end;
 
     const headings = new Map<string, string>();
     // Numbered headings (`3. Fetch user`) by their text without the number, used when no heading matches exactly.
     const numberedHeadings = new Map<string, string[]>();
     const steps = new Map<string, StepNumber>();
-    const headingTokens = diagram.headings;
-    for (let i = index + 1; i < end; i++) {
+    const headingTokens: OverviewHeading[] = [];
+    let firstHeading: string | undefined;
+    for (let i = start; i < end; i++) {
       const t = tokens[i];
       const id = t.type === 'heading_open' ? t.attrGet('id') : null;
       if (id) {
         // Headings inside lists or blockquotes are not steps of the overview.
         const key = normalizeLabel(headingText(tokens[i + 1]));
+        firstHeading ??= key || undefined;
         if (t.level === 0) {
           headingTokens.push({ index: i, id: String(id), level: Number(t.tag.slice(1)), line: t.map?.[0] ?? 0, text: key, refTarget: !headings.has(key) });
         }
@@ -465,58 +570,47 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
       }
     }
 
-    const wording = diagramWording(diagram.kind, translate);
-    if (diagram.kind === 'wireframe') {
-      linkParts(diagram, tokens, headings, numberedHeadings, steps, wording, warnings);
-    } else {
-      const reportedRefLines = new Set<number>();
-      for (const message of diagram.messages) {
-        const label = normalizeLabel(message.ref ?? message.text);
-        const number = message.number;
-        // Compared as numbers, so that `01.` matches arrow 1.
-        const numbered = numberedHeadings.get(label) ?? [];
-        // A return follows its call even when its number would match a different numbered heading.
-        const target = message.pairOf === undefined
-          ? headings.get(label) ?? numbered.find((id) => Number(steps.get(id)!.value) === number) ?? numbered[0]
-          : diagram.messages[message.pairOf].target;
-        if (target) {
-          message.target = target;
-          const step = steps.get(target);
-          if (step && number !== undefined) {
-            message.numberInHeading = Number(step.value) === number;
-          }
-        } else if (message.ref !== undefined) {
-          const line = message.refLine ?? message.line;
-          if (!reportedRefLines.has(line)) {
-            warnings.push({ line, message: wording.refNotFound(message.ref) });
-            reportedRefLines.add(line);
-          }
-        }
+    for (const diagram of group) {
+      diagram.overviewStart = start;
+      diagram.rangeEnd = end;
+      diagram.headings = headingTokens;
+      if (group.length > 1) {
+        diagram.group = group.map((d) => d.id);
+        diagram.tabHeading = headingTokens[0]?.text || firstHeading;
       }
+      linkItems(diagram, tokens, headings, numberedHeadings, steps, translate, warnings);
     }
 
-    for (const anchor of diagram.anchors ?? []) {
-      anchor.firstTarget = diagram.messages.slice(anchor.firstMessage, anchor.endMessage).find((m) => m.target)?.target;
-    }
-
-    const targets = new Set(diagram.messages.map((m) => m.target).filter((t) => t !== undefined));
+    // The headings of a group are steps when an item of any of its diagrams is linked to them.
+    const targets = new Set(group.flatMap((d) => d.messages.map((m) => m.target)).filter((t) => t !== undefined));
     if (targets.size === 0) {
       continue;
     }
-    // A flowchart node without a label is not a step, like an arrow without a label.
-    for (const message of diagram.messages.filter((m) => !m.target && m.labeled !== false)) {
-      message.unlinked = true;
-    }
-    for (const row of diagram.rows.filter((r) => !r.target)) {
-      row.unlinked = true;
-    }
     const level = stepLevel(headingTokens.filter((h) => targets.has(h.id)).map((h) => h.level));
-    diagram.stepLevel = level;
-    diagram.unlinkedHeadings = headingTokens.filter((h) => h.level === level && !targets.has(h.id)).map((h) => h.index);
+    const unlinkedHeadings = headingTokens.filter((h) => h.level === level && !targets.has(h.id)).map((h) => h.index);
+    for (const diagram of group) {
+      diagram.stepLevel = level;
+      diagram.unlinkedHeadings = unlinkedHeadings;
+      // A diagram with no link at all is reported as a whole (`nothingLinked`), not item by item.
+      if (diagram.messages.some((m) => m.target)) {
+        // A flowchart node without a label is not a step, like an arrow without a label.
+        for (const message of diagram.messages.filter((m) => !m.target && m.labeled !== false)) {
+          message.unlinked = true;
+        }
+        for (const row of diagram.rows.filter((r) => !r.target)) {
+          row.unlinked = true;
+        }
+      }
+    }
   }
 
   warnings.sort((a, b) => a.line - b.line);
   return { diagrams, warnings };
+}
+
+/** The diagrams of the group of `diagram` (found in `diagrams` by their ids), or `diagram` alone. */
+export function groupOf(diagram: DiagramInfo, diagrams: readonly DiagramInfo[]): DiagramInfo[] {
+  return diagram.group?.map((id) => diagrams.find((d) => d.id === id) ?? diagram).filter((d, i, all) => all.indexOf(d) === i) ?? [diagram];
 }
 
 /** A step heading numbered by hand (`### 3. Fetch user`) with a number other than that of an arrow linked to it. */
@@ -531,15 +625,20 @@ export interface NumberMismatch {
  * preview shows the arrow's number next to the heading's: the numbers drift apart as arrows are added or removed.
  * A heading with the very text of the arrow (or of its `%% @ref`), such as `2.0 Upgrade`, is not numbered by hand.
  */
-export function numberMismatches(diagram: DiagramInfo): NumberMismatch[] {
+export function numberMismatches(diagram: DiagramInfo, diagrams: readonly DiagramInfo[] = [diagram]): NumberMismatch[] {
+  // Those of a group, whose diagrams share the headings, with the first one.
+  if (diagram.group && diagram.group[0] !== diagram.id) {
+    return [];
+  }
+  const messages = groupOf(diagram, diagrams).flatMap((d) => d.messages);
   const text = new Map(diagram.headings.map((h) => [h.id, h.text]));
   const mismatched = new Set(
-    diagram.messages
+    messages
       .filter((m) => m.numberInHeading === false && normalizeLabel(m.ref ?? m.text) !== text.get(m.target!))
       .map((m) => m.target),
   );
   const numbersByHeading = new Map<string, number[]>();
-  for (const { target, number } of diagram.messages) {
+  for (const { target, number } of messages) {
     if (target !== undefined && number !== undefined && mismatched.has(target)) {
       const numbers = numbersByHeading.get(target);
       if (numbers) {
@@ -592,7 +691,7 @@ function linkParts(
       warnings.push({ line: part.line, message: wording.refNotFound(part.ref) });
     }
   }
-  diagram.rows = itemRows(tokens, diagram.fenceIndex + 1, diagram.rangeEnd);
+  diagram.rows = itemRows(tokens, diagram.overviewStart, diagram.rangeEnd);
   for (const row of diagram.rows) {
     const number = partNumber(row.item);
     const part = number === undefined ? undefined : parts.get(number);

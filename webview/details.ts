@@ -3,6 +3,7 @@
  * and the columns of the detailed design of the tables (`detail=` in src/markdown/tables.ts), shown with a button in
  * their header: opened or folded all at once (the setting `showDetails`), and opened when what they hide is shown.
  */
+import { hiddenTabPanel, revealTab, tabShownAt } from './diagramTabs';
 import { revealTableRow } from './tableTree';
 
 export const DETAIL_SELECTOR = 'details.seqnotes-detail';
@@ -241,15 +242,19 @@ function closedAround(el: Element): HTMLDetailsElement[] {
 }
 
 /**
- * true when `el` is in a closed `<details>` (but not its summary), or in a folded column of the detailed design, and so
- * not displayed.
+ * true when `el` is in a closed `<details>` (but not its summary), in a folded column of the detailed design, or in the
+ * diagram of a tab not selected (webview/diagramTabs.ts), and so not displayed.
  */
 export function isHiddenByDetails(el: Element): boolean {
-  return closedAround(el).length > 0 || foldedColumnsAround(el) !== undefined;
+  return closedAround(el).length > 0 || foldedColumnsAround(el) !== undefined || hiddenTabPanel(el) !== undefined;
 }
 
-/** Opens the closed details, columns of the detailed design and table rows that hide `el`, so it can be scrolled to. */
+/**
+ * Opens the closed details, columns of the detailed design and table rows that hide `el`, and selects the tab of the
+ * diagram it is in, so it can be scrolled to.
+ */
 export function revealHidden(el: Element): void {
+  revealTab(el);
   closedAround(el).forEach((details) => (details.open = true));
   const table = foldedColumnsAround(el);
   if (table) {
@@ -260,13 +265,14 @@ export function revealHidden(el: Element): void {
 
 /**
  * What shows `el` on the screen: itself, the summary of the outermost closed `<details>` that hides it (the bar of a
- * folded range of the detailed design, or one written in the document), or the row of the folded column of the detailed
- * design it is in, which `revealHidden` opens.
+ * folded range of the detailed design, or one written in the document), the tab of the hidden diagram it is in, or the
+ * row of the folded column of the detailed design it is in, which `revealHidden` opens.
  */
 export function shownAt(el: Element): Element {
+  // A closed `<details>` hides the tabs in it too.
   const outer = closedAround(el).at(-1);
   if (outer) {
     return outer.querySelector(':scope > summary') ?? outer;
   }
-  return (foldedColumnsAround(el) && el.closest('tr')) ?? el;
+  return tabShownAt(el) ?? (foldedColumnsAround(el) && el.closest('tr')) ?? el;
 }
