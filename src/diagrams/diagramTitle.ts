@@ -5,6 +5,31 @@ import { skipFrontmatter } from './sequence';
 /** The `title` statement of a sequence diagram (`title Login` or `title: Login`). */
 const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)(.*?)\s*$/i;
 
+function scalarTitle(value: unknown): string | undefined {
+  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
+    return String(value);
+  }
+  return value === null ? '' : undefined;
+}
+
+/** Mermaid joins scalar list entries with commas. Keep the expansion bounded by the size of the YAML. */
+function listTitle(values: unknown[], maxLength: number): string | undefined {
+  const parts: string[] = [];
+  let length = values.length - 1;
+  for (const value of values) {
+    const part = scalarTitle(value);
+    if (part === undefined) {
+      return undefined;
+    }
+    length += part.length;
+    if (length > maxLength) {
+      return undefined;
+    }
+    parts.push(part);
+  }
+  return parts.join(',');
+}
+
 /** Reads the YAML with the same schema Mermaid uses to read its front matter. */
 function frontMatterTitle(lines: string[], body: number): string | undefined {
   const first = lines.findIndex((line) => line.trim() !== '');
@@ -14,12 +39,8 @@ function frontMatterTitle(lines: string[], body: number): string | undefined {
     const parsed = load(yaml, { schema: JSON_SCHEMA });
     if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'title')) {
       const { title } = parsed as { title: unknown };
-      if (typeof title === 'string') {
-        return title.trim() || undefined;
-      }
-      if ((typeof title === 'number' || typeof title === 'boolean') && title) {
-        return String(title);
-      }
+      const text = Array.isArray(title) ? listTitle(title, yaml.length) : title ? scalarTitle(title) : undefined;
+      return text?.trim() || undefined;
     }
   } catch {
     // Mermaid reports invalid YAML when it renders the diagram.

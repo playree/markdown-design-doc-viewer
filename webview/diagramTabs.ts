@@ -132,9 +132,10 @@ export function restoredTabIndexes(groups: DiagramTabState[], states: DiagramTab
   const sameHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && group.heading === state.heading;
   const ambiguous = new Set([...duplicateHeadings(groups), ...duplicateHeadings(states)]);
   const sameUniqueHeading = (group: DiagramTabState, state: DiagramTabState): boolean => group.heading !== undefined && sameHeading(group, state) && !ambiguous.has(group.heading);
+  match((group, state) => sameUniqueHeading(group, state) && sameLabels(group, state));
+  match(sameLabels, true);
   match((group, state) => sameHeading(group, state) && sameLabels(group, state));
   match((group, state) => sameUniqueHeading(group, state) && group.labels.some((label) => state.labels.includes(label)));
-  match(sameLabels, true);
   match(sameLabels);
   match(sameUniqueHeading);
   match(sameCount, true);

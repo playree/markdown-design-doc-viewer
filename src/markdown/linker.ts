@@ -114,6 +114,8 @@ export interface DiagramInfo {
    * paired mermaid diagrams written one right after the other (`groupDiagrams`). Shown in tabs, they share the headings.
    */
   group?: number[];
+  /** The overview heading used to recognize the group again after an edit. */
+  tabHeading?: string;
   messages: LinkedMessage[];
   /**
    * Token indices of the top-level overview headings no message links to, at the level
@@ -546,12 +548,14 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
     const numberedHeadings = new Map<string, string[]>();
     const steps = new Map<string, StepNumber>();
     const headingTokens: OverviewHeading[] = [];
+    let firstHeading: string | undefined;
     for (let i = start; i < end; i++) {
       const t = tokens[i];
       const id = t.type === 'heading_open' ? t.attrGet('id') : null;
       if (id) {
         // Headings inside lists or blockquotes are not steps of the overview.
         const key = normalizeLabel(headingText(tokens[i + 1]));
+        firstHeading ??= key || undefined;
         if (t.level === 0) {
           headingTokens.push({ index: i, id: String(id), level: Number(t.tag.slice(1)), line: t.map?.[0] ?? 0, text: key, refTarget: !headings.has(key) });
         }
@@ -572,6 +576,7 @@ export function linkDiagrams(tokens: Token[], translate: Translate = formatMessa
       diagram.headings = headingTokens;
       if (group.length > 1) {
         diagram.group = group.map((d) => d.id);
+        diagram.tabHeading = headingTokens[0]?.text || firstHeading;
       }
       linkItems(diagram, tokens, headings, numberedHeadings, steps, translate, warnings);
     }

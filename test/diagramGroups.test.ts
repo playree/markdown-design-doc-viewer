@@ -101,6 +101,12 @@ describe('diagrams written one right after the other', () => {
     expect(tabLabels(renderDocument(md, doc(...SEQUENCE, ...flowchart, ...STEPS)))).toEqual(['Sequence diagram', 'First\n---\nLast']);
   });
 
+  it('uses a quoted overview heading to identify a group without top-level headings', () => {
+    const heading = '注文を受け付ける';
+    const html = renderDocument(md, doc(...SEQUENCE, ...FLOWCHART, `> ## ${heading}`));
+    expect(html).toContain(`data-seqnotes-tab-heading="${heading}"`);
+  });
+
   it('stack the group when one of the diagrams is horizontal', () => {
     const horizontal = FLOWCHART.map((line) => line.replace('flowchart TD', 'flowchart LR'));
     expect(renderDocument(md, doc(...SEQUENCE, ...horizontal, ...STEPS))).toContain('<div class="seqnotes-pair seqnotes-pair-stacked seqnotes-pair-tabs" data-diagram="0" data-seqnotes-tab-heading="注文を受け付ける">');
@@ -164,7 +170,8 @@ describe('diagramTitle', () => {
     expect(diagramTitle('---\ntitle: >-\n  Folded\n  title\n---\nerDiagram', 'er')).toBe('Folded title');
     expect(diagramTitle('---\n"title": |\n  First\n  Second\n---\nflowchart TD', 'flowchart')).toBe('First\nSecond');
     expect(diagramTitle('---\ntitle: [\n---\nflowchart TD', 'flowchart')).toBeUndefined();
-    expect(diagramTitle('---\ntitle: [First, Second]\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: [First, Second]\n---\nflowchart TD', 'flowchart')).toBe('First,Second');
+    expect(diagramTitle('---\ntitle: [[First], Second]\n---\nflowchart TD', 'flowchart')).toBeUndefined();
     expect(diagramTitle('---\ntitle: { name: Flow }\n---\nflowchart TD', 'flowchart')).toBeUndefined();
   });
 
@@ -196,6 +203,20 @@ describe('tab selection restoration', () => {
     const renamed = { ...existing, labels: ['Calls', 'Decisions'], selected: 0 };
     const added = { ...existing, heading: 'Login', selected: 0 };
     expect(restoredTabIndexes([renamed, added], [existing])).toEqual([1, 0]);
+  });
+
+  it('keeps an unchanged group when reordering the tabs of another group with the same heading', () => {
+    const first = { heading: 'Start', labels: ['Sequence diagram', 'Flowchart'], selected: 1 };
+    const second = { ...first, labels: ['Flowchart', 'Sequence diagram'] };
+    const reordered = { ...second, selected: 0 };
+    expect(restoredTabIndexes([reordered, { ...second, selected: 0 }], [first, second])).toEqual([0, 1]);
+  });
+
+  it('prefers the unchanged tab order when an overview heading moves between groups', () => {
+    const first = { heading: 'Start', labels: ['Calls', 'Flowchart'], selected: 1 };
+    const second = { heading: 'Payment', labels: ['Flowchart', 'Events'], selected: 0 };
+    const edited = [{ ...first, heading: 'Checkout', selected: 0 }, { ...second, heading: 'Start' }];
+    expect(restoredTabIndexes(edited, [first, second])).toEqual([1, 0]);
   });
 
   it('keeps a renamed tab by position and a moved tab by label', () => {

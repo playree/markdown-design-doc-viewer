@@ -452,7 +452,7 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
     const group = diagram.group?.map((id) => diagrams[id]) ?? [diagram];
     // A horizontal diagram is too wide to be put beside its overview.
     const stacked = group.some((d) => d.stacked);
-    const heading = diagram.group && diagram.headings[0]?.text;
+    const heading = diagram.tabHeading;
     const tabHeading = heading ? ` data-seqnotes-tab-heading="${escapeHtml(heading)}"` : '';
     html += `<div class="seqnotes-pair${stacked ? ' seqnotes-pair-stacked' : ''}${group.length > 1 ? ' seqnotes-pair-tabs' : ''}" data-diagram="${diagram.id}"${tabHeading}>`;
     if (group.length > 1) {
