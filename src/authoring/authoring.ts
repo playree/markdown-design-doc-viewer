@@ -320,8 +320,8 @@ function preservesHeadingLinks(md: MarkdownIt, lines: string[], tokens: Token[],
   });
   const after = headingLinesById(md.parse(changed.join('\n'), {}));
   for (const name of fragments) {
-    const original = resolve(before, name);
-    if (original !== undefined && resolve(after, name) !== original) {
+    // Also a link that led to no heading, e.g. to an `id` written in HTML, which a heading without its number would take.
+    if (resolve(after, name) !== resolve(before, name)) {
       return false;
     }
   }

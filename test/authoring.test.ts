@@ -245,6 +245,13 @@ describe('quickFixes', () => {
     },
   );
 
+  it('withholds the bulk fix when a link to an id written in HTML would go to a heading', () => {
+    const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
+      '## 7. Retry', '', '## 8. Cancel', '', '<a id="retry"></a>', '', '[Retry](#retry)');
+    expect(collectIssues(md, src).map((i) => i.line)).toEqual([8, 10]);
+    expect(quickFixes(md, src, 10).map((fix) => fix.title)).toEqual(['Remove the number from the heading']);
+  });
+
   it('withholds the bulk fix when it would break a link to a heading whose number is removed', () => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
       '## 7. Retry', '', '## 8. Cancel', '', '[Retry](#7-retry)');
