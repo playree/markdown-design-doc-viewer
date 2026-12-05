@@ -309,7 +309,7 @@ describe('quickFixes', () => {
     '## 7. Retry', '', '<!-- link-headings:end -->', '', body,
   );
 
-  it.each(['<a href="&#35;7-retry">Retry</a>', '<a title="x > y" href="#7-retry">Retry</a>'])(
+  it.each(['<a href="&#35;7-retry">Retry</a>', '<a title="x > y" href="#7-retry">Retry</a>', '<textarea><!--</textarea><a href="#7-retry">Retry</a>'])(
     'withholds the fix when it would break the HTML link %s', (html) => {
       expect(quickFixes(md, retryDocument(html), 8)).toEqual([]);
     },
@@ -340,6 +340,16 @@ describe('quickFixes', () => {
     expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
       retryDocument(`[a][ref] [b][ref]\n\n${after}`).replace('## 7. Retry', '## Retry'),
     );
+  });
+
+  it.each([
+    ['> [Retry](#7-retry)', '> [Retry](#retry)'],
+    ['> [Retry](\n>   #7-retry)', '> [Retry](\n>   #retry)'],
+    ['> - [Retry](\n>   #7-retry)', '> - [Retry](\n>   #retry)'],
+  ])('rewrites the destination of a link in a block quote: %s', (before, after) => {
+    const source = retryDocument(before);
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(retryDocument(after).replace('## 7. Retry', '## Retry'));
   });
 
   it('does not confuse an existing fragment link with a marker for an image destination', () => {

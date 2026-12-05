@@ -48,6 +48,7 @@ const HTML_TAG_RE = /<!--[\s\S]*?(?:-->|$)|<(\/?)([A-Za-z][\w:-]*)(?=[\s/>])((?:
 const RAW_TEXT_RE = new RegExp(`^(?:${RAW_TEXT})$`, 'i');
 const CONTAINER_PREFIX_RE = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
 const QUOTE_PREFIX_RE = /^(?:[ \t]*>)*[ \t]*/;
+const QUOTE_PREFIX_STICKY_RE = /(?:[ \t]*>)*[ \t]*/y;
 const REFERENCE_LABEL_RE = /^\[(?:[^\\\]]|\\[\s\S])+\]:/;
 const FOOTNOTE_ID_RE = /^(?:fn\d+|fnref\d+(?::\d+)?)$/;
 const SITE_MARKER = '#mddv-link-site-';
@@ -103,17 +104,30 @@ function inspect(md: MarkdownIt, tokens: Token[]): FragmentDocument {
   let rawText: string | undefined;
 
   const readHtml = (html: string): void => {
-    for (const [, closing, tagName, attrs] of html.matchAll(HTML_TAG_RE)) {
-      if (!tagName) {
+    for (let pos = 0; pos < html.length; ) {
+      // The text of a raw text element (`<!--` too) ends at its closing tag only.
+      if (rawText) {
+        const close = new RegExp(`</${rawText}(?=[\\s/>])[^>]*>?`, 'gi');
+        close.lastIndex = pos;
+        const end = close.exec(html);
+        if (!end) {
+          return;
+        }
+        rawText = undefined;
+        pos = end.index + end[0].length;
+        continue;
+      }
+      HTML_TAG_RE.lastIndex = pos;
+      const match = HTML_TAG_RE.exec(html);
+      if (!match) {
+        return;
+      }
+      pos = match.index + match[0].length;
+      const [, closing, tagName, attrs] = match;
+      if (!tagName || closing) {
         continue;
       }
       const tag = tagName.toLowerCase();
-      if (rawText || closing) {
-        if (closing && tag === rawText) {
-          rawText = undefined;
-        }
-        continue;
-      }
       if (RAW_TEXT_RE.test(tag)) {
         rawText = tag;
       }
@@ -237,10 +251,9 @@ function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: num
         start++;
       }
       if (text[start] === '\n') {
-        start++;
-        while (text[start] === ' ' || text[start] === '\t') {
-          start++;
-        }
+        // The next line of a block quote starts with its `>`s.
+        QUOTE_PREFIX_STICKY_RE.lastIndex = start + 1;
+        start += 1 + QUOTE_PREFIX_STICKY_RE.exec(text)![0].length;
       }
       const found = candidate(md, text, start, toPosition);
       if (found) {
