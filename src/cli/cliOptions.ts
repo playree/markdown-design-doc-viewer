@@ -41,8 +41,11 @@ Options:
       --chrome <path>          Chrome or Chromium to render the diagrams with. Default: $CHROME_PATH, a Chromium of
                                the Playwright cache, or the Google Chrome installed on the system.
       --strict                 Fail when a document has a warning (a broken @ref, a misplaced marker, a note
-                               label defined twice or not found, table options that cannot be applied, or a selector
-                               of a wireframe part that matches nothing).
+                               label defined twice or not found, table options that cannot be applied, a selector
+                               of a wireframe part that matches nothing, or a rule of its .mdddrc.json).
+      --config <file>          Check the documents with the rules of this file, instead of the .mdddrc.json found
+                               from the folder of each document up to --root.
+      --no-config              Do not check the documents with the rules of a .mdddrc.json.
       --diff-base <rev>        Show the changes of each document since the git revision <rev> (a tag, a commit or a
                                branch), as the preview compares a document with a revision. Requires git.
       --index                  Also write index.html, a list of the exported documents, in --out-dir.
@@ -107,6 +110,11 @@ export interface ExportOptions {
   settings: ExportSettings;
   chrome?: string;
   strict: boolean;
+  /**
+   * The rules config (`.mdddrc.json`) to check the documents with (`--config`), or false not to check them (`--no-config`).
+   * By default, that of each document, found from its folder up to `root`.
+   */
+  config?: string | false;
   /** The git revision whose content each document is compared with (`--diff-base`). */
   diffBase?: string;
   /** Write a list of the documents (`indexPath`). */
@@ -183,6 +191,8 @@ export function parseCommandLine(args: string[], cwd: string): Command {
         'no-details': { type: 'boolean' },
         chrome: { type: 'string' },
         strict: { type: 'boolean' },
+        config: { type: 'string' },
+        'no-config': { type: 'boolean' },
         'diff-base': { type: 'string' },
         index: { type: 'boolean' },
         'index-title': { type: 'string' },
@@ -234,6 +244,12 @@ export function parseCommandLine(args: string[], cwd: string): Command {
   if (values['no-details'] && values['diff-base'] !== undefined) {
     throw new UsageError('--no-details cannot be used with --diff-base.');
   }
+  if (values.config !== undefined && values['no-config']) {
+    throw new UsageError('--config cannot be used with --no-config.');
+  }
+  if (values.config !== undefined && values.config.trim() === '') {
+    throw new UsageError('--config must be a file.');
+  }
   if (values.index && values['out-dir'] === undefined) {
     throw new UsageError('--index requires --out-dir.');
   }
@@ -264,6 +280,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
     },
     chrome: chromePath(values.chrome, cwd),
     strict: values.strict ?? false,
+    config: values['no-config'] ? false : values.config === undefined ? undefined : resolve(cwd, values.config),
     diffBase: values['diff-base'],
     index: values.index ?? false,
     indexTitle: values['index-title'],

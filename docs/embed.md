@@ -32,7 +32,7 @@ export function DesignDoc({ markdown }: { markdown: string }) {
 
 - **It needs a height**, which the viewer fills: it scrolls inside it.
 - Its props are the options below, with `className` and `style` for its element.
-- `readFile` and `resolveResource` render the document again when they change: keep them the same across renders (`useCallback`). The other callbacks may change freely.
+- `readFile`, `resolveResource` and an object of `config` render the document again when they change: keep them the same across renders (`useCallback`, `useMemo`). The other callbacks may change freely.
 - `lang` is read when the viewer is created: when it changes, the viewer is created again.
 - Its `ref` has `scrollToLine(line)` and `markLine(line)` (`DesignDocViewerHandle`).
 - `react.js` is a client component (`'use client'`), which the server components of Next.js can render: it shows the document in the browser.
@@ -67,6 +67,7 @@ viewer.destroy();
 | `documentId` | | Tells the documents apart: when it changes, the viewer shows another document, from its top. While it stays the same, an update keeps the scrolling, as when the document is edited. |
 | `baseUrl` | | The URL of the folder of the document, from which the paths of its images and wireframes are resolved (and the wireframes read with `fetch`, without `readFile`). |
 | `readFile` | `fetch` from `baseUrl` for wireframes | `(path) => Promise<string \| undefined>` reads wireframes (HTML and stylesheets) and source ledgers. Wireframe paths are decoded and relative to the document (or to the root with a leading `/`). Ledger paths are literal and relative to the document. Return undefined for disallowed or unreadable paths. Wireframes are cached while `readFile`, `baseUrl` and `documentId` stay the same, with failed reads retried. Source ledgers are read again each time the document renders and always require `readFile`. |
+| `config` | | The [rules of the team](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) the document is checked with: the contents of a `.mdddrc.json`, as an object or as its JSON text. The viewer does not look for the file. What breaks the rules is shown with the other warnings above the document (not the rules whose severity is `info`), and the errors of the rules themselves on its first line (rule `config`). Parsed again when it changes (an object by its identity). |
 | `resolveResource` | resolved from `baseUrl` | `(src) => string`: the URL of an image `src` of the document. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the viewer. Only read when the viewer is created. |
 | `theme` | `'auto'` | `'light'`, `'dark'`, or those of the system (`'auto'`). |

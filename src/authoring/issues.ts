@@ -7,12 +7,16 @@ import { normalizeLabel } from '../diagrams/sequence';
 import { tableWarnings } from '../markdown/tables';
 import { traceabilityOf } from '../markdown/traceability';
 import type { WireframeFiles } from '../markdown/wireframe';
+import { checkRules } from '../rules/check';
+import type { RulesConfig } from '../rules/config';
 
 export interface Issue {
   /** 0-based line in the Markdown document. */
   line: number;
   message: string;
   severity: 'warning' | 'info';
+  /** The rule of a `.mdddrc.json` it breaks (src/rules/config.ts `RULE_IDS`, `pattern:<id>`), shown with it. */
+  rule?: string;
 }
 
 /**
@@ -20,12 +24,15 @@ export interface Issue {
  * and the arrows and headings the preview marks as unlinked. Sorted by line. The parts of the wireframes are only
  * checked with their `wireframes` read by the host.
  */
-export function collectIssues(md: MarkdownIt, source: string, t: Translate = formatMessage, wireframes?: WireframeFiles): Issue[] {
-  return issuesOf(md.parse(source, { t, wireframes }), t);
+export function collectIssues(md: MarkdownIt, source: string, t: Translate = formatMessage, wireframes?: WireframeFiles, rules?: RulesConfig): Issue[] {
+  return issuesOf(md.parse(source, { t, wireframes }), t, rules);
 }
 
-/** `collectIssues` of a document parsed with `{ t, wireframes }` (or with its wireframes attached), which it does not change. */
-export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[] {
+/**
+ * `collectIssues` of a document parsed with `{ t, wireframes }` (or with its wireframes attached), which it does not change,
+ * with the problems by the `rules` of its `.mdddrc.json` read by the host.
+ */
+export function issuesOf(tokens: Token[], t: Translate = formatMessage, rules?: RulesConfig): Issue[] {
   const { diagrams, warnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
   const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
@@ -79,5 +86,5 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage): Issue[]
     }
   }
 
-  return issues.concat(traceabilityOf(tokens).issues).sort((a, b) => a.line - b.line);
+  return issues.concat(traceabilityOf(tokens).issues, checkRules(tokens, rules, t, details.ranges)).sort((a, b) => a.line - b.line);
 }

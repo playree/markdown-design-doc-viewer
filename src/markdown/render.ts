@@ -12,6 +12,8 @@ import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
 import { detailCells, tableOptions, tableWarnings } from './tables';
 import { traceability, traceabilityOf } from './traceability';
 import type { TraceSourceFiles } from './traceSources';
+import { checkRules } from '../rules/check';
+import type { RulesConfig } from '../rules/config';
 import { composeWireframe, sourcePath, WIREFRAME_TOKEN, wireframeOf, wireframes, type WireframeFiles } from './wireframe';
 
 export { HEADING_ID_PREFIX, slugify };
@@ -39,6 +41,8 @@ export type RenderEnv = Env & {
   wireframes?: WireframeFiles;
   /** Source ledgers read by the host, indexed by the paths declared in the front matter. */
   traceSources?: TraceSourceFiles;
+  /** The rules of the `.mdddrc.json` of the document, read by the host: what breaks them is warned of with the other warnings. */
+  rules?: RulesConfig;
   /**
    * Renders for an exported file: without what only helps the author (warnings, marks of missing links)
    * or the editor sync (source lines).
@@ -346,7 +350,10 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
   const traceWarnings = traceabilityOf(tokens).issues.filter((issue) => issue.severity === 'warning');
-  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings, ...traceWarnings].sort((a, b) => a.line - b.line);
+  const ruleWarnings = checkRules(tokens, env.rules, t, details.ranges)
+    .filter((issue) => issue.severity === 'warning')
+    .map((issue) => ({ line: issue.line, message: `${issue.message} [${issue.rule}]` }));
+  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings, ...traceWarnings, ...ruleWarnings].sort((a, b) => a.line - b.line);
   // Found in the whole document, as the warnings and links are: what is left out does not change them.
   const omitted = env.omitDetails
     ? omitDetailRanges(

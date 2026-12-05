@@ -60,6 +60,12 @@
     "onWebviewPanel:mdDesignDoc.designDocs"
   ],
   "contributes": {
+    "jsonValidation": [
+      {
+        "fileMatch": ".mdddrc.json",
+        "url": "./schemas/mdddrc.schema.json"
+      }
+    ],
     "chatSkills": [
       {
         "path": "./dist/skill/markdown-design-doc/SKILL.md"
@@ -518,6 +524,7 @@
     "markdown-it-footnote": "^4.0.0",
     "mermaid": "^12.3.0",
     "pngjs": "^7.0.0",
+    "re2js": "^2.10.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.3",

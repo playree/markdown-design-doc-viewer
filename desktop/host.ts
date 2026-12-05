@@ -21,6 +21,7 @@ import { createMarkdown, escapeHtml, renderTokens, type RenderEnv } from '../src
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
 import { attachTraceSources, traceSourcePaths } from '../src/markdown/traceability';
 import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSources';
+import { parseRulesConfig, unreadableRulesConfig, type RulesConfig } from '../src/rules/config';
 import type { FolderTree } from './folderTree';
 import { lang, t } from './l10n';
 import { isInside, isMarkdownPath, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from './paths';
@@ -166,6 +167,22 @@ function readTraceSources(doc: OpenedDocument, paths: string[]): Promise<TraceSo
   return loadTraceSources(paths, (path) => invoke<string>('read_trace_source', { path: resolveDocumentPath(doc.dir, path) }));
 }
 
+/** The nearest `.mdddrc.json` of the window's document (`read_rules_config`), read again at each render. */
+async function readRulesConfig(doc: OpenedDocument): Promise<RulesConfig | undefined> {
+  const file = await invoke<{ path: string; text?: string; error?: string } | null>('read_rules_config').catch(() => null);
+  if (!file) {
+    return undefined;
+  }
+  // Shown relative to the document.
+  const link = relativeLink(doc.path, file.path);
+  const name = link.startsWith('file:') ? file.path : decodeURIComponent(link);
+  if (file.text === undefined) {
+    const error = file.error ?? '';
+    return unreadableRulesConfig(name, (tr) => (error === 'The file is not UTF-8 text.' ? tr('It is not UTF-8 text.') : tr('It cannot be read: {0}', tr(error))));
+  }
+  return parseRulesConfig(file.text, name);
+}
+
 async function renderNow(): Promise<void> {
   if (ready && listShown) {
     await renderDesignDocs();
@@ -198,9 +215,10 @@ async function renderNow(): Promise<void> {
   // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
   const env: RenderEnv = { ...base };
   const tokens = md.parse(doc.text, env);
-  const [wireframes, traceSources] = await Promise.all([
+  const [wireframes, traceSources, rules] = await Promise.all([
     readWireframes(doc, wireframeSources(tokens)),
     readTraceSources(doc, traceSourcePaths(tokens)),
+    readRulesConfig(doc),
   ]);
   // Also the changes of the file made meanwhile.
   const compared = comparison?.path === doc.path ? comparison : undefined;
@@ -208,13 +226,13 @@ async function renderNow(): Promise<void> {
   let diff: DiffView | undefined;
   if (compared) {
     // Parsed again with the revision, with an env of its own (the footnotes of a parse are kept in it).
-    const result = renderDiff(md, compared.source, doc.text, { ...base, wireframes, traceSources });
+    const result = renderDiff(md, compared.source, doc.text, { ...base, wireframes, traceSources, rules });
     html = result.html;
     diff = { label: compared.label, old: result.old, stats: result.stats };
   } else {
     attachWireframes(md, tokens, wireframes);
     attachTraceSources(tokens, traceSources, t);
-    html = renderTokens(md, tokens, { ...env, wireframes });
+    html = renderTokens(md, tokens, { ...env, wireframes, rules });
   }
   if (images.length > 0) {
     // The asset protocol serves only the files allowed by the app.

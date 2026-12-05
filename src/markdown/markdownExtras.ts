@@ -29,7 +29,7 @@ export interface FrontMatterEntry {
   value: string;
 }
 
-interface FrontMatterField {
+export interface FrontMatterField {
   key: string;
   line: number;
   rest: string;
@@ -62,36 +62,46 @@ function stripComment(s: string): string {
   return comment ? s.slice(0, comment.index).trimEnd() : s;
 }
 
+/** The value of a field as shown (`value`), with its items when it is a list. */
+function readField({ rest: raw, lines: fieldLines }: FrontMatterField): { value: string; items?: string[] } {
+  const rest = stripComment(raw);
+  const lines = [...fieldLines];
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
+    lines.pop();
+  }
+  const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length));
+  const body = lines.map((l) => l.slice(indent));
+  if (/^[|>][+-]?\d*$/.test(rest)) {
+    return { value: body.join(rest.startsWith('>') ? ' ' : '\n') };
+  }
+  if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
+    const items = body.map((l) => unquote(stripComment(l.slice(1).trim())));
+    return { value: items.join(', '), items };
+  }
+  if (body.length === 0 && /^\[.*\]$/.test(rest)) {
+    const items = rest
+      .slice(1, -1)
+      .split(',')
+      .map((item) => unquote(item.trim()))
+      .filter((item) => item !== '');
+    return { value: items.join(', '), items };
+  }
+  return { value: [unquote(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n') };
+}
+
 /**
  * Reads the top-level `key: value` entries of a YAML front matter block, without a YAML parser:
  * the lines that follow a key (indented or not) are its value. A list (`- item` or `[a, b]`) is joined
  * with commas, a block scalar (`|`, `>`) and other nested values keep their lines.
  */
 export function parseFrontMatter(yaml: string): FrontMatterEntry[] {
-  return frontMatterFields(yaml).map(({ key, rest: raw, lines }) => {
-    const rest = stripComment(raw);
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
-      lines.pop();
-    }
-    const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length));
-    const body = lines.map((l) => l.slice(indent));
-    let value: string;
-    if (/^[|>][+-]?\d*$/.test(rest)) {
-      value = body.join(rest.startsWith('>') ? ' ' : '\n');
-    } else if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
-      value = body.map((l) => unquote(stripComment(l.slice(1).trim()))).join(', ');
-    } else if (body.length === 0 && /^\[.*\]$/.test(rest)) {
-      value = rest
-        .slice(1, -1)
-        .split(',')
-        .map((item) => unquote(item.trim()))
-        .filter((item) => item !== '')
-        .join(', ');
-    } else {
-      value = [unquote(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n');
-    }
-    return { key, value };
-  });
+  return frontMatterFields(yaml).map((field) => ({ key: field.key, value: readField(field).value }));
+}
+
+/** The values of a field: the items of a list, or its value; none when it is empty (a template not filled in yet). */
+export function frontMatterValues(field: FrontMatterField): string[] {
+  const { value, items } = readField(field);
+  return (items ?? [value]).filter((item) => item.trim() !== '');
 }
 
 /** The value of `key`, or undefined when it is missing or empty (a template not filled in yet). */

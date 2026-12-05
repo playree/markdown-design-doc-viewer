@@ -95,7 +95,7 @@ export class DiagnosticsManager implements vscode.Disposable {
       this.wireframeWatchers.set(key, watcher);
     }
     watcher.watch(analysis.dependencies);
-    const diagnostics = issuesOf(analysis.tokens, vscode.l10n.t).map((issue) => {
+    const diagnostics = issuesOf(analysis.tokens, vscode.l10n.t, analysis.rules).map((issue) => {
       const line = Math.min(issue.line, document.lineCount - 1);
       const diagnostic = new vscode.Diagnostic(
         document.lineAt(line).range,
@@ -103,6 +103,9 @@ export class DiagnosticsManager implements vscode.Disposable {
         issue.severity === 'warning' ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Information,
       );
       diagnostic.source = DIAGNOSTIC_SOURCE;
+      if (issue.rule) {
+        diagnostic.code = issue.rule;
+      }
       return diagnostic;
     });
     this.collection.set(document.uri, diagnostics);

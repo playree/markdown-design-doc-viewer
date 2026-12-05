@@ -1,0 +1,357 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import ja from '../l10n/bundle.l10n.ja.json';
+import { issuesOf } from '../src/authoring/issues';
+import { renderDiff } from '../src/diff/diffRender';
+import { createMarkdown, renderDocument } from '../src/markdown/render';
+import { checkRules } from '../src/rules/check';
+import { CONFIG_KEYS, matchedSchemaNames, parseRulesConfig } from '../src/rules/config';
+import { compilePattern } from '../src/rules/regex';
+import { translatorFor } from '../src/shared/l10n';
+
+const md = createMarkdown();
+const doc = (...lines: string[]): string => lines.join('\n');
+const config = (data: object): ReturnType<typeof parseRulesConfig> => parseRulesConfig(data, '.mdddrc.json');
+/** The issues by the rules, as [line, rule, message]. */
+const check = (source: string, data: object): [number, string | undefined, string][] =>
+  checkRules(md.parse(source, {}), config(data)).map((issue) => [issue.line, issue.rule, issue.message]);
+const rulesOf = (source: string, data: object): (string | undefined)[] => check(source, data).map(([, rule]) => rule);
+
+describe('regular expressions', () => {
+  it('matches with RE2 and rejects what RE2 does not have', () => {
+    const pattern = compilePattern('`[^`]+`');
+    expect('error' in pattern ? undefined : pattern.find('a `b` c')).toBe('`b`');
+    for (const source of ['a(?=b)', '(?<=a)b', '(a)\\1', '[']) {
+      expect(compilePattern(source)).toEqual({ error: expect.any(String) });
+    }
+  });
+});
+
+describe('the rules config', () => {
+  it('reports its errors on the first line as config warnings, without applying any rule', () => {
+    const source = doc('# Title', '', 'Text');
+    expect(checkRules(md.parse(source, {}), parseRulesConfig('{ "rules": ', '.mdddrc.json'))).toEqual([
+      { line: 0, severity: 'warning', rule: 'config', message: expect.stringMatching(/^Rules config "\.mdddrc\.json": It is not valid JSON: /) },
+    ]);
+    const issues = check(source, {
+      rules: { frontMatter: { required: ['title'] }, patterns: [{ id: 'look', pattern: 'a(?=b)' }, { id: 'back', pattern: '(a)\\1' }, { id: 'behind', pattern: '(?<=a)b' }] },
+      schemas: [{ match: {}, unknown: 1 }],
+      extra: true,
+    });
+    expect(issues.every(([line, rule]) => line === 0 && rule === 'config')).toBe(true);
+    expect(issues.map(([, , message]) => message)).toEqual([
+      expect.stringContaining('Unknown key "extra".'),
+      expect.stringContaining('"rules.patterns[0].pattern" is not a valid regular expression'),
+      expect.stringContaining('"rules.patterns[1].pattern" is not a valid regular expression'),
+      expect.stringContaining('"rules.patterns[2].pattern" is not a valid regular expression'),
+      expect.stringContaining('Unknown key "schemas[0].unknown".'),
+      expect.stringContaining('"schemas[0].name" is required.'),
+    ]);
+  });
+
+  it('checks the shape of each rule', () => {
+    const messages = (data: object): string[] => check('', data).map(([, , message]) => message.replace(/^Rules config "\.mdddrc\.json": /, ''));
+    expect(messages({ rules: { frontMatter: { required: 'title', properties: { status: { enum: 'draft' } } } } })).toEqual([
+      '"rules.frontMatter.properties.status.enum" must be a list of strings.',
+      '"rules.frontMatter.required" must be a list of strings.',
+    ]);
+    expect(messages({ rules: { headings: { chapters: [{ level: 7, text: 'A' }, { level: 2 }, { level: 2, text: 'A', pattern: 'A' }], order: 'yes' } } })).toEqual([
+      '"rules.headings.chapters[0].level" must be an integer from 1 to 6.',
+      '"rules.headings.chapters[1]": write either "text" or "pattern".',
+      '"rules.headings.chapters[2]": write either "text" or "pattern".',
+      '"rules.headings.order" must be true or false.',
+    ]);
+    expect(messages({ rules: { patterns: [{ id: 'a', pattern: 'a', scope: 'all', severity: 'error' }], severity: { config: 'info', 'table.kinds': 'off', 'pattern:a': 'never' } } })).toEqual([
+      '"rules.patterns[0].scope" must be "body", "basic" or "headings".',
+      '"rules.patterns[0].severity" must be "warning", "info" or "off".',
+      '"rules.severity.config": the errors of the rules config are always warnings.',
+      expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, table\.empty-cell or "pattern:<id>"\.$/),
+      '"rules.severity.pattern:a" must be "warning", "info" or "off".',
+    ]);
+    expect(messages({ $schema: './schemas/mdddrc.schema.json', rules: {}, schemas: [] })).toEqual([]);
+  });
+
+  it('keeps the keys of the JSON Schema', () => {
+    const schema = JSON.parse(readFileSync(join(__dirname, '../schemas/mdddrc.schema.json'), 'utf8')) as {
+      properties: Record<string, unknown>;
+      $defs: Record<string, { properties?: Record<string, unknown>; additionalProperties?: { properties?: Record<string, unknown> } }>;
+    };
+    const keysOf = (properties: Record<string, unknown> | undefined): string[] => Object.keys(properties ?? {}).sort();
+    expect(keysOf(schema.properties)).toEqual([...CONFIG_KEYS.root].sort());
+    expect(keysOf(schema.$defs.ruleSet.properties)).toEqual([...CONFIG_KEYS.ruleSet].sort());
+    expect(keysOf(schema.$defs.schema.properties)).toEqual([...CONFIG_KEYS.schema].sort());
+    expect(keysOf(schema.$defs.frontMatter.properties)).toEqual([...CONFIG_KEYS.frontMatter].sort());
+    expect(keysOf(schema.$defs.property.properties)).toEqual([...CONFIG_KEYS.property].sort());
+    expect(keysOf(schema.$defs.headings.properties)).toEqual([...CONFIG_KEYS.headings].sort());
+    expect(keysOf(schema.$defs.chapter.properties)).toEqual([...CONFIG_KEYS.chapter].sort());
+    expect(keysOf(schema.$defs.format.properties)).toEqual([...CONFIG_KEYS.format].sort());
+    expect(keysOf(schema.$defs.table.properties)).toEqual([...CONFIG_KEYS.table].sort());
+    expect(keysOf(schema.$defs.pattern.properties)).toEqual([...CONFIG_KEYS.pattern].sort());
+  });
+
+  it('accepts the example of examples/rules', () => {
+    const example = parseRulesConfig(readFileSync(join(__dirname, '../examples/rules/.mdddrc.json'), 'utf8'), '.mdddrc.json');
+    expect(example.errors).toEqual([]);
+    const source = readFileSync(join(__dirname, '../examples/rules/basic-design.md'), 'utf8');
+    expect(matchedSchemaNames(example, md.parse(source, {}))).toEqual(['Basic design']);
+    expect(checkRules(md.parse(source, {}), example)).toEqual([]);
+  });
+
+  it('applies the schemas whose match the front matter matches, items of a list one by one', () => {
+    const rules = config({
+      schemas: [
+        { name: 'All', match: {} },
+        { name: 'Design', match: { type: 'design_doc' } },
+        { name: 'Basic', match: { type: 'design_doc', phase: ['basic', 'outline'] } },
+        { name: 'Tagged', match: { tags: 'api' } },
+      ],
+    });
+    const names = (frontMatter: string): string[] => matchedSchemaNames(rules, md.parse(`---\n${frontMatter}\n---\n# A`, {}));
+    expect(names('type: design_doc\nphase: basic')).toEqual(['All', 'Design', 'Basic']);
+    expect(names('type: design_doc\nphase: detail')).toEqual(['All', 'Design']);
+    expect(names('type: note\ntags: [web, api]')).toEqual(['All', 'Tagged']);
+    expect(matchedSchemaNames(rules, md.parse('# No front matter', {}))).toEqual(['All']);
+  });
+});
+
+describe('front matter rules', () => {
+  const rules = {
+    rules: {
+      frontMatter: {
+        required: ['title', 'status', 'updated'],
+        properties: { status: { enum: ['draft', 'approved'] }, updated: { pattern: '^\\d{4}-\\d{2}-\\d{2}$' }, tags: { pattern: '^[a-z]+$' } },
+      },
+    },
+  };
+
+  it('reports the keys missing or empty, and the values not allowed, at their lines', () => {
+    expect(check(doc('---', 'status: review', 'updated:', 'tags: [web, Api]', '---', '# A'), rules)).toEqual([
+      [0, 'front-matter.required', 'Write "title" in the front matter.'],
+      [1, 'front-matter.value', '"status" in the front matter is "review": write one of draft, approved.'],
+      [2, 'front-matter.required', 'Fill in "updated" in the front matter.'],
+      [3, 'front-matter.value', '"tags" in the front matter is "Api", which does not match ^[a-z]+$.'],
+    ]);
+    expect(check(doc('---', 'title: A', 'status: draft # first', 'updated: 2026-12-06', 'tags:', '  - web', '---'), rules)).toEqual([]);
+  });
+
+  it('reports a document without front matter on its first line', () => {
+    expect(check('# A', { rules: { frontMatter: { required: ['title'] } } })).toEqual([[0, 'front-matter.required', 'Write "title" in the front matter.']]);
+  });
+});
+
+describe('chapter rules', () => {
+  const rules = {
+    rules: {
+      headings: {
+        chapters: [{ level: 2, text: 'Overview' }, { level: 2, pattern: '^Process' }, { level: 2, text: 'Errors' }],
+        order: true,
+        format: [{ level: 2, pattern: '^\\d+\\. ' }],
+      },
+    },
+  };
+
+  it('finds the chapters by their names without their numbers, and checks their order', () => {
+    expect(check(doc('# Title', '## 2. Process of orders', '## 1. Overview', '- ## Errors'), rules)).toEqual([
+      [0, 'heading.chapter', 'No chapter "Errors" (a level 2 heading).'],
+      [1, 'heading.order', 'Chapter "^Process" comes before chapter "Overview": move it after it.'],
+    ]);
+    expect(check(doc('## 1. Overview', '## (2) Process', '## ③ Errors'), { rules: { headings: { ...rules.rules.headings, format: [] } } })).toEqual([]);
+  });
+
+  it('checks the form of the headings as written, with their numbers', () => {
+    expect(check(doc('## 1. Overview', '## Process', '## 3) Errors'), rules)).toEqual([
+      [1, 'heading.pattern', 'Heading "Process" does not match ^\\d+\\. .'],
+      [2, 'heading.pattern', 'Heading "3) Errors" does not match ^\\d+\\. .'],
+    ]);
+    expect(check('## Process', { rules: { headings: { format: [{ level: 2, pattern: '^\\d', message: 'Number the chapter.' }] } } })).toEqual([[0, 'heading.pattern', 'Number the chapter.']]);
+  });
+
+  it('checks the chapters of each schema on its own', () => {
+    expect(
+      check(doc('---', 'type: design_doc', '---', '## B', '## A'), {
+        rules: { headings: { chapters: [{ level: 2, text: 'B' }], order: true } },
+        schemas: [{ name: 'Design', match: { type: 'design_doc' }, headings: { chapters: [{ level: 2, text: 'A' }], order: true } }],
+      }),
+    ).toEqual([]);
+  });
+});
+
+describe('table rules', () => {
+  const rules = { rules: { tables: { message: { requiredColumns: ['Item', 'Type', 'Length'], nonEmpty: ['Item', 'Length'] } } } };
+
+  it('checks the columns of the tables by their kind, and their empty cells', () => {
+    const source = doc(
+      '<!-- table: kind=message -->',
+      '| **Item** | Type | Note |',
+      '|---|---|---|',
+      '| id | number | |',
+      '| | text | x |',
+      '',
+      '<!-- table: kind=file -->',
+      '| A |',
+      '|---|',
+      '| 1 |',
+      '',
+      '| No kind |',
+      '|---|',
+      '| |',
+    );
+    expect(check(source, rules)).toEqual([
+      [1, 'table.column', 'The table of kind "message" has no column "Length".'],
+      [4, 'table.empty-cell', 'Column "Item" of the table of kind "message" is empty.'],
+      [6, 'table.kind', 'Unknown kind of table "file". Write one of message.'],
+    ]);
+    // Without any rule of tables, the kinds are free.
+    expect(check(source, { rules: {} })).toEqual([]);
+  });
+
+  it('warns of a kind written wrong with the table options', () => {
+    expect(issuesOf(md.parse(doc('<!-- table: kind=a,b kind=c -->', '| A |', '|---|', '| 1 |'), {})).map((issue) => issue.message)).toEqual([
+      'Write one kind for the table: "kind=<name>".',
+      'Write "kind=" only once in the table options.',
+    ]);
+  });
+
+  it('reads the cells as written, before merge= and group change them', () => {
+    const source = doc(
+      '<!-- table: kind=message merge=Item,Name group -->',
+      '| Item | Name | Length |',
+      '|---|---|---|',
+      '| Header | | |',
+      '| id | ID | 10 |',
+      '| code | | 5 |',
+      '| tel | TEL | |',
+    );
+    expect(check(source, { rules: { tables: { message: { requiredColumns: ['Item', 'Name'], nonEmpty: ['Name', 'Length'] } } } })).toEqual([
+      [5, 'table.empty-cell', 'Column "Name" of the table of kind "message" is empty.'],
+      [6, 'table.empty-cell', 'Column "Length" of the table of kind "message" is empty.'],
+    ]);
+  });
+
+  it('joins the columns of the kinds of the schemas, and knows the kinds of all of them', () => {
+    const source = doc('---', 'type: design_doc', '---', '<!-- table: kind=message -->', '| Item |', '|---|', '| |', '', '<!-- table: kind=screen -->', '| A |', '|---|', '| 1 |');
+    expect(
+      check(source, {
+        rules: { tables: { message: { requiredColumns: ['Item'] } } },
+        schemas: [
+          { name: 'Design', match: { type: 'design_doc' }, tables: { message: { requiredColumns: ['Type'], nonEmpty: ['Item'] }, screen: {} } },
+          { name: 'Other', match: { type: 'other' }, tables: { report: {} } },
+        ],
+      }),
+    ).toEqual([
+      [4, 'table.column', 'The table of kind "message" has no column "Type".'],
+      [6, 'table.empty-cell', 'Column "Item" of the table of kind "message" is empty.'],
+    ]);
+  });
+});
+
+describe('pattern rules', () => {
+  const patterns = (scope: string): object => ({ rules: { patterns: [{ id: 'code', pattern: '`[^`]+`', scope }] } });
+  const source = doc(
+    '## Check `order`',
+    '',
+    'The `api` is called.',
+    'Then the stock.',
+    '',
+    '```js',
+    'const `x` = 1;',
+    '```',
+    '',
+    '<!-- `comment` -->',
+    '',
+    '<!-- table: detail=Code -->',
+    '| Item | Code |',
+    '|---|---|',
+    '| `id` | `orderId` |',
+    '',
+    '<!-- detail -->',
+    '### Detail',
+    '',
+    'Uses `stock_check`.',
+  );
+
+  it('matches the text of the paragraphs and the cells with body, not the code nor the HTML', () => {
+    expect(check(source, patterns('body'))).toEqual([
+      [2, 'pattern:code', '"`api`" matches the pattern "code".'],
+      [14, 'pattern:code', '"`id`" matches the pattern "code".'],
+      [14, 'pattern:code', '"`orderId`" matches the pattern "code".'],
+      [19, 'pattern:code', '"`stock_check`" matches the pattern "code".'],
+    ]);
+  });
+
+  it('leaves the detailed design out with basic: its ranges, and the cells of the columns of detail= in the same row', () => {
+    expect(check(source, patterns('basic'))).toEqual([
+      [2, 'pattern:code', '"`api`" matches the pattern "code".'],
+      [14, 'pattern:code', '"`id`" matches the pattern "code".'],
+    ]);
+  });
+
+  it('matches the headings as written with headings', () => {
+    expect(check(source, patterns('headings'))).toEqual([[0, 'pattern:code', '"`order`" matches the pattern "code".']]);
+    expect(check('## 1. Title', { rules: { patterns: [{ id: 'number', pattern: '^\\d', scope: 'headings', message: 'No numbers.' }] } })).toEqual([[0, 'pattern:number', 'No numbers.']]);
+  });
+});
+
+describe('several schemas', () => {
+  const source = doc('---', 'type: design_doc', 'status: draft', '---', '## A', '', 'TODO later, FIXME now');
+
+  it('requires the keys of all of them, and checks all the conditions of the same key', () => {
+    expect(
+      check(source, {
+        rules: { frontMatter: { required: ['title'], properties: { status: { enum: ['draft', 'review'] } } } },
+        schemas: [{ name: 'Design', match: { type: 'design_doc' }, frontMatter: { required: ['title', 'version'], properties: { status: { pattern: '^r' } } } }],
+      }),
+    ).toEqual([
+      [0, 'front-matter.required', 'Write "title" in the front matter.'],
+      [0, 'front-matter.required', 'Write "version" in the front matter.'],
+      [2, 'front-matter.value', '"status" in the front matter is "draft", which does not match ^r.'],
+    ]);
+  });
+
+  it('replaces a pattern by a later one of the same id, and takes the last severity of a rule', () => {
+    const rules = {
+      rules: {
+        patterns: [{ id: 'todo', pattern: 'TODO' }, { id: 'fixme', pattern: 'FIXME', severity: 'info' }],
+        severity: { 'front-matter.required': 'info' },
+      },
+      schemas: [
+        {
+          name: 'Design',
+          match: { type: 'design_doc' },
+          frontMatter: { required: ['title'] },
+          patterns: [{ id: 'todo', pattern: 'later', message: 'Do it now.' }],
+          severity: { 'front-matter.required': 'warning', 'pattern:fixme': 'off' },
+        },
+      ],
+    };
+    expect(checkRules(md.parse(source, {}), config(rules))).toEqual([
+      { line: 0, rule: 'front-matter.required', severity: 'warning', message: 'Write "title" in the front matter.' },
+      { line: 6, rule: 'pattern:todo', severity: 'warning', message: 'Do it now.' },
+    ]);
+    rules.schemas[0].severity = { 'front-matter.required': 'off', 'pattern:fixme': 'info' };
+    expect(checkRules(md.parse(source, {}), config(rules)).map(({ rule, severity }) => [rule, severity])).toEqual([
+      ['pattern:fixme', 'info'],
+      ['pattern:todo', 'warning'],
+    ]);
+  });
+});
+
+describe('the rules in the diagnostics and the preview', () => {
+  const rules = config({ rules: { frontMatter: { required: ['title'] }, patterns: [{ id: 'todo', pattern: 'TODO', severity: 'info' }] } });
+  const source = doc('# A', '', 'TODO');
+
+  it('adds them to the issues with their rule IDs, translated', () => {
+    expect(issuesOf(md.parse(source, {}), translatorFor(ja), rules)).toEqual([
+      { line: 0, severity: 'warning', rule: 'front-matter.required', message: 'front matter に "title" を書いてください。' },
+      { line: 2, severity: 'info', rule: 'pattern:todo', message: '"TODO" がパターン "todo" に一致します。' },
+    ]);
+  });
+
+  it('shows their warnings in the preview, also with the differences of a revision, but not in an exported page', () => {
+    expect(renderDocument(md, source, { rules })).toContain('⚠ Line 1: Write &quot;title&quot; in the front matter. [front-matter.required]');
+    expect(renderDocument(md, source, { rules })).not.toContain('TODO&quot;');
+    expect(renderDiff(md, '# B', source, { rules }).html).toContain('[front-matter.required]');
+    expect(renderDocument(md, source, { rules, forExport: true })).not.toContain('seqnotes-warnings');
+  });
+});

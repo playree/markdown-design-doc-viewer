@@ -48,6 +48,10 @@ const IMAGE_EXTENSIONS: &[&str] = &["apng", "avif", "bmp", "gif", "ico", "jpeg",
 const WIREFRAME_EXTENSIONS: &[&str] = &["html", "htm", "css"];
 const TRACE_SOURCE_EXTENSIONS: &[&str] = &["tsv", "csv"];
 
+/// The rules config of the documents (`read_rules_config`), looked for from the folder of a document up: the same name
+/// as `RULES_CONFIG_FILE` in src/rules/config.ts.
+const RULES_CONFIG_FILE: &str = ".mdddrc.json";
+
 /// The files a link opens with their default app. The others are shown in their folder instead, so that a link
 /// in a document cannot run a program.
 const OPENED_EXTENSIONS: &[&str] = &[
@@ -929,6 +933,56 @@ async fn read_trace_source(window: Window, windows: State<'_, Windows>, path: St
     read_document_text(&window, &windows, &path, &[extension], error)
 }
 
+/// The rules config of the document of a window (`find_rules_config`), read again at each render.
+#[tauri::command]
+async fn read_rules_config(window: Window, windows: State<'_, Windows>) -> Result<Option<RulesConfigFile>, String> {
+    let document = shown_document(&window, &windows);
+    let folder = document.as_deref().map(Path::new).and_then(Path::parent).ok_or("The window shows no document.")?;
+    Ok(find_rules_config(folder))
+}
+
+/// The nearest rules config of a document, with its text, or why it cannot be read.
+#[derive(Serialize, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+struct RulesConfigFile {
+    path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    text: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+/// The `.mdddrc.json` nearest to `folder`: in it or in a folder above it, up to the root of the file system, by its real
+/// path. Only a file of that name is read, also when a symbolic link leads to it, and as UTF-8 text: the nearest one is
+/// returned also when it cannot be read, so that the rules of a folder above do not apply instead.
+fn find_rules_config(folder: &Path) -> Option<RulesConfigFile> {
+    let folder = dunce::canonicalize(folder).ok()?;
+    for dir in folder.ancestors() {
+        let candidate = dir.join(RULES_CONFIG_FILE);
+        if !candidate.is_file() {
+            continue;
+        }
+        let path = to_string(&candidate);
+        let read = || -> Result<String, String> {
+            let real = dunce::canonicalize(&candidate).map_err(|e| e.to_string())?;
+            if real.file_name() != Some(OsStr::new(RULES_CONFIG_FILE)) {
+                return Err("Not a file named .mdddrc.json.".to_string());
+            }
+            let bytes = std::fs::read(&real).map_err(|e| e.to_string())?;
+            let mut text = String::from_utf8(bytes).map_err(|_| "The file is not UTF-8 text.".to_string())?;
+            if text.starts_with('\u{feff}') {
+                text.remove(0);
+            }
+            Ok(text)
+        };
+        return Some(match read() {
+            Ok(text) => RulesConfigFile { path, text: Some(text), error: None },
+            Err(error) => RulesConfigFile { path, text: None, error: Some(error) },
+        });
+    }
+    None
+}
+
 fn read_document_text(window: &Window, windows: &Windows, path: &str, extensions: &[&str], error: &str) -> Result<String, String> {
     let document = shown_document(window, windows);
     let folder = document.as_deref().map(Path::new).and_then(Path::parent).ok_or("The window shows no document.")?;
@@ -1389,6 +1443,7 @@ pub fn run() {
             read_image,
             read_wireframe,
             read_trace_source,
+            read_rules_config,
             git_log,
             git_show,
             git_branches,
@@ -1490,6 +1545,27 @@ mod tests {
         // A new repository: its branch has no ref yet.
         let unborn = parse_branches("", "", Some("main".to_string()), Some("ignored".to_string()));
         assert_eq!((unborn.current, unborn.detached, unborn.local), (Some("main".to_string()), None, names(&["main"])));
+    }
+
+    #[test]
+    fn find_rules_config_takes_the_nearest_file_up_to_the_root() {
+        let dir = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("mddv-rules-{}", std::process::id()));
+        let docs = dir.join("docs").join("api");
+        std::fs::create_dir_all(&docs).unwrap();
+        std::fs::write(dir.join(RULES_CONFIG_FILE), "{\"rules\":{}}").unwrap();
+        let found = |folder: &Path| find_rules_config(folder).map(|file| (file.path, file.text, file.error));
+        let top = to_string(&dir.join(RULES_CONFIG_FILE));
+        assert_eq!(found(&docs), Some((top.clone(), Some("{\"rules\":{}}".to_string()), None)));
+        // The nearest one, also when it cannot be read: not the one above.
+        std::fs::write(dir.join("docs").join(RULES_CONFIG_FILE), b"\xEF\xBB\xBF{\xff}").unwrap();
+        let near = to_string(&dir.join("docs").join(RULES_CONFIG_FILE));
+        assert_eq!(found(&docs), Some((near.clone(), None, Some("The file is not UTF-8 text.".to_string()))));
+        std::fs::write(dir.join("docs").join(RULES_CONFIG_FILE), b"\xEF\xBB\xBF{}").unwrap();
+        assert_eq!(found(&docs), Some((near, Some("{}".to_string()), None)));
+        // A folder named like it is not a config.
+        std::fs::create_dir_all(docs.join(RULES_CONFIG_FILE)).unwrap();
+        assert_eq!(found(&docs).map(|(path, ..)| path), Some(to_string(&dir.join("docs").join(RULES_CONFIG_FILE))));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

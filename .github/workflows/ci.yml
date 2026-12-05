@@ -56,6 +56,9 @@ jobs:
       # --index で文書の一覧（.work/export/index.html）も作る
       - run: node dist/cli.js export $(ls examples/*.md | grep -v link-checks) -o .work/export --strict --index
 
+      # 設計の規則（.mdddrc.json）の例。examples/rules/ の設定で検査し、規則の警告も出さないこと
+      - run: node dist/cli.js export examples/rules -o .work/export/rules --strict
+
       # GitHub Pages のサイト（ランディングページとサンプル、.work/site）を作れること（公開は Release のときに pages.yml で行う）
       - run: pnpm pages
 
