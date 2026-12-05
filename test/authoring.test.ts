@@ -287,6 +287,23 @@ describe('quickFixes', () => {
     expect(all.fixedLines).toEqual([10]);
   });
 
+  it('rewrites only the destinations of links, wherever markdown-it finds them', () => {
+    const step = (text: string): string => doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: fn1', '```', '', '## 7. fn1', '', text);
+    const fixedDoc = (src: string): string | undefined => {
+      const fix = quickFixes(md, src, 7).find((f) => f.title === 'Remove the number from the heading');
+      return fix && applyAll(src, [fix.edit, ...(fix.otherEdits ?? [])]);
+    };
+    const fixed = (src: string): string[] | undefined => fixedDoc(src)?.split('\n').slice(9);
+    // Not escaped text, an image or a reference definition markdown-it does not take; a list item; an inline footnote.
+    const src = step(doc('[e][r] \\[lit](#7-fn1) ![i](#7-fn1) [a](#7-fn1)', '', '- [r]: #7-fn1', '', '[r]: #other', '', 'text ^[see [x](#7-fn1)]'));
+    expect(fixed(src)).toEqual(['[e][r] \\[lit](#7-fn1) ![i](#7-fn1) [a](#sn-fn1)', '', '- [r]: #sn-fn1', '', '[r]: #other', '', 'text ^[see [x](#sn-fn1)]']);
+    expect(linkTargets(fixedDoc(src)!)).toEqual(linkTargets(src));
+    // With the prefix, as the webview would go to a footnote `fn1` before the heading (one may be added later).
+    expect(fixed(step('[a](#7-fn1)'))).toEqual(['[a](#sn-fn1)']);
+    // An `id` in an HTML comment is not one.
+    expect(fixed(step('[a](#7-fn1)\n\n<!-- <span id="fn1"></span> -->'))?.[0]).toBe('[a](#sn-fn1)');
+  });
+
   it('withholds a fix when a link to an id written in HTML would go to a heading', () => {
     const src = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '    A->>B: Cancel', '```', '',
       '## 7. Retry', '', '## 8. Cancel', '', '<a id="retry"></a>', '', '[Retry](#retry)');

@@ -19,17 +19,21 @@ export interface FragmentLinks {
   any: boolean;
 }
 
+const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/g;
+const HTML_TAG_RE = /<[A-Za-z][^>]*>/g;
 const HTML_HREF_RE = /(?<![\w-])href\s*=\s*(?:"(#[^"]*)"|'(#[^']*)'|(#[^\s"'=<>`]+))/gi;
 const HTML_ID_RE = /(?<![\w-])id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-const REFERENCE_RE = /^((?:[ \t]*>)*[ \t]*)\[((?:[^\\\]\n]|\\.)+)\]:[ \t]*/;
-
-/** The reference definitions markdown-it collects in the `env` of `parse`. */
-export type ReferenceEnv = { references?: Record<string, { href: string; title: string }> };
+/** A reference definition, in a block quote or a list item too. */
+const REFERENCE_RE = /^((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)\[(?:[^\\\]\n]|\\.)+\]:[ \t]*/;
+/** The ids of the footnotes of markdown-it-footnote, which the webview's `scrollToFragment` tries before the headings. */
+const FOOTNOTE_ID_RE = /^(?:fn\d+|fnref\d+(?::\d+)?)$/;
+/** The destinations put in place of those found, to see which are those of links. */
+const SITE_MARKER = '#mddv-link-site-';
 
 const isFragment = (href: unknown): href is string => typeof href === 'string' && href.startsWith('#');
 
-/** The HTML of the document: its blocks and inline tags. */
-function htmlOf(tokens: Token[]): string[] {
+/** The values of the attributes matched by `re` in the tags of the HTML of the document (not in its comments). */
+function htmlAttributes(tokens: Token[], re: RegExp): string[] {
   const html: string[] = [];
   for (const token of tokens) {
     if (token.type === 'html_block') {
@@ -41,34 +45,33 @@ function htmlOf(tokens: Token[]): string[] {
       }
     }
   }
-  return html;
+  return html.flatMap((text) =>
+    [...text.replace(HTML_COMMENT_RE, '').matchAll(HTML_TAG_RE)].flatMap(([tag]) => [...tag.matchAll(re)].map((m) => m[1] ?? m[2] ?? m[3])),
+  );
 }
 
-function matches(re: RegExp, texts: string[]): string[] {
-  return texts.flatMap((text) => [...text.matchAll(re)].map((m) => m[1] ?? m[2] ?? m[3]));
+/** The `href`s of the Markdown links of the document. */
+function linkHrefs(tokens: Token[]): string[] {
+  return tokens.flatMap((token) => (token.children ?? []).filter((c) => c.type === 'link_open').map((c) => String(c.attrGet('href'))));
 }
 
 /** The `#fragment`s of the links of the document, Markdown and HTML, in a stable order. */
 function fragmentHrefs(tokens: Token[]): string[] {
-  const hrefs: string[] = [];
-  for (const token of tokens) {
-    for (const child of token.children ?? []) {
-      const href = child.type === 'link_open' ? child.attrGet('href') : null;
-      if (isFragment(href)) {
-        hrefs.push(href);
-      }
-    }
-  }
-  return [...hrefs, ...matches(HTML_HREF_RE, htmlOf(tokens))];
+  return [...linkHrefs(tokens).filter(isFragment), ...htmlAttributes(tokens, HTML_HREF_RE)];
 }
 
 /** The ids written in the HTML of the document, as the webview gives them (`restrictId`: with the prefix of the headings). */
 function htmlIds(tokens: Token[]): Set<string> {
-  return new Set(matches(HTML_ID_RE, htmlOf(tokens)).map((id) => (id.startsWith(HEADING_ID_PREFIX) ? id : HEADING_ID_PREFIX + id)));
+  return new Set(htmlAttributes(tokens, HTML_ID_RE).map((id) => (id.startsWith(HEADING_ID_PREFIX) ? id : HEADING_ID_PREFIX + id)));
 }
 
-/** The source line of each heading by its id. The quick fixes leave the headings on their lines. */
-function headingLinesById(tokens: Token[]): Map<string, number> {
+/** Where the `#fragment`s of a document lead: the source lines of its headings by their ids, which the quick fixes leave on their lines. */
+interface Targets {
+  headings: Map<string, number>;
+  footnotes: boolean;
+}
+
+function targetsOf(tokens: Token[]): Targets {
   const headings = new Map<string, number>();
   for (const token of tokens) {
     const id = token.type === 'heading_open' ? token.attrGet('id') : null;
@@ -76,11 +79,14 @@ function headingLinesById(tokens: Token[]): Map<string, number> {
       headings.set(String(id), token.map[0]);
     }
   }
-  return headings;
+  return { headings, footnotes: tokens.some((token) => token.type === 'footnote_block_open') };
 }
 
-/** The line of the heading a `#fragment` leads to, in the order of the webview's `scrollToFragment`. */
-function resolve(headings: Map<string, number>, name: string): number | undefined {
+/** The line of the heading a `#fragment` leads to, in the order of the webview's `scrollToFragment` (a footnote first). */
+function resolve({ headings, footnotes }: Targets, name: string): number | undefined {
+  if (footnotes && FOOTNOTE_ID_RE.test(name)) {
+    return undefined;
+  }
   return headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
 }
 
@@ -107,18 +113,32 @@ function skipCodeSpan(text: string, i: number): number {
   return run;
 }
 
+/** A destination of a `#fragment` that may be that of a link: its range and what markdown-it would make of it. */
+type Candidate = FragmentSite;
+
+function candidate(md: MarkdownIt, text: string, start: number, toPosition: (offset: number) => { line: number; character: number }): Candidate | undefined {
+  const destination = md.helpers.parseLinkDestination(text, start, text.length);
+  const href = destination.ok ? md.normalizeLink(destination.str) : '';
+  if (!isFragment(href)) {
+    return undefined;
+  }
+  const angle = text[start] === '<';
+  const { line, character } = toPosition(start + (angle ? 1 : 0));
+  return { line, start: character, end: character + destination.pos - start - (angle ? 2 : 0), href };
+}
+
 /**
- * The destinations of the inline links (`[text](#fragment)`) written on the lines `[from, to)`, outside code spans, that are
- * those of `hrefs` (of the links markdown-it found there, in order).
+ * The destinations after `](` written in a paragraph (lines without a blank one), outside code spans: those of the inline
+ * links, and some that are not (in an image, an escaped bracket, a fence...), which `fragmentLinksOf` tells apart.
  */
-function inlineSites(md: MarkdownIt, lines: string[], from: number, to: number, hrefs: string[]): FragmentSite[] {
+function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: number): Candidate[] {
   const starts: number[] = [];
   let text = '';
   for (let line = from; line < to; line++) {
     starts.push(text.length);
-    text += `${lines[line] ?? ''}\n`;
+    text += `${lines[line]}\n`;
   }
-  const position = (offset: number): { line: number; character: number } => {
+  const toPosition = (offset: number): { line: number; character: number } => {
     let index = starts.length - 1;
     while (starts[index] > offset) {
       index--;
@@ -126,9 +146,8 @@ function inlineSites(md: MarkdownIt, lines: string[], from: number, to: number, 
     return { line: from + index, character: offset - starts[index] };
   };
 
-  const sites: FragmentSite[] = [];
-  let next = 0;
-  for (let i = 0; i < text.length && next < hrefs.length; ) {
+  const candidates: Candidate[] = [];
+  for (let i = 0; i < text.length; ) {
     const c = text[i];
     if (c === '\\') {
       i += 2;
@@ -145,84 +164,51 @@ function inlineSites(md: MarkdownIt, lines: string[], from: number, to: number, 
           start++;
         }
       }
-      const destination = md.helpers.parseLinkDestination(text, start, text.length);
-      const angle = text[start] === '<';
-      const href = destination.ok ? md.normalizeLink(destination.str) : '';
-      const found = isFragment(href) ? hrefs.indexOf(href, next) : -1;
-      if (found >= 0) {
-        const { line, character } = position(start + (angle ? 1 : 0));
-        sites.push({ line, start: character, end: character + destination.pos - start - (angle ? 2 : 0), href });
-        next = found + 1;
+      const found = candidate(md, text, start, toPosition);
+      if (found) {
+        candidates.push(found);
       }
-      i = destination.ok ? destination.pos : i + 2;
+      i = start;
     } else {
       i++;
     }
   }
-  return sites;
+  return candidates;
 }
 
-/** The lines a reference definition cannot be on: those of the text, code, HTML and front matter of the document. */
-function contentLines(tokens: Token[]): Set<number> {
-  const lines = new Set<number>();
-  for (const token of tokens) {
-    if (token.map && (token.nesting === 0 || token.type === 'heading_open' || token.type === 'paragraph_open' || token.type === 'table_open')) {
-      for (let line = token.map[0]; line < token.map[1]; line++) {
-        lines.add(line);
-      }
-    }
-  }
-  return lines;
-}
-
-/** The destinations of the reference definitions (`[label]: #fragment`) that markdown-it took, the first of each label. */
-function referenceSites(md: MarkdownIt, lines: string[], tokens: Token[], env: ReferenceEnv): FragmentSite[] {
-  const references = env.references ?? {};
-  if (!Object.values(references).some((r) => isFragment(r.href))) {
-    return [];
-  }
-  const content = contentLines(tokens);
-  const seen = new Set<string>();
-  const sites: FragmentSite[] = [];
-  for (const [line, text] of lines.entries()) {
-    const match = content.has(line) ? null : REFERENCE_RE.exec(text);
-    if (!match) {
-      continue;
-    }
-    const label = md.utils.normalizeReference(match[2]);
-    const start = match[0].length;
-    const destination = md.helpers.parseLinkDestination(text, start, text.length);
-    const angle = text[start] === '<';
-    const href = references[label]?.href;
-    if (seen.has(label) || !destination.ok || !isFragment(href) || md.normalizeLink(destination.str) !== href) {
-      continue;
-    }
-    seen.add(label);
-    sites.push({ line, start: start + (angle ? 1 : 0), end: destination.pos - (angle ? 1 : 0), href });
-  }
-  return sites;
-}
-
-/** Finds the `#fragment` links of a document parsed into `tokens` with `env`. */
-export function fragmentLinksOf(md: MarkdownIt, lines: string[], tokens: Token[], env: ReferenceEnv): FragmentLinks {
+/** Finds the `#fragment` links of a document parsed into `tokens`. */
+export function fragmentLinksOf(md: MarkdownIt, lines: string[], tokens: Token[]): FragmentLinks {
   if (fragmentHrefs(tokens).length === 0) {
     return { sites: [], any: false };
   }
-  // The links of each block, by its lines: the cells of a table row (inline tokens without lines) share those of the row.
-  const blocks = new Map<string, { from: number; to: number; hrefs: string[] }>();
-  let map: [number, number] | null = null;
-  for (const token of tokens) {
-    map = token.map ?? map;
-    const hrefs = token.type === 'inline' ? (token.children ?? []).filter((c) => c.type === 'link_open').map((c) => c.attrGet('href')).filter(isFragment) : [];
-    if (hrefs.length > 0 && map) {
-      const key = `${map[0]}:${map[1]}`;
-      const block = blocks.get(key) ?? { from: map[0], to: map[1], hrefs: [] };
-      block.hrefs.push(...hrefs);
-      blocks.set(key, block);
+  const candidates: Candidate[] = [];
+  // The paragraphs, which code spans and inline links do not cross.
+  for (let from = 0; from < lines.length; ) {
+    let to = from;
+    while (to < lines.length && lines[to].trim() !== '') {
+      to++;
+    }
+    candidates.push(...(to > from ? inlineCandidates(md, lines, from, to) : []));
+    from = to + 1;
+  }
+  for (const [line, text] of lines.entries()) {
+    const reference = REFERENCE_RE.exec(text);
+    const found = reference && candidate(md, text, reference[0].length, (character) => ({ line, character }));
+    if (found) {
+      candidates.push(found);
     }
   }
-  const sites = [...blocks.values()].flatMap(({ from, to, hrefs }) => inlineSites(md, lines, from, to, hrefs));
-  return { sites: [...sites, ...referenceSites(md, lines, tokens, env)], any: true };
+  // Apart, to be replaced together (one would be in the title of another).
+  candidates.sort((a, b) => a.line - b.line || a.start - b.start);
+  const apart = candidates.filter((c, i) => i === 0 || candidates[i - 1].line !== c.line || candidates[i - 1].end <= c.start);
+  if (apart.length === 0) {
+    return { sites: [], any: true };
+  }
+  // Those whose new destinations markdown-it gives links: the inline links, and the reference definitions it takes (the first of
+  // a label) used by a link.
+  const marked = md.parse(applyEdits(lines, apart.map((c, i) => ({ start: { line: c.line, character: c.start }, end: { line: c.line, character: c.end }, text: SITE_MARKER + i }))), {});
+  const links = new Set(linkHrefs(marked).filter((href) => href.startsWith(SITE_MARKER)).map((href) => Number(href.slice(SITE_MARKER.length))));
+  return { sites: apart.filter((_, i) => links.has(i)), any: true };
 }
 
 /** Applies edits that do not overlap, several on a line too. */
@@ -248,10 +234,10 @@ export function linkEditsFor(md: MarkdownIt, lines: string[], tokens: Token[], l
   if (!links.any) {
     return [];
   }
-  const before = headingLinesById(tokens);
+  const before = targetsOf(tokens);
   const edited = md.parse(applyEdits(lines, edits), {});
-  const after = headingLinesById(edited);
-  const idAt = new Map([...after].map(([id, line]) => [line, id]));
+  const after = targetsOf(edited);
+  const idAt = new Map([...after.headings].map(([id, line]) => [line, id]));
 
   const rewrites: TextEdit[] = [];
   const rewrittenIds = new Set<string>();
@@ -265,9 +251,11 @@ export function linkEditsFor(md: MarkdownIt, lines: string[], tokens: Token[], l
     if (id === undefined) {
       return undefined;
     }
-    const written = lines[site.line].slice(site.start, site.end);
     rewrittenIds.add(id);
-    const newName = before.get(name) === target ? id : id.slice(HEADING_ID_PREFIX.length);
+    // Without the prefix, unless it was written with it or would be the id of a footnote.
+    const bare = id.slice(HEADING_ID_PREFIX.length);
+    const newName = before.headings.get(name) === target || FOOTNOTE_ID_RE.test(bare) ? id : bare;
+    const written = lines[site.line].slice(site.start, site.end);
     rewrites.push({
       start: { line: site.line, character: site.start },
       end: { line: site.line, character: site.end },
@@ -276,8 +264,8 @@ export function linkEditsFor(md: MarkdownIt, lines: string[], tokens: Token[], l
   }
 
   const result = rewrites.length === 0 ? edited : md.parse(applyEdits(lines, [...edits, ...rewrites]), {});
-  const headings = rewrites.length === 0 ? after : headingLinesById(result);
-  if (headings.size !== after.size || [...after].some(([id, line]) => headings.get(id) !== line)) {
+  const targets = rewrites.length === 0 ? after : targetsOf(result);
+  if (targets.headings.size !== after.headings.size || [...after.headings].some(([id, line]) => targets.headings.get(id) !== line)) {
     return undefined;
   }
   const ids = htmlIds(result);
@@ -285,6 +273,6 @@ export function linkEditsFor(md: MarkdownIt, lines: string[], tokens: Token[], l
     return undefined;
   }
   const was = fragmentHrefs(tokens).map((href) => resolve(before, fragmentName(href)));
-  const now = fragmentHrefs(result).map((href) => resolve(headings, fragmentName(href)));
+  const now = fragmentHrefs(result).map((href) => resolve(targets, fragmentName(href)));
   return was.length === now.length && was.every((line, i) => line === now[i]) ? rewrites : undefined;
 }

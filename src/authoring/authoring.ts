@@ -4,7 +4,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
 import { diagramKind, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
-import { fragmentLinksOf, linkEditsFor, type FragmentLinks, type ReferenceEnv } from './fragmentLinks';
+import { fragmentLinksOf, linkEditsFor, type FragmentLinks } from './fragmentLinks';
 
 /** A 0-based position in the Markdown document. */
 export interface Position {
@@ -320,8 +320,7 @@ export function quickFixes(md: MarkdownIt, source: string, line: number, t: Tran
 /** `quickFixes` for several lines, parsing the document once. */
 export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[], t: Translate = formatMessage): Map<number, QuickFix[]> {
   const sourceLines = source.split(/\r?\n/);
-  const env: ReferenceEnv = {};
-  const tokens = md.parse(source, env);
+  const tokens = md.parse(source, {});
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram).map(({ heading }) => heading) }));
   const requested = new Set(lines);
@@ -337,7 +336,7 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   }
   let links: FragmentLinks | undefined;
   const linkEdits = (edits: TextEdit[]): TextEdit[] | undefined =>
-    linkEditsFor(md, sourceLines, tokens, (links ??= fragmentLinksOf(md, sourceLines, tokens, env)), edits);
+    linkEditsFor(md, sourceLines, tokens, (links ??= fragmentLinksOf(md, sourceLines, tokens)), edits);
   // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
   const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
   const removeAllLinks = firstRemoval !== undefined ? linkEdits([...removals.values()]) : undefined;
