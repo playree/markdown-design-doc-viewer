@@ -320,7 +320,8 @@ export function quickFixes(md: MarkdownIt, source: string, line: number, t: Tran
 /** `quickFixes` for several lines, parsing the document once. */
 export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[], t: Translate = formatMessage): Map<number, QuickFix[]> {
   const sourceLines = source.split(/\r?\n/);
-  const tokens = md.parse(source, {});
+  const referenceDefinitionLines: [number, number][] = [];
+  const tokens = md.parse(source, { referenceDefinitionLines });
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram).map(({ heading }) => heading) }));
   const requested = new Set(lines);
@@ -336,7 +337,7 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
   }
   let links: FragmentLinks | undefined;
   const linkEdits = (edits: TextEdit[]): TextEdit[] | undefined =>
-    linkEditsFor(md, sourceLines, tokens, (links ??= fragmentLinksOf(md, sourceLines, tokens)), edits);
+    linkEditsFor(md, sourceLines, (links ??= fragmentLinksOf(md, sourceLines, tokens, referenceDefinitionLines)), edits);
   // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
   const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
   const removeAllLinks = firstRemoval !== undefined ? linkEdits([...removals.values()]) : undefined;
@@ -351,15 +352,16 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
         edit,
         ...(removeLinks.length > 0 ? { otherEdits: removeLinks } : {}),
       };
-      const others = [...removals.values()].filter((other) => other !== edit);
-      const removeAll: QuickFix | undefined = edit && line === firstRemoval && removeAllLinks
-        ? {
-            title: t('Remove the numbers from all mismatched headings'),
-            edit,
-            otherEdits: [...others, ...removeAllLinks],
-            fixedLines: others.map((other) => other.start.line),
-          }
-        : undefined;
+      let removeAll: QuickFix | undefined;
+      if (edit && line === firstRemoval && removeAllLinks) {
+        const others = [...removals.values()].filter((other) => other !== edit);
+        removeAll = {
+          title: t('Remove the numbers from all mismatched headings'),
+          edit,
+          otherEdits: [...others, ...removeAllLinks],
+          fixedLines: others.map((other) => other.start.line),
+        };
+      }
       const start = starts.get(line);
       const renumber = start && continueNumbersFix(sourceLines, start, t);
       return [line, [...fixes, ...(remove ? [remove] : []), ...(removeAll ? [removeAll] : []), ...(renumber ? [renumber] : [])]];

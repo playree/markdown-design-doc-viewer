@@ -7,7 +7,7 @@ import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import { headingText, isMermaidFence, linkDiagrams, type DiagramInfo, type DiagramKind } from './linker';
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
-import { HEADING_ID_PREFIX, slugify } from '../shared/slug';
+import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
 import { detailCells, tableOptions, tableWarnings } from './tables';
 import { traceability, traceabilityOf } from './traceability';
 import type { TraceSourceFiles } from './traceSources';
@@ -16,6 +16,8 @@ import { composeWireframe, sourcePath, WIREFRAME_TOKEN, wireframeOf, wireframes,
 export { HEADING_ID_PREFIX, slugify };
 
 export type RenderEnv = Env & {
+  /** When supplied by the authoring tools, collects the source ranges before markdown-it strips reference definitions. */
+  referenceDefinitionLines?: [number, number][];
   /** Rewrites relative resource URLs (images) to something the webview can load. */
   resolveResource?: (src: string) => string;
   /** Translates the texts the preview adds (warnings, marks). English by default. */
@@ -94,6 +96,11 @@ function withoutFootnoteRefs(inline: Token | undefined, env: FootnoteEnv): strin
   return text;
 }
 
+/** The unsuffixed id recorded on each heading by the parser. */
+export function headingIdBase(token: Token): string {
+  return (token.meta as { headingIdBase: string }).headingIdBase;
+}
+
 function headingIds(md: MarkdownIt): void {
   md.core.ruler.push('seqnotes_heading_ids', (state) => {
     const used = new Set<string>();
@@ -103,12 +110,21 @@ function headingIds(md: MarkdownIt): void {
         continue;
       }
       const base = HEADING_ID_PREFIX + slugify(withoutFootnoteRefs(tokens[i + 1], state.env as FootnoteEnv));
-      let id = base;
-      for (let n = 1; used.has(id); n++) {
-        id = `${base}-${n}`;
+      tokens[i].meta = { ...tokens[i].meta, headingIdBase: base };
+      tokens[i].attrSet('id', reserveHeadingId(base, used));
+    }
+  });
+}
+
+function referenceDefinitionLines(md: MarkdownIt): void {
+  md.core.ruler.after('block', 'seqnotes_reference_definition_lines', (state) => {
+    const lines = (state.env as RenderEnv).referenceDefinitionLines;
+    if (lines) {
+      for (const token of state.tokens) {
+        if (token.type === 'reference_definition' && token.map) {
+          lines.push(token.map);
+        }
       }
-      used.add(id);
-      tokens[i].attrSet('id', id);
     }
   });
 }
@@ -309,7 +325,7 @@ function resourceLinks(md: MarkdownIt): void {
 
 export function createMarkdown(): MarkdownIt {
   const md = markdownit({ html: true, linkify: true });
-  md.use(footnote).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(traceability).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
+  md.use(footnote).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(referenceDefinitionLines).use(traceability).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
   return md;
 }
 

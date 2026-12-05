@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixes, quickFixesByLine, refCandidates, type TextEdit } from '../src/authoring/authoring';
 import { collectIssues } from '../src/authoring/issues';
 import { createMarkdown } from '../src/markdown/render';
@@ -302,6 +302,78 @@ describe('quickFixes', () => {
     expect(fixed(step('[a](#7-fn1)'))).toEqual(['[a](#sn-fn1)']);
     // An `id` in an HTML comment is not one.
     expect(fixed(step('[a](#7-fn1)\n\n<!-- <span id="fn1"></span> -->'))?.[0]).toBe('[a](#sn-fn1)');
+  });
+
+  const retryDocument = (body: string, intro = ''): string => doc(
+    intro, '```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Retry', '```', '',
+    '## 7. Retry', '', '<!-- link-headings:end -->', '', body,
+  );
+
+  it.each(['<a href="&#35;7-retry">Retry</a>', '<a title="x > y" href="#7-retry">Retry</a>'])(
+    'withholds the fix when it would break the HTML link %s', (html) => {
+      expect(quickFixes(md, retryDocument(html), 8)).toEqual([]);
+    },
+  );
+
+  it('keeps links to a raw HTML id that precedes a heading with the same id', () => {
+    const source = retryDocument('[Raw target](#7-retry)', '<span title="x > y" id="sn-7&#45;retry">Raw</span>');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...(fix.otherEdits ?? [])])).toBe(source.replace('## 7. Retry', '## Retry'));
+  });
+
+  it('only gives priority to footnote anchors and references that exist', () => {
+    const source = retryDocument('[Footnote](#fn1) [Back](#fnref1%3A1) [Heading](#fn2)\n\n## fn2\n\na[^note] b[^note]\n\n[^note]: Note')
+      .replace('A->>B: Retry', 'A->>B: fn2').replace('## 7. Retry', '## 7. fn2');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      source.replace('## 7. fn2', '## fn2').replace('[Heading](#fn2)', '[Heading](#fn2-1)'),
+    );
+  });
+
+  it.each([
+    ['[ref]:\n  #7-retry', '[ref]:\n  #retry'],
+    ['> [ref]:\n>   <#7-retry>', '> [ref]:\n>   <#retry>'],
+    ['- [ref]:\n    #7-retry', '- [ref]:\n    #retry'],
+  ])('rewrites the destination on the next line of a reference definition', (before, after) => {
+    const source = retryDocument(`[a][ref] [b][ref]\n\n${before}`);
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      retryDocument(`[a][ref] [b][ref]\n\n${after}`).replace('## 7. Retry', '## Retry'),
+    );
+  });
+
+  it('does not confuse an existing fragment link with a marker for an image destination', () => {
+    const source = retryDocument('![img](#7-retry) [r](#7-retry)\n\n> [x](\n>   #mddv-link-site-0)');
+    const [fix] = quickFixes(md, source, 8);
+    expect(applyAll(source, [fix.edit, ...fix.otherEdits!])).toBe(
+      source.replace('## 7. Retry', '## Retry').replace('[r](#7-retry)', '[r](#retry)'),
+    );
+  });
+
+  it('keeps image destinations that share a reference definition with a link', () => {
+    const source = retryDocument('![img][ref] [link][ref]\n\n[ref]: #7-retry');
+    expect(quickFixes(md, source, 8)).toEqual([]);
+  });
+
+  it('reuses the document parse across a range of plain heading fixes', () => {
+    const count = 20;
+    const steps = Array.from({ length: count }, (_, i) => i);
+    const source = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber',
+      ...steps.map((i) => `    A->>B: Step ${i}`), '```', '',
+      ...steps.flatMap((i) => [`## ${count + i}. Step ${i}`, '']),
+      ...steps.flatMap((i) => [`[Step ${i}](#${count + i}-step-${i})`, '']));
+    const parser = createMarkdown();
+    const parse = vi.spyOn(parser, 'parse');
+    const lines = steps.map((i) => count + 6 + i * 2);
+    const fixes = quickFixesByLine(parser, source, lines);
+    const all = fixes.get(lines[0])![1];
+    expect(all.otherEdits).toHaveLength(count * 2 - 1);
+    for (const [i, line] of lines.entries()) {
+      const [fix] = fixes.get(line)!;
+      expect(fix.otherEdits?.map((edit) => edit.text)).toEqual([`#step-${i}`]);
+    }
+    // The original document and the marked link scan are the only full-document parses.
+    expect(parse.mock.calls.filter(([text]) => text.includes('```mermaid'))).toHaveLength(2);
   });
 
   it('withholds a fix when a link to an id written in HTML would go to a heading', () => {

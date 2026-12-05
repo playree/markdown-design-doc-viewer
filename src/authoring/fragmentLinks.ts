@@ -1,8 +1,11 @@
 import type { MarkdownIt, Token } from 'markdown-it';
-import { fragmentName, headingForFragment, HEADING_ID_PREFIX } from '../shared/slug';
+import { footnoteFragmentId } from '../markdown/detail';
+import { ATTR_RE, decodeAttribute, RAW_TEXT } from '../markdown/htmlTags';
+import { headingIdBase } from '../markdown/render';
+import { fragmentName, headingForFragment, HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
 import type { TextEdit } from './authoring';
 
-/** The written destination of a Markdown link to a `#fragment` of the document (inline, or of a reference definition). */
+/** The written destination of a Markdown link to a fragment. */
 interface FragmentSite {
   line: number;
   start: number;
@@ -11,83 +14,160 @@ interface FragmentSite {
   href: string;
 }
 
-/** The `#fragment` links of a document, found once for the quick fixes that change its headings. */
-export interface FragmentLinks {
-  /** The destinations that can be rewritten. */
-  sites: FragmentSite[];
-  /** false when the document has no `#fragment` link at all, Markdown or HTML. */
-  any: boolean;
+type Anchor =
+  | { kind: 'heading'; id: string; line: number; base: string }
+  | { kind: 'html' | 'footnote'; id: string };
+
+interface Targets {
+  /** The first rendered element with each id, as in `elementById` in the preview. */
+  byId: Map<string, Anchor>;
+  headingIds: Map<number, string>;
 }
 
-const HTML_COMMENT_RE = /<!--[\s\S]*?(?:-->|$)/g;
-const HTML_TAG_RE = /<[A-Za-z][^>]*>/g;
-const HTML_HREF_RE = /(?<![\w-])href\s*=\s*(?:"(#[^"]*)"|'(#[^']*)'|(#[^\s"'=<>`]+))/gi;
-const HTML_ID_RE = /(?<![\w-])id\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/gi;
-/** A reference definition, in a block quote or a list item too. */
-const REFERENCE_RE = /^((?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*)\[(?:[^\\\]\n]|\\.)+\]:[ \t]*/;
-/** The ids of the footnotes of markdown-it-footnote, which the webview's `scrollToFragment` tries before the headings. */
+interface FragmentDocument {
+  anchors: Anchor[];
+  headingLines: Set<number>;
+  markdownHrefs: string[];
+  htmlHrefs: string[];
+  htmlIds: Set<string>;
+  targets: Targets;
+}
+
+/** A source line for a heading, or the identity of another rendered element. */
+type Target = number | string | undefined;
+
+export interface FragmentLinks {
+  document: FragmentDocument;
+  sites: FragmentSite[];
+  /** The rewrite site of each Markdown link, when the marked parse can be matched to the original parse. */
+  markdownSites?: (FragmentSite | undefined)[];
+  previousTargets: Map<string, Target>;
+}
+
+const HTML_TAG_RE = /<!--[\s\S]*?(?:-->|$)|<(\/?)([A-Za-z][\w:-]*)(?=[\s/>])((?:[^<>"']|"[^"]*"|'[^']*')*)>/g;
+const RAW_TEXT_RE = new RegExp(`^(?:${RAW_TEXT})$`, 'i');
+const CONTAINER_PREFIX_RE = /^(?:[ \t]*(?:>|(?:[-+*]|\d{1,9}[.)])(?=[ \t])))*[ \t]*/;
+const QUOTE_PREFIX_RE = /^(?:[ \t]*>)*[ \t]*/;
+const REFERENCE_LABEL_RE = /^\[(?:[^\\\]]|\\[\s\S])+\]:/;
 const FOOTNOTE_ID_RE = /^(?:fn\d+|fnref\d+(?::\d+)?)$/;
-/** The destinations put in place of those found, to see which are those of links. */
 const SITE_MARKER = '#mddv-link-site-';
+/** Editing these destinations keeps the same Markdown delimiters and escapes. */
+const SIMPLE_FRAGMENT_RE = /^#(?:[\p{L}\p{N}_-]|%[a-f\d]{2})+$/iu;
+/** Removing a plain-text prefix from these ATX headings only changes their text and id. */
+const PLAIN_HEADING_RE = /^ {0,3}#{1,6}[ \t]+([\p{L}\p{N} ._-]+)[ \t]*$/u;
 
 const isFragment = (href: unknown): href is string => typeof href === 'string' && href.startsWith('#');
 
-/** The values of the attributes matched by `re` in the tags of the HTML of the document (not in its comments). */
-function htmlAttributes(tokens: Token[], re: RegExp): string[] {
-  const html: string[] = [];
+function markdownHrefs(tokens: Token[]): string[] {
+  return tokens.flatMap((token) => (token.children ?? []).flatMap((child) => {
+    const href = child.type === 'link_open' ? child.attrGet('href') : null;
+    return isFragment(href) ? [href] : [];
+  }));
+}
+
+function imageSources(tokens: Token[]): string[] {
+  return tokens.flatMap((token) => (token.children ?? []).flatMap((child) => {
+    const src = child.type === 'image' ? child.attrGet('src') : null;
+    return isFragment(src) ? [src] : [];
+  }));
+}
+
+function targetsOf(anchors: Anchor[], newBases?: Map<number, string>): Targets {
+  const byId = new Map<string, Anchor>();
+  const headingIds = new Map<number, string>();
+  const used = new Set<string>();
+  for (const original of anchors) {
+    let anchor = original;
+    if (anchor.kind === 'heading') {
+      if (newBases) {
+        const id = reserveHeadingId(newBases.get(anchor.line) ?? anchor.base, used);
+        if (id !== anchor.id) {
+          anchor = { ...anchor, id };
+        }
+      }
+      headingIds.set(anchor.line, anchor.id);
+    }
+    if (!byId.has(anchor.id)) {
+      byId.set(anchor.id, anchor);
+    }
+  }
+  return { byId, headingIds };
+}
+
+function inspect(md: MarkdownIt, tokens: Token[]): FragmentDocument {
+  const anchors: Anchor[] = [];
+  const htmlHrefs: string[] = [];
+  const htmlIds = new Set<string>();
+  const headingLines = new Set<number>();
+  const anchorName = (token: Token): string => md.renderer.rules.footnote_anchor_name!([token], 0, md.options, {}, md.renderer);
+  let rawText: string | undefined;
+
+  const readHtml = (html: string): void => {
+    for (const [, closing, tagName, attrs] of html.matchAll(HTML_TAG_RE)) {
+      if (!tagName) {
+        continue;
+      }
+      const tag = tagName.toLowerCase();
+      if (rawText || closing) {
+        if (closing && tag === rawText) {
+          rawText = undefined;
+        }
+        continue;
+      }
+      if (RAW_TEXT_RE.test(tag)) {
+        rawText = tag;
+      }
+      let id: string | undefined;
+      let href: string | undefined;
+      for (const [, name, double, single, bare] of attrs.matchAll(ATTR_RE)) {
+        const attr = name.toLowerCase();
+        if (attr === 'id' && id === undefined) {
+          id = decodeAttribute(md, double ?? single ?? bare ?? '');
+        } else if (attr === 'href' && href === undefined && (tag === 'a' || tag === 'area')) {
+          href = decodeAttribute(md, double ?? single ?? bare ?? '');
+        }
+      }
+      if (id) {
+        anchors.push({ kind: 'html', id });
+        htmlIds.add(id.startsWith(HEADING_ID_PREFIX) ? id : HEADING_ID_PREFIX + id);
+      }
+      if (isFragment(href)) {
+        htmlHrefs.push(href);
+      }
+    }
+  };
+
+  const footnote = (token: Token): void => {
+    anchors.push({ kind: 'footnote', id: footnoteFragmentId(token, anchorName) });
+  };
   for (const token of tokens) {
-    if (token.type === 'html_block') {
-      html.push(token.content);
+    if (token.type === 'heading_open' && token.map) {
+      const [line, end] = token.map;
+      anchors.push({ kind: 'heading', id: String(token.attrGet('id')), line, base: headingIdBase(token) });
+      for (let i = line; i < end; i++) {
+        headingLines.add(i);
+      }
+    } else if (token.type === 'footnote_open') {
+      footnote(token);
+    } else if (token.type === 'html_block') {
+      readHtml(token.content);
     }
     for (const child of token.children ?? []) {
       if (child.type === 'html_inline') {
-        html.push(child.content);
+        readHtml(child.content);
+      } else if (child.type === 'footnote_ref') {
+        footnote(child);
       }
     }
   }
-  return html.flatMap((text) =>
-    [...text.replace(HTML_COMMENT_RE, '').matchAll(HTML_TAG_RE)].flatMap(([tag]) => [...tag.matchAll(re)].map((m) => m[1] ?? m[2] ?? m[3])),
-  );
+  return { anchors, htmlIds, htmlHrefs, headingLines, markdownHrefs: markdownHrefs(tokens), targets: targetsOf(anchors) };
 }
 
-/** The `href`s of the Markdown links of the document. */
-function linkHrefs(tokens: Token[]): string[] {
-  return tokens.flatMap((token) => (token.children ?? []).filter((c) => c.type === 'link_open').map((c) => String(c.attrGet('href'))));
-}
-
-/** The `#fragment`s of the links of the document, Markdown and HTML, in a stable order. */
-function fragmentHrefs(tokens: Token[]): string[] {
-  return [...linkHrefs(tokens).filter(isFragment), ...htmlAttributes(tokens, HTML_HREF_RE)];
-}
-
-/** The ids written in the HTML of the document, as the webview gives them (`restrictId`: with the prefix of the headings). */
-function htmlIds(tokens: Token[]): Set<string> {
-  return new Set(htmlAttributes(tokens, HTML_ID_RE).map((id) => (id.startsWith(HEADING_ID_PREFIX) ? id : HEADING_ID_PREFIX + id)));
-}
-
-/** Where the `#fragment`s of a document lead: the source lines of its headings by their ids, which the quick fixes leave on their lines. */
-interface Targets {
-  headings: Map<string, number>;
-  footnotes: boolean;
-}
-
-function targetsOf(tokens: Token[]): Targets {
-  const headings = new Map<string, number>();
-  for (const token of tokens) {
-    const id = token.type === 'heading_open' ? token.attrGet('id') : null;
-    if (id !== null && token.map) {
-      headings.set(String(id), token.map[0]);
-    }
-  }
-  return { headings, footnotes: tokens.some((token) => token.type === 'footnote_block_open') };
-}
-
-/** The line of the heading a `#fragment` leads to, in the order of the webview's `scrollToFragment` (a footnote first). */
-function resolve({ headings, footnotes }: Targets, name: string): number | undefined {
-  if (footnotes && FOOTNOTE_ID_RE.test(name)) {
-    return undefined;
-  }
-  return headingForFragment(name, (id) => headings.get(id)) ?? headings.get(name);
+/** Uses the same order as `scrollToFragment`: an exact footnote, a slug or a prefixed id, then an exact id. */
+function resolve({ byId }: Targets, name: string): Target {
+  const raw = byId.get(name);
+  const anchor = raw?.kind === 'footnote' ? raw : headingForFragment(name, (id) => byId.get(id)) ?? raw;
+  return anchor?.kind === 'heading' ? anchor.line : anchor && `${anchor.kind}:${anchor.id}`;
 }
 
 /** Skips a code span starting at `i` (a run of backticks), or only the run when nothing closes it. */
@@ -114,9 +194,7 @@ function skipCodeSpan(text: string, i: number): number {
 }
 
 /** A destination of a `#fragment` that may be that of a link: its range and what markdown-it would make of it. */
-type Candidate = FragmentSite;
-
-function candidate(md: MarkdownIt, text: string, start: number, toPosition: (offset: number) => { line: number; character: number }): Candidate | undefined {
+function candidate(md: MarkdownIt, text: string, start: number, toPosition: (offset: number) => { line: number; character: number }): FragmentSite | undefined {
   const destination = md.helpers.parseLinkDestination(text, start, text.length);
   const href = destination.ok ? md.normalizeLink(destination.str) : '';
   if (!isFragment(href)) {
@@ -131,7 +209,7 @@ function candidate(md: MarkdownIt, text: string, start: number, toPosition: (off
  * The destinations after `](` written in a paragraph (lines without a blank one), outside code spans: those of the inline
  * links, and some that are not (in an image, an escaped bracket, a fence...), which `fragmentLinksOf` tells apart.
  */
-function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: number): Candidate[] {
+function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: number): FragmentSite[] {
   const starts: number[] = [];
   let text = '';
   for (let line = from; line < to; line++) {
@@ -146,7 +224,7 @@ function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: num
     return { line: from + index, character: offset - starts[index] };
   };
 
-  const candidates: Candidate[] = [];
+  const candidates: FragmentSite[] = [];
   for (let i = 0; i < text.length; ) {
     const c = text[i];
     if (c === '\\') {
@@ -176,39 +254,98 @@ function inlineCandidates(md: MarkdownIt, lines: string[], from: number, to: num
   return candidates;
 }
 
-/** Finds the `#fragment` links of a document parsed into `tokens`. */
-export function fragmentLinksOf(md: MarkdownIt, lines: string[], tokens: Token[]): FragmentLinks {
-  if (fragmentHrefs(tokens).length === 0) {
-    return { sites: [], any: false };
+/** Uses markdown-it's definition ranges, including a continuation of the label or destination on another line. */
+function referenceCandidate(md: MarkdownIt, lines: string[], from: number, to: number): FragmentSite | undefined {
+  const starts: number[] = [];
+  const prefixes: number[] = [];
+  let text = '';
+  for (let line = from; line < to; line++) {
+    starts.push(text.length);
+    const prefix = (line === from ? CONTAINER_PREFIX_RE : QUOTE_PREFIX_RE).exec(lines[line])![0].length;
+    prefixes.push(prefix);
+    text += lines[line].slice(prefix) + '\n';
   }
-  const candidates: Candidate[] = [];
+  const label = REFERENCE_LABEL_RE.exec(text);
+  if (!label) {
+    return undefined;
+  }
+  const start = label[0].length + /^[ \t\n]*/.exec(text.slice(label[0].length))![0].length;
+  return candidate(md, text, start, (offset) => {
+    let index = starts.length - 1;
+    while (starts[index] > offset) {
+      index--;
+    }
+    return { line: from + index, character: offset - starts[index] + prefixes[index] };
+  });
+}
+
+/** Finds the source destinations of the document's parsed Markdown links. */
+export function fragmentLinksOf(md: MarkdownIt, lines: string[], tokens: Token[], referenceDefinitionLines: [number, number][]): FragmentLinks {
+  const document = inspect(md, tokens);
+  const previousTargets = new Map([...document.markdownHrefs, ...document.htmlHrefs]
+    .map((href) => [href, resolve(document.targets, fragmentName(href))] as const));
+  if (document.markdownHrefs.length === 0) {
+    return { document, previousTargets, sites: [], markdownSites: [] };
+  }
+  const candidates: FragmentSite[] = [];
   // The paragraphs, which code spans and inline links do not cross.
   for (let from = 0; from < lines.length; ) {
     let to = from;
     while (to < lines.length && lines[to].trim() !== '') {
       to++;
     }
-    candidates.push(...(to > from ? inlineCandidates(md, lines, from, to) : []));
+    if (to > from) {
+      candidates.push(...inlineCandidates(md, lines, from, to));
+    }
     from = to + 1;
   }
-  for (const [line, text] of lines.entries()) {
-    const reference = REFERENCE_RE.exec(text);
-    const found = reference && candidate(md, text, reference[0].length, (character) => ({ line, character }));
+  for (const [from, to] of referenceDefinitionLines) {
+    const found = referenceCandidate(md, lines, from, to);
     if (found) {
       candidates.push(found);
     }
   }
-  // Apart, to be replaced together (one would be in the title of another).
+  // A candidate may be inside an earlier candidate's destination.
   candidates.sort((a, b) => a.line - b.line || a.start - b.start);
   const apart = candidates.filter((c, i) => i === 0 || candidates[i - 1].line !== c.line || candidates[i - 1].end <= c.start);
   if (apart.length === 0) {
-    return { sites: [], any: true };
+    return { document, previousTargets, sites: [] };
   }
-  // Those whose new destinations markdown-it gives links: the inline links, and the reference definitions it takes (the first of
-  // a label) used by a link.
-  const marked = md.parse(applyEdits(lines, apart.map((c, i) => ({ start: { line: c.line, character: c.start }, end: { line: c.line, character: c.end }, text: SITE_MARKER + i }))), {});
-  const links = new Set(linkHrefs(marked).filter((href) => href.startsWith(SITE_MARKER)).map((href) => Number(href.slice(SITE_MARKER.length))));
-  return { sites: apart.filter((_, i) => links.has(i)), any: true };
+
+  // Only markers from this parse may identify candidates, even when the original document uses similar hrefs.
+  const existingDestinations = [...document.markdownHrefs, ...imageSources(tokens)];
+  let prefix = SITE_MARKER;
+  while (existingDestinations.some((href) => href.startsWith(prefix))) {
+    prefix += '-';
+  }
+  const markers = new Map<string, FragmentSite>();
+  const edits = apart.map((site, i) => {
+    const marker = prefix + i;
+    markers.set(marker, site);
+    return siteEdit(site, marker);
+  });
+  const marked = md.parse(applyEdits(lines, edits), {});
+  const markedHrefs = markdownHrefs(marked);
+  const markdownSites = markedHrefs.map((href) => markers.get(href));
+  const aligned = markedHrefs.length === document.markdownHrefs.length &&
+    markedHrefs.every((href, i) => (markdownSites[i]?.href ?? href) === document.markdownHrefs[i]);
+  if (!aligned) {
+    return { document, previousTargets, sites: [] };
+  }
+  // A reference definition can be used by both a link and an image.
+  const images = new Set(imageSources(marked));
+  const sites = new Set<FragmentSite>();
+  for (const [i, href] of markedHrefs.entries()) {
+    const site = markdownSites[i];
+    if (site && !images.has(href)) {
+      sites.add(site);
+    }
+  }
+  return { document, previousTargets, sites: [...sites], markdownSites };
+}
+
+function siteEdit(site: FragmentSite, text: string): TextEdit {
+  return { start: { line: site.line, character: site.start }, end: { line: site.line, character: site.end }, text };
 }
 
 /** Applies edits that do not overlap, several on a line too. */
@@ -222,57 +359,69 @@ function applyEdits(lines: string[], edits: TextEdit[]): string {
   return changed.join('\n');
 }
 
-/**
- * The edits that keep the `#fragment` links of the document leading to the same headings once `edits` (which change the
- * text of headings on their lines) are applied: a link to a heading whose id changes, or to one after it with the same
- * text whose suffix (`-1`) shifts, is rewritten to its new id, in the way it was written (with the prefix or not,
- * percent-encoded or not). Undefined when the links cannot be kept: a link written in HTML would lead elsewhere, a link
- * to no heading (e.g. to an `id` written in HTML) would lead to a heading, or a rewritten link would change the id of a
- * heading or clash with an `id` written in HTML.
- */
-export function linkEditsFor(md: MarkdownIt, lines: string[], tokens: Token[], links: FragmentLinks, edits: TextEdit[]): TextEdit[] | undefined {
-  if (!links.any) {
-    return [];
-  }
-  const before = targetsOf(tokens);
-  const edited = md.parse(applyEdits(lines, edits), {});
-  const after = targetsOf(edited);
-  const idAt = new Map([...after.headings].map(([id, line]) => [line, id]));
-
-  const rewrites: TextEdit[] = [];
-  const rewrittenIds = new Set<string>();
-  for (const site of links.sites) {
-    const name = fragmentName(site.href);
-    const target = resolve(before, name);
-    if (target === undefined || resolve(after, name) === target) {
-      continue;
-    }
-    const id = idAt.get(target);
-    if (id === undefined) {
+/** Predicts id changes for plain ATX headings without reparsing links or other blocks. */
+function plainHeadingTargets(lines: string[], document: FragmentDocument, edits: TextEdit[]): Targets | undefined {
+  const newBases = new Map<number, string>();
+  for (const edit of edits) {
+    const { line, character } = edit.start;
+    const original = lines[line];
+    const heading = PLAIN_HEADING_RE.exec(original.slice(0, character) + original.slice(edit.end.character));
+    if (!heading || !PLAIN_HEADING_RE.test(original) || !document.targets.headingIds.has(line)) {
       return undefined;
     }
-    rewrittenIds.add(id);
-    // Without the prefix, unless it was written with it or would be the id of a footnote.
-    const bare = id.slice(HEADING_ID_PREFIX.length);
-    const newName = before.headings.get(name) === target || FOOTNOTE_ID_RE.test(bare) ? id : bare;
-    const written = lines[site.line].slice(site.start, site.end);
-    rewrites.push({
-      start: { line: site.line, character: site.start },
-      end: { line: site.line, character: site.end },
-      text: `#${written.includes('%') ? encodeURIComponent(newName) : newName}`,
-    });
+    newBases.set(line, HEADING_ID_PREFIX + slugify(heading[1]));
+  }
+  return targetsOf(document.anchors, newBases);
+}
+
+/** The additional edits that keep the document's fragment links on their original targets, if possible. */
+export function linkEditsFor(md: MarkdownIt, lines: string[], links: FragmentLinks, edits: TextEdit[]): TextEdit[] | undefined {
+  const { document, previousTargets } = links;
+  if (previousTargets.size === 0) {
+    return [];
   }
 
-  const result = rewrites.length === 0 ? edited : md.parse(applyEdits(lines, [...edits, ...rewrites]), {});
-  const targets = rewrites.length === 0 ? after : targetsOf(result);
-  if (targets.headings.size !== after.headings.size || [...after.headings].some(([id, line]) => targets.headings.get(id) !== line)) {
+  const predicted = plainHeadingTargets(lines, document, edits);
+  let edited: FragmentDocument | undefined;
+  const after = predicted ?? (edited = inspect(md, md.parse(applyEdits(lines, edits), {}))).targets;
+  const rewrites = new Map<FragmentSite, { edit: TextEdit; name: string }>();
+  for (const site of links.sites) {
+    const name = fragmentName(site.href);
+    const target = previousTargets.get(site.href);
+    if (typeof target !== 'number' || resolve(after, name) === target) {
+      continue;
+    }
+    const id = after.headingIds.get(target);
+    if (id === undefined || document.htmlIds.has(id) || edited?.htmlIds.has(id)) {
+      return undefined;
+    }
+    const bare = id.slice(HEADING_ID_PREFIX.length);
+    const newName = document.targets.headingIds.get(target) === name || FOOTNOTE_ID_RE.test(bare) ? id : bare;
+    const written = lines[site.line].slice(site.start, site.end);
+    const text = `#${written.includes('%') ? encodeURIComponent(newName) : newName}`;
+    rewrites.set(site, { edit: siteEdit(site, text), name: newName });
+  }
+  const linkEdits = [...rewrites.values()].map(({ edit }) => edit);
+
+  // Plain headings and simple destinations outside headings preserve the parse. The marked parse tells us which
+  // links share each rewritten destination (including repeated uses of a reference definition).
+  if (predicted && (rewrites.size === 0 || (links.markdownSites && [...rewrites.keys()].every((site) =>
+    !document.headingLines.has(site.line) && SIMPLE_FRAGMENT_RE.test(lines[site.line].slice(site.start, site.end))
+  )))) {
+    const markdownKept = document.markdownHrefs.every((href, i) => {
+      const site = links.markdownSites?.[i];
+      return resolve(after, (site && rewrites.get(site)?.name) ?? fragmentName(href)) === previousTargets.get(href);
+    });
+    const htmlKept = document.htmlHrefs.every((href) => resolve(after, fragmentName(href)) === previousTargets.get(href));
+    return markdownKept && htmlKept ? linkEdits : undefined;
+  }
+
+  const result = rewrites.size === 0 && edited ? edited : inspect(md, md.parse(applyEdits(lines, [...edits, ...linkEdits]), {}));
+  const finalIds = result.targets.headingIds;
+  if (finalIds.size !== after.headingIds.size || [...after.headingIds].some(([line, id]) => finalIds.get(line) !== id)) {
     return undefined;
   }
-  const ids = htmlIds(result);
-  if ([...rewrittenIds].some((id) => ids.has(id))) {
-    return undefined;
-  }
-  const was = fragmentHrefs(tokens).map((href) => resolve(before, fragmentName(href)));
-  const now = fragmentHrefs(result).map((href) => resolve(targets, fragmentName(href)));
-  return was.length === now.length && was.every((line, i) => line === now[i]) ? rewrites : undefined;
+  const kept = (before: string[], now: string[]): boolean => before.length === now.length &&
+    before.every((href, i) => previousTargets.get(href) === resolve(result.targets, fragmentName(now[i])));
+  return kept(document.markdownHrefs, result.markdownHrefs) && kept(document.htmlHrefs, result.htmlHrefs) ? linkEdits : undefined;
 }
