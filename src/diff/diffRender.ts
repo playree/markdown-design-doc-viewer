@@ -192,7 +192,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
     a.kind === b.kind && (CONTAINERS.has(a.kind) || a.kind === 'mermaid' || (compareText && similarity(a.key, b.key, segmenter) >= SIMILAR));
   // Without source lines (`forExport`), so that the revision's blocks do not take part in the editor sync, and with
   // other ids for its footnotes (`docId`), which would be taken for those of the document.
-  // The wireframes are those of the document: their files are not compared.
+  // Both versions use the same wireframe assets supplied by the host. The assets themselves are not compared.
   const beforeEnv: RenderEnv = {
     resolveResource: env.resolveResource,
     t: env.t,

@@ -119,9 +119,9 @@ async function loadDocumentWireframes(
   return { files, dependencies };
 }
 
-/** Reads the wireframes of `document` (`source`) and their style sheets, from the folders of `embeddableFolders`. */
-export function readWireframes(md: MarkdownIt, document: vscode.Uri, source: string): Promise<DocumentWireframes> {
-  return loadDocumentWireframes(md, document, wireframeSources(md.parse(source, {})), readText);
+/** Reads the wireframes in `sources` and their style sheets, relative to `document` and within `embeddableFolders`. */
+export function readWireframes(md: MarkdownIt, document: vscode.Uri, ...sources: string[]): Promise<DocumentWireframes> {
+  return loadDocumentWireframes(md, document, wireframeSources(...sources.map((source) => md.parse(source, {}))), readText);
 }
 
 /** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
@@ -333,6 +333,12 @@ export class DocumentAnalyzer implements vscode.Disposable {
       () => this.analyses.delete(key, analysis),
     );
     return analysis;
+  }
+
+  /** Reads wireframes used only by a compared file, relative to the current document. */
+  readAdditionalWireframes(document: vscode.Uri, source: string, loaded: WireframeFiles): Promise<DocumentWireframes> {
+    const srcs = wireframeSources(this.md.parse(source, {})).filter((src) => !Object.hasOwn(loaded, src));
+    return loadDocumentWireframes(this.md, document, srcs, (uri) => this.readText(uri));
   }
 
   /** Follows the changes of `files` (`onDidChangeFile`), and keeps their text meanwhile, for one more holder. */

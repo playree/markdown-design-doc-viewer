@@ -418,9 +418,9 @@ export function wireframeOf(token: Token): Wireframe | undefined {
   return token.type === WIREFRAME_TOKEN ? (token.meta as { wireframe: Wireframe }).wireframe : undefined;
 }
 
-/** The `src` of the wireframes of a parsed document, which the host reads (`loadWireframes`). */
-export function wireframeSources(tokens: Token[]): string[] {
-  return [...new Set(tokens.map(wireframeOf).filter((w) => w !== undefined).map((w) => w.src))];
+/** The distinct wireframe sources of the parsed documents, which the host reads (`loadWireframes`). */
+export function wireframeSources(...documents: Token[][]): string[] {
+  return [...new Set(documents.flatMap((tokens) => tokens.map(wireframeOf).filter((w) => w !== undefined).map((w) => w.src)))];
 }
 
 /** The warnings of the wireframe options in a document's tokens. */

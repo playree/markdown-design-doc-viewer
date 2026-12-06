@@ -211,7 +211,8 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       try {
         const source = readFileSync(document, 'utf8');
         const tokens = md.parse(source, { t });
-        const wireframes = await loadWireframes(md, wireframeSources(tokens), async (path) => readWireframeFile(path, document, options.root));
+        const beforeTokens = diffWith ? md.parse(diffWith.source, { t }) : [];
+        const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => readWireframeFile(path, document, options.root));
         const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
         attachWireframes(md, tokens, wireframes);
         attachTraceSources(tokens, traceSources, t);

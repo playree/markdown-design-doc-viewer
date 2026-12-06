@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderDiff } from '../src/diff/diffRender';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
+import { loadWireframes, wireframeSources } from '../src/markdown/wireframe';
 
 const md = createMarkdown();
 const doc = (...lines: string[]): string => lines.join('\n');
@@ -38,6 +39,17 @@ describe('renderDiff', () => {
     expect(result.html).toContain('src="res:a.png"');
     expect(result.html).toContain('src="res:b.png"');
     expect(result.html).not.toContain('res:res:');
+  });
+
+  it('renders a deleted wireframe when only the compared document refers to it', async () => {
+    const before = doc('# Design', '', '[Legacy screen](screens/legacy.html)', '', '[Shared screen](screens/shared.html)');
+    const after = doc('# Design', '', '[Shared screen](screens/shared.html)');
+    const sources = wireframeSources(md.parse(after, {}), md.parse(before, {}));
+    expect(sources).toEqual(['screens/shared.html', 'screens/legacy.html']);
+    const wireframes = await loadWireframes(md, sources, async (src) => src === 'screens/legacy.html' ? '<button>Legacy action</button>' : '<button>Shared action</button>');
+    const { html, stats } = renderDiff(md, before, after, { wireframes });
+    expect(html).toMatch(/data-seqnotes-diff="deleted"[^]*?&lt;button&gt;Legacy action&lt;\/button&gt;/);
+    expect(stats).toEqual({ added: 0, changed: 0, deleted: 1 });
   });
 
   it('compares the items of a list and the rows of a table inside them', () => {

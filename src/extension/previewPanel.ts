@@ -312,7 +312,7 @@ export class Preview {
     private readonly host: PreviewHost,
   ) {
     this.wireframeWatcher = new WireframeWatcher(analyzer, () => this.scheduleUpdate());
-    this.comparedWatcher = new WireframeWatcher(analyzer, () => this.readCompared());
+    this.comparedWatcher = new WireframeWatcher(analyzer, () => { void this.readCompared(); });
     const documentDir = vscode.Uri.joinPath(uri, '..');
     // A custom editor's tab is titled by VS Code after the document.
     if (kind === 'panel') {
@@ -410,32 +410,36 @@ export class Preview {
   }
 
   /** Shows the differences of the document from a revision or a file, or the document alone without. */
-  compare(comparison: Comparison | undefined): Promise<void> {
+  async compare(comparison: Comparison | undefined): Promise<void> {
+    if (this.disposed) {
+      return;
+    }
     this.compared = comparison;
     this.comparedReads++;
     this.comparedWatcher.watch(new Set(comparison?.file ? [comparison.file.toString()] : []));
-    return this.update();
+    if (comparison?.file) {
+      // The initial read preceded the watcher, and may also have preceded opening the preview.
+      await this.readCompared();
+    }
+    if (!this.disposed && this.compared === comparison) {
+      await this.update();
+    }
   }
 
-  /** Reads the file compared with again, after it changed, and shows the differences from it. */
-  private readCompared(): void {
+  /** Reads the file compared with again and schedules a redraw if its text changed. */
+  private async readCompared(): Promise<void> {
     const compared = this.compared;
     if (!compared?.file) {
       return;
     }
     const read = ++this.comparedReads;
-    readComparedFile(compared.file).then(
-      (source) => {
-        if (this.disposed || read !== this.comparedReads) {
-          return;
-        }
-        // Also for an export of the comparison (`comparison`).
-        compared.source = source;
-        this.scheduleUpdate();
-      },
-      // Deleted (or being written): compared with its last content.
-      () => undefined,
-    );
+    // Keep the last content if the file has been deleted or is being written.
+    const source = await readComparedFile(compared.file).catch(() => undefined);
+    if (this.disposed || read !== this.comparedReads || source === undefined || source === compared.source) {
+      return;
+    }
+    compared.source = source;
+    this.scheduleUpdate();
   }
 
   scheduleUpdate(): void {
@@ -476,15 +480,23 @@ export class Preview {
     if (this.disposed || update !== this.updates) {
       return;
     }
-    this.wireframeWatcher.watch(analysis.dependencies);
+    const comparison = this.compared;
+    const before = comparison?.source;
+    const additional = comparison?.file && before !== undefined
+      ? await this.analyzer.readAdditionalWireframes(this.uri, before, analysis.files)
+      : undefined;
+    if (this.disposed || update !== this.updates || comparison !== this.compared || before !== comparison?.source) {
+      return;
+    }
+    this.wireframeWatcher.watch(additional ? new Set([...analysis.dependencies, ...additional.dependencies]) : analysis.dependencies);
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
-      wireframes: analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
+      wireframes: additional ? { ...analysis.files, ...additional.files } : analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
     const headingId = this.pendingHeading?.id;
     // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
-    if (this.compared) {
-      const { html, old, stats } = renderDiff(this.md, this.compared.source, source, env);
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, headingId, diff: { label: this.compared.label, old, stats } });
+    if (comparison && before !== undefined) {
+      const { html, old, stats } = renderDiff(this.md, before, source, env);
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, headingId, diff: { label: comparison.label, old, stats } });
     } else {
       this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, headingId });
     }
