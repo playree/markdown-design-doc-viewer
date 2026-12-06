@@ -79,9 +79,9 @@ function labelWithSources(text: string): { label: string; starts: number[]; ends
   let label = '';
   const starts: number[] = [];
   const ends: number[] = [];
-  for (const m of text.matchAll(/<br\s*\/?>|#(\d+);|\s+|[\s\S]/giu)) {
-    const char = m[1] !== undefined ? String.fromCharCode(Number(m[1])) : m[0];
-    const space = /^\s/.test(char) || m[0].startsWith('<');
+  for (const m of text.matchAll(/(<br\s*\/?>)|#(\d+);|\s+|[\s\S]/giu)) {
+    const char = m[2] !== undefined ? String.fromCharCode(Number(m[2])) : m[0];
+    const space = m[1] !== undefined || /^\s/.test(char);
     const end = m.index + m[0].length;
     if (space && label.endsWith(' ')) {
       ends[ends.length - 1] = end;

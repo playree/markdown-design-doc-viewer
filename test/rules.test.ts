@@ -421,10 +421,12 @@ describe('vocabulary rules', () => {
 
   it('finds an alias that contains a whole name, and not one in a name written as a label', () => {
     const terms = { rules: { vocabulary: { terms: [{ name: '注文API', aliases: ['旧注文API'] }, { name: 'Stock System', aliases: ['Stock'] }] } } };
-    const source = doc('```mermaid', 'sequenceDiagram', '  A->>B: Stock<br/>System', '  A->>B: Stock#32;  System', '  A->>B: Stock', '```', '', '## 旧注文APIの廃止');
+    const source = doc('```mermaid', 'sequenceDiagram', '  A->>B: Stock<br/>System', '  A->>B: Stock#32;  System', '  A->>B: Stock', '  A->>B: Stock<System', '```', '', '## 旧注文APIの廃止');
     expect(check(source, terms).filter(([, rule]) => rule === 'vocabulary.alias')).toEqual([
       [4, 'vocabulary.alias', '"Stock" is an alias of "Stock System": write "Stock System".'],
-      [7, 'vocabulary.alias', '"旧注文API" is an alias of "注文API": write "注文API".'],
+      // A `<` alone is not a line break.
+      [5, 'vocabulary.alias', '"Stock" is an alias of "Stock System": write "Stock System".'],
+      [8, 'vocabulary.alias', '"旧注文API" is an alias of "注文API": write "注文API".'],
     ]);
   });
 
