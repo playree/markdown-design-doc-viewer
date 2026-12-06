@@ -613,6 +613,9 @@ export function readDiffWith(file: string, inputs: string[], documents: string[]
   if (stats.isDirectory()) {
     throw new UsageError(`--diff-with must be a Markdown file, not a folder: ${file}`);
   }
+  if (realpathSync(file) === realpathSync(documents[0])) {
+    throw new UsageError(`--diff-with must be another file than the one exported: ${file}`);
+  }
   return readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
 }
 

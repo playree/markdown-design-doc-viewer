@@ -283,9 +283,10 @@ describe('readDiffWith', () => {
     expect(readDiffWith(other, [document], [document])).toBe('# B\n');
   });
 
-  it('rejects a missing file and a folder', () => {
+  it('rejects a missing file, a folder and the document itself', () => {
     expect(() => readDiffWith(join(dir, 'missing.md'), [document], [document])).toThrow(UsageError);
     expect(() => readDiffWith(dir, [document], [document])).toThrow(UsageError);
+    expect(() => readDiffWith(join(dir, '.', 'a.md'), [document], [document])).toThrow(UsageError);
   });
 
   it('rejects a folder to export, even with one document', () => {
