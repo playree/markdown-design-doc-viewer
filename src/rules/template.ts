@@ -38,7 +38,10 @@ export function chooseSchema(config: RulesConfig, name: string | undefined): Sch
   return { schema: config.schemas[0] };
 }
 
-/** A value of the front matter: plain when YAML reads it as the same text, else quoted as JSON (`scalarValue`). */
+/**
+ * A key or a value of the front matter: plain when the front matter is read with the same text (`frontMatterFields`,
+ * `frontMatterValues`; a number as written), else quoted as JSON.
+ */
 function yamlScalar(value: string): string {
   const plain = /^[\p{L}\p{N}_][\p{L}\p{N}_ ./+()-]*$/u.test(value) && !/\s$/.test(value) && !/^(?:true|false|yes|no|on|off|null|~)$/i.test(value);
   return plain ? value : JSON.stringify(value);
@@ -77,23 +80,25 @@ const cell = (text: string): string => text.replace(/\|/g, '\\|');
  */
 export function generateTemplate(config: RulesConfig, schema: RuleSchema | undefined, title: string, t: Translate = formatMessage): Template {
   // The schemas that apply to the template: `schema`, and those whose match its front matter matches too, in their order.
+  const matches = (other: RuleSchema, values: Map<string, string | undefined>): boolean =>
+    other === schema ||
+    [...other.match].every(([key, allowed]) => {
+      const value = values.get(key);
+      return value !== undefined && allowed.includes(value);
+    });
   let applied: RuleSchema[] = schema ? [schema] : [];
   let frontMatter = frontMatterOf(config, schema, applied);
   for (let i = 0; i < config.schemas.length; i++) {
-    const matched = config.schemas.filter(
-      (other) =>
-        other === schema ||
-        [...other.match].every(([key, values]) => {
-          const value = frontMatter.get(key);
-          return value !== undefined && values.includes(value);
-        }),
-    );
+    const matched = config.schemas.filter((other) => matches(other, frontMatter));
     if (matched.length === applied.length && matched.every((other, k) => other === applied[k])) {
       break;
     }
     applied = matched;
     frontMatter = frontMatterOf(config, schema, applied);
   }
+  // Without the schemas that the values of the last ones (their defaults) do not match after all: the check reports
+  // what the others would need.
+  applied = applied.filter((other) => matches(other, frontMatter));
   const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...applied];
 
   const warnings: TemplateWarning[] = [];
@@ -110,9 +115,9 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
         const placeholder = `<${key}>`;
         placeholderLines.add(lines.length);
         warnings.push({ line: lines.length, message: t('No value of "{0}" in the rules: "{1}" is written in its place. Give it a default, or write the value.', key, placeholder) });
-        lines.push(`${key}: ${yamlScalar(placeholder)}`);
+        lines.push(`${yamlScalar(key)}: ${yamlScalar(placeholder)}`);
       } else {
-        lines.push(`${key}: ${yamlScalar(value)}`);
+        lines.push(`${yamlScalar(key)}: ${yamlScalar(value)}`);
       }
     }
     lines.push('---', '');
@@ -150,7 +155,9 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
       tables.set(kind, [...new Set([...(tables.get(kind) ?? []), ...rule.requiredColumns])]);
     }
   }
-  const codeTable = errorCodesOf(sets)?.table;
+  // As the check, only with a pattern of the codes.
+  const errorCodes = errorCodesOf(sets);
+  const codeTable = errorCodes?.pattern ? errorCodes.table : undefined;
   if (codeTable) {
     const columns = tables.get(codeTable.kind) ?? [];
     tables.set(codeTable.kind, columns.includes(codeTable.column) ? columns : [codeTable.column, ...columns]);
@@ -159,7 +166,13 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
     if (columns.length === 0) {
       continue;
     }
-    lines.push(`<!-- table: kind=${kind} -->`, `| ${columns.map(cell).join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`, '');
+    // The table options read a value up to a space, a comma or a quote, or in quotes without any.
+    if (/"|-->/.test(kind)) {
+      warnings.push({ message: t('The kind of table "{0}" cannot be written in the table options: its table is not written.', kind) });
+      continue;
+    }
+    const option = /[\s,]/.test(kind) ? `"${kind}"` : kind;
+    lines.push(`<!-- table: kind=${option} -->`, `| ${columns.map(cell).join(' | ')} |`, `|${columns.map(() => '---').join('|')}|`, '');
   }
 
   const text = `${lines.join('\n').trimEnd()}\n`;

@@ -174,6 +174,32 @@ describe('generateTemplate', () => {
     });
     expect(text).toBe('---\ntitle: "A: B"\nflag: "yes"\nnote: 設計書 0.1\n---\n\n# Title\n');
   });
+  it('quotes a kind with a space, and leaves out one the table options cannot have', () => {
+    const { text, warnings } = generate({ rules: { tables: { 'Error codes': { requiredColumns: ['Code'] }, 'a"b': { requiredColumns: ['X'] } } } });
+    expect(text).toBe('# doc\n\n<!-- table: kind="Error codes" -->\n| Code |\n|---|\n');
+    expect(warnings).toEqual([{ message: 'The kind of table "a"b" cannot be written in the table options: its table is not written.' }]);
+  });
+
+  it('quotes the keys the front matter would not read as keys', () => {
+    const rules = config({ rules: { frontMatter: { required: ['a:b', '-draft'], properties: { 'a:b': { default: 'x' }, '-draft': { default: 'y' } } } } });
+    const { text, warnings } = generateTemplate(rules, undefined, 'doc');
+    expect(text).toContain('---\n"a:b": x\n"-draft": y\n---\n');
+    expect(warnings).toEqual([]);
+  });
+
+  it('writes the values of the match of the other schemas that apply, before the defaults', () => {
+    const rules = config({
+      schemas: [
+        { name: 'S', match: {}, frontMatter: { required: ['phase'], properties: { phase: { default: 'basic' } } } },
+        { name: 'U', match: { phase: 'basic' }, headings: { chapters: [{ level: 2, text: 'Basic' }] } },
+        { name: 'T', match: {}, frontMatter: { properties: { phase: { default: 'detail' } } } },
+      ],
+    });
+    const { text, warnings } = generateTemplate(rules, schemaOf(rules, 'S'), 'doc');
+    expect(warnings).toEqual([]);
+    expect(text).toBe('---\nphase: basic\n---\n\n# doc\n\n## Basic\n');
+    expect(matchedSchemaNames(rules, md.parse(text, {}))).toEqual(['S', 'U', 'T']);
+  });
 });
 
 describe('chooseSchema', () => {
@@ -199,6 +225,10 @@ describe('writeNewDocument', () => {
     expect(readFileSync(file, 'utf8')).toContain('# New design\n');
   });
 
+  it('does not look above a new folder outside the root', () => {
+    expect(() => writeNewDocument({ file: join(cwd, 'docs', 'new2', 'a.md'), schema: 'Basic design', root: join(cwd, 'other') }, cwd)).toThrow(/^No \.mdddrc\.json was found/);
+  });
+
   it('does not overwrite a file', () => {
     const file = join(cwd, 'docs', 'exists.md');
     writeFileSync(file, 'mine');
@@ -210,6 +240,8 @@ describe('writeNewDocument', () => {
     expect(() => writeNewDocument({ file: join(cwd, 'a.md'), root: cwd }, cwd)).toThrow(/^No \.mdddrc\.json was found/);
     expect(() => writeNewDocument({ file: join(cwd, 'docs', 'b.md'), root: cwd }, cwd)).toThrow(UsageError);
     expect(() => writeNewDocument({ file: join(cwd, 'docs', 'b.md'), schema: 'Other', root: cwd }, cwd)).toThrow(/No schema "Other" in docs\/\.mdddrc\.json/);
+    writeFileSync(join(cwd, 'none.json'), '{"rules": {}}');
+    expect(() => writeNewDocument({ file: join(cwd, 'd.md'), schema: 'S', config: join(cwd, 'none.json'), root: cwd }, cwd)).toThrow('No schema "S" in none.json, which has none: leave --schema out.');
     writeFileSync(join(cwd, 'broken.json'), '{');
     expect(() => writeNewDocument({ file: join(cwd, 'c.md'), config: join(cwd, 'broken.json'), root: cwd }, cwd)).toThrow(/^Rules config "broken\.json": It is not valid JSON/);
     expect(existsSync(join(cwd, 'docs', 'b.md')) || existsSync(join(cwd, 'c.md'))).toBe(false);
