@@ -592,7 +592,7 @@ It also captures a screen of a running web app as the HTML file of a wireframe (
 
 `trace` reports requirements, open questions, changes and reasons for omissions across documents, with links to the source headings. It runs without Chrome.
 
-`new` writes a new design document from a schema of the [team rules](#team-rules-mdddrcjson): its front matter, chapters and tables, which the same rules check without a warning.
+`new` writes a new design document with front matter, chapters and tables from a schema of the [team rules](#team-rules-mdddrcjson). It warns if the rules leave values to fill in or the template violates a rule.
 
 See [the command line's README](docs/cli.md) for its options and an example of GitHub Actions.
 

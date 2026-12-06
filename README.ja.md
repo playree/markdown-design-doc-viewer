@@ -590,7 +590,7 @@ npx markdown-design-doc-viewer export docs -o site --index --diff-base v1.0   # 
 
 `trace` は文書を横断して要件・要確認・変更・省略理由を集計し、元の見出しへのリンクを出します。Chrome は不要です。
 
-`new` は、[チームの規則](#チームの規則mdddrcjson)のスキーマから、front matter・章・表を備えた新しい設計書を書き出します。同じ規則の検査で警告になりません。
+`new` は、[チームの規則](#チームの規則mdddrcjson)のスキーマから、front matter・章・表を備えた新しい設計書を書き出します。規則で値が決まらない箇所や、雛形が規則に違反する箇所があれば警告します。
 
 オプションや GitHub Actions での例は [コマンドラインの README](docs/cli.ja.md) を参照してください。
 

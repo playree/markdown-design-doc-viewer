@@ -97,8 +97,8 @@ md-design-doc new <file> [--schema <name>] [--config <file>] [--root <dir>]
 
 Writes a new design doc from a schema of the rules of a .mdddrc.json: the front matter keys of its match and those
 required (with the value of match, the default, or the first value of enum), the chapters (their template or text),
-and a table of each kind with its required columns. What the rules do not give is written with a placeholder, and
-warned of on stderr. An existing file is not overwritten.
+and a table of each kind with its required columns (or nonEmpty columns when none are required). What the rules do
+not give is written with a placeholder, and warned of on stderr. An existing file is not overwritten.
 
 Options:
       --schema <name>          The schema to follow. Required when the rules have more than one.

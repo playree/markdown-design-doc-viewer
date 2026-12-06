@@ -168,6 +168,41 @@ describe('generateTemplate', () => {
     expect(text).toBe('---\ntype: design_doc\n---\n\n# doc\n\n## History\n\n## Overview\n\n<!-- table: kind=api -->\n| Path |\n|---|\n');
   });
 
+  it('orders shared chapters according to the requirements of all applied rules', () => {
+    const overview = { level: 2, text: 'Overview' };
+    const history = { level: 2, text: 'Change History' };
+    const { text, warnings } = generate({
+      rules: { headings: { order: true, chapters: [{ level: 2, text: 'Scope' }, history] } },
+      schemas: [{ name: 'Basic design', match: { type: 'design_doc' }, headings: { order: true, chapters: [overview, history] } }],
+    });
+    expect(text).toBe('---\ntype: design_doc\n---\n\n# doc\n\n## Scope\n\n## Overview\n\n## Change History\n');
+    expect(warnings).toEqual([]);
+  });
+
+  it('writes distinct headings when the same chapter is required twice in an ordered list', () => {
+    const review = { level: 2, text: 'Review' };
+    const { text, warnings } = generate({
+      rules: { headings: { order: true, chapters: [review, { level: 2, text: 'Process' }, review] } },
+    });
+    expect(text).toBe('# doc\n\n## Review\n\n## Process\n\n## Review\n');
+    expect(warnings).toEqual([]);
+  });
+
+  it('keeps a value that already matches additional schemas and writes their chapters', () => {
+    const rules = config({
+      rules: { frontMatter: { required: ['phase'], properties: { phase: { default: 'basic' } } } },
+      schemas: [
+        { name: 'Design', match: { type: 'design_doc' } },
+        { name: 'Lifecycle', match: { phase: ['detail', 'basic'] } },
+        { name: 'Basic design', match: { phase: 'basic' }, headings: { chapters: [{ level: 2, text: 'Overview' }] } },
+      ],
+    });
+    const { text, warnings } = generateTemplate(rules, schemaOf(rules, 'Design'), 'doc');
+    expect(text).toBe('---\ntype: design_doc\nphase: basic\n---\n\n# doc\n\n## Overview\n');
+    expect(matchedSchemaNames(rules, md.parse(text, {}))).toEqual(['Design', 'Lifecycle', 'Basic design']);
+    expect(warnings).toEqual([]);
+  });
+
   it('writes no title of its own when a chapter is of level 1, and quotes the values YAML would read otherwise', () => {
     const { text } = generate({
       rules: { frontMatter: { required: ['title', 'flag', 'note'], properties: { title: { default: 'A: B' }, flag: { default: 'yes' }, note: { default: '設計書 0.1' } } }, headings: { chapters: [{ level: 1, text: 'Title' }] } },
@@ -178,6 +213,22 @@ describe('generateTemplate', () => {
     const { text, warnings } = generate({ rules: { tables: { 'Error codes': { requiredColumns: ['Code'] }, 'a"b': { requiredColumns: ['X'] } } } });
     expect(text).toBe('# doc\n\n<!-- table: kind="Error codes" -->\n| Code |\n|---|\n');
     expect(warnings).toEqual([{ message: 'The kind of table "a"b" cannot be written in the table options: its table is not written.' }]);
+  });
+
+  it('uses nonEmpty across applied rules when a table kind has no required columns', () => {
+    const { text, warnings } = generate({
+      rules: { tables: { history: { nonEmpty: ['Date'] }, messages: { requiredColumns: ['Type'], nonEmpty: ['Description'] } } },
+      schemas: [{ name: 'Design', match: {}, tables: { history: { nonEmpty: ['Date', 'Author'] } } }],
+    });
+    expect(text).toBe('# doc\n\n<!-- table: kind=history -->\n| Date | Author |\n|---|---|\n\n<!-- table: kind=messages -->\n| Type |\n|---|\n');
+    expect(warnings).toEqual([]);
+  });
+
+  it('preserves pipes and backslashes in parsed table column names', () => {
+    const columns = ['Home\\Folder', 'Item|Type', 'Separator \\|'];
+    const { text, warnings } = generate({ rules: { tables: { paths: { requiredColumns: columns } } } });
+    expect(md.parse(text, {}).filter((token) => token.type === 'inline').slice(1).map((token) => token.children?.[0]?.content)).toEqual(columns);
+    expect(warnings).toEqual([]);
   });
 
   it('quotes the keys the front matter would not read as keys', () => {

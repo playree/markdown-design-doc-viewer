@@ -1,14 +1,13 @@
 /**
  * The template of a design document made from the rules config (`md-design-doc new`): the front matter of the keys its
- * schema matches and requires, the chapters, and the tables of each kind with their required columns, which the same
- * config checks without a warning when it gives all their values (`default` of a key, `template` of a chapter). What it
- * cannot tell is written with a placeholder and warned of. The template is checked with the config once written, to
- * report what still breaks a rule (e.g. a default not in `enum`).
+ * schema matches and requires, the chapters, and the tables with columns given by the rules. Missing values are
+ * written with placeholders and reported. The template is checked against the config to report what still breaks a
+ * rule (e.g. a default not in `enum`).
  */
 import { issuesOf } from '../authoring/issues';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { createMarkdown } from '../markdown/render';
-import { matchedSchemaNames, type RuleSchema, type RuleSet, type RulesConfig } from './config';
+import { matchedSchemaNames, type ChapterRule, type RuleSchema, type RuleSet, type RulesConfig, type TableRule } from './config';
 import { errorCodesOf } from './errorCodes';
 
 /** A problem of the template: on its 0-based line, with the rule it breaks when the check found it. */
@@ -49,21 +48,35 @@ function yamlScalar(value: string): string {
 
 /**
  * The keys of the front matter of a document of `schema`, with the schemas `applied` (`schema` first in them): those of
- * their `match`, then those required, each once. Their values: that of `match` (`schema`'s first), else the `default`
- * of the rules (the last one), else the first value of `enum` (that all the lists have); undefined when none.
+ * their `match`, then those required, each once. Keep a value already matching all constraints on the key. Otherwise
+ * take its first `match` value (`schema`'s first), the last `default` or the first value common to all its enums.
  */
-function frontMatterOf(config: RulesConfig, schema: RuleSchema | undefined, applied: RuleSchema[]): Map<string, string | undefined> {
+function frontMatterOf(
+  config: RulesConfig,
+  schema: RuleSchema | undefined,
+  applied: RuleSchema[],
+  previous?: Map<string, string | undefined>,
+): Map<string, string | undefined> {
   const schemas = schema ? [schema, ...applied.filter((other) => other !== schema)] : applied;
   const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...applied];
   const keys = new Set([...schemas.flatMap((other) => [...other.match.keys()]), ...sets.flatMap((set) => set.frontMatter?.required ?? [])]);
   const properties = sets.flatMap((set) => set.frontMatter?.properties ?? []);
   const values = new Map<string, string | undefined>();
   for (const key of keys) {
+    const matches = schemas.flatMap((other) => {
+      const allowed = other.match.get(key);
+      return allowed ? [allowed] : [];
+    });
+    const value = previous?.get(key);
+    if (matches.length > 0 && value !== undefined && matches.every((allowed) => allowed.includes(value))) {
+      values.set(key, value);
+      continue;
+    }
     const rules = properties.filter(([k]) => k === key).map(([, rule]) => rule);
     const enums = rules.flatMap((rule) => (rule.enum ? [rule.enum] : []));
     values.set(
       key,
-      schemas.map((other) => other.match.get(key)?.[0]).find((value) => value !== undefined) ??
+      matches.find((allowed) => allowed.length > 0)?.[0] ??
         rules.reduce<string | undefined>((found, rule) => rule.default ?? found, undefined) ??
         enums[0]?.find((item) => enums.every((list) => list.includes(item))),
     );
@@ -71,8 +84,65 @@ function frontMatterOf(config: RulesConfig, schema: RuleSchema | undefined, appl
   return values;
 }
 
-/** A cell of a header row, with its `|` escaped. */
-const cell = (text: string): string => text.replace(/\|/g, '\\|');
+const chapterText = (chapter: ChapterRule): string => chapter.template ?? chapter.text ?? chapter.pattern?.source ?? '';
+
+/** Merge shared chapters, bringing forward the predecessors required by each ordered list. */
+function orderedChapters(sets: RuleSet[]): ChapterRule[] {
+  const chapters = new Map<string, ChapterRule>();
+  const predecessors = new Map<string, Set<string>>();
+  for (const { headings } of sets) {
+    if (!headings) {
+      continue;
+    }
+    const occurrences = new Map<string, number>();
+    let previous: string | undefined;
+    for (const chapter of headings.chapters) {
+      const heading = `${'#'.repeat(chapter.level)} ${chapterText(chapter)}`;
+      const occurrence = occurrences.get(heading) ?? 0;
+      // Ordered lists require distinct headings even when they give the same chapter twice.
+      if (headings.order) {
+        occurrences.set(heading, occurrence + 1);
+      }
+      const key = JSON.stringify([heading, occurrence]);
+      if (!chapters.has(key)) {
+        chapters.set(key, chapter);
+      }
+      if (headings.order && previous !== undefined) {
+        const before = predecessors.get(key) ?? new Set<string>();
+        before.add(previous);
+        predecessors.set(key, before);
+      }
+      previous = key;
+    }
+  }
+
+  const ordered: ChapterRule[] = [];
+  const written = new Set<string>();
+  const active = new Set<string>();
+  const visit = (key: string): boolean => {
+    if (written.has(key)) {
+      return true;
+    }
+    if (active.has(key)) {
+      return false;
+    }
+    active.add(key);
+    for (const before of predecessors.get(key) ?? []) {
+      if (!visit(before)) {
+        return false;
+      }
+    }
+    active.delete(key);
+    written.add(key);
+    ordered.push(chapters.get(key)!);
+    return true;
+  };
+  // Contradictory orders for shared headings are diagnosed by the normal rules check.
+  return [...chapters.keys()].every(visit) ? ordered : [...chapters.values()];
+}
+
+/** A header cell, with a literal backslash preserved after both table splitting and inline parsing. */
+const cell = (text: string): string => text.replace(/[\\|]/g, '\\$&');
 
 /**
  * The template of a document of `schema` (one of `config.schemas`, or none for only `rules`). `title` is the title written
@@ -88,17 +158,15 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
     });
   let applied: RuleSchema[] = schema ? [schema] : [];
   let frontMatter = frontMatterOf(config, schema, applied);
+  // Each iteration can add schemas because the values that matched previous schemas are retained.
   for (let i = 0; i < config.schemas.length; i++) {
     const matched = config.schemas.filter((other) => matches(other, frontMatter));
     if (matched.length === applied.length && matched.every((other, k) => other === applied[k])) {
       break;
     }
     applied = matched;
-    frontMatter = frontMatterOf(config, schema, applied);
+    frontMatter = frontMatterOf(config, schema, applied, frontMatter);
   }
-  // Without the schemas that the values of the last ones (their defaults) do not match after all: the check reports
-  // what the others would need.
-  applied = applied.filter((other) => matches(other, frontMatter));
   const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...applied];
 
   const warnings: TemplateWarning[] = [];
@@ -123,38 +191,31 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
     lines.push('---', '');
   }
 
-  const chapters = sets.flatMap((set) => set.headings?.chapters ?? []);
+  const chapters = orderedChapters(sets);
   if (!chapters.some((chapter) => chapter.level === 1)) {
     lines.push(`# ${frontMatter.get('title') ?? title}`, '');
   }
-  const written = new Set<string>();
   for (const chapter of chapters) {
-    let text = chapter.template ?? chapter.text;
-    const placeholder = text === undefined;
-    if (text === undefined) {
-      // A chapter of a pattern only.
-      text = chapter.pattern?.source ?? '';
+    const text = chapterText(chapter);
+    if (chapter.template === undefined && chapter.text === undefined) {
       placeholderChapters.add(t('No chapter "{0}" (a level {1} heading).', text, chapter.level));
-    }
-    const heading = `${'#'.repeat(chapter.level)} ${text}`;
-    if (written.has(heading)) {
-      continue;
-    }
-    written.add(heading);
-    if (placeholder) {
       placeholderLines.add(lines.length);
       warnings.push({ line: lines.length, message: t('No heading of the chapter "{0}" in the rules: the pattern is written in its place. Give the chapter a template, or write the heading.', text) });
     }
-    lines.push(heading, '');
+    lines.push(`${'#'.repeat(chapter.level)} ${text}`, '');
   }
 
-  // Tables: the required columns of each kind, of all the rules, and the table of the error codes.
-  const tables = new Map<string, string[]>();
+  const tableRules = new Map<string, TableRule>();
   for (const set of sets) {
     for (const [kind, rule] of set.tables ?? []) {
-      tables.set(kind, [...new Set([...(tables.get(kind) ?? []), ...rule.requiredColumns])]);
+      const known = tableRules.get(kind);
+      tableRules.set(kind, {
+        requiredColumns: [...new Set([...(known?.requiredColumns ?? []), ...rule.requiredColumns])],
+        nonEmpty: [...new Set([...(known?.nonEmpty ?? []), ...rule.nonEmpty])],
+      });
     }
   }
+  const tables = new Map([...tableRules].map(([kind, rule]) => [kind, rule.requiredColumns.length > 0 ? rule.requiredColumns : rule.nonEmpty]));
   // As the check, only with a pattern of the codes.
   const errorCodes = errorCodesOf(sets);
   const codeTable = errorCodes?.pattern ? errorCodes.table : undefined;
@@ -166,8 +227,8 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
     if (columns.length === 0) {
       continue;
     }
-    // The table options read a value up to a space, a comma or a quote, or in quotes without any.
-    if (/"|-->/.test(kind)) {
+    // A kind must round-trip through the HTML comment and the table options, which trim values and cannot quote quotes.
+    if (!kind || kind !== kind.trim() || /["\r\n\0]|<!--|--!?>/.test(kind)) {
       warnings.push({ message: t('The kind of table "{0}" cannot be written in the table options: its table is not written.', kind) });
       continue;
     }

@@ -108,9 +108,9 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 | `--root <dir>` | Where to stop looking for the `.mdddrc.json`. Default: the current folder. |
 
 - **Front matter**: the keys of the `match` of the schema, and the keys `required` by `rules` and by the schema. The value of a key is that of `match` (the first one of a list), else the `default` of the key in `properties`, else the first value of its `enum`.
-- **Title and chapters**: a `#` title (the value of `title`, else the name of the file), and the heading of each chapter of `headings.chapters`: its `template` (with its number, `"1. Overview"`), else its `text`.
-- **Tables**: for each kind of `tables`, a table with its required columns (only its header row), after `<!-- table: kind=… -->`; and the table of the error codes of `errorCodes.table`, with its column.
-- The other schemas whose `match` the front matter written matches apply too, as they do when the document is checked.
+- **Title and chapters**: a `#` title (the value of `title`, else the name of the file), and the heading of each chapter of `headings.chapters` using its `template` (for example, `"1. Overview"`), or its `text`. Shared headings follow the chapter orders of the applicable rules where those orders agree.
+- **Tables**: for each kind of `tables` with configured columns, a table with a header row after `<!-- table: kind=… -->`. It uses `requiredColumns`, or `nonEmpty` when there are no required columns. The table of `errorCodes.table` also includes the code column.
+- The other schemas whose `match` the front matter matches also apply. The values that already match them are kept.
 - A value or a chapter heading the rules do not give (a key without `match`, `default` nor `enum`, a chapter of a `pattern` without `template`) is written with a placeholder (`"<owner>"`, the pattern itself), and warned of. The template is then checked with the rules, and what still breaks one (a `template` that does not match its chapter, a `default` not in `enum`…) is warned of as by `export`, e.g. `docs/order.md:13: warning: Number the chapters. [heading.pattern]`.
 - The folder of the file is made when it does not exist. An existing file is not overwritten.
 - The exit status is 0 when the file was written (warnings are allowed), 1 when the file exists, no `.mdddrc.json` was found or it has errors, and 2 for a wrong command line (also for an unknown schema, or without `--schema` when the rules have several).

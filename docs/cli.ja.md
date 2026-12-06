@@ -108,9 +108,9 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 | `--root <dir>` | `.mdddrc.json` を探すのをやめるフォルダ。既定はカレントフォルダです。 |
 
 - **front matter**：スキーマの `match` のキーと、`rules` とスキーマの `required` のキー。値は `match` の値（リストなら最初の値）、なければ `properties` のそのキーの `default`、なければ `enum` の最初の値です。
-- **タイトルと章**：`#` のタイトル（`title` の値、なければファイル名）と、`headings.chapters` の各章の見出し。見出しは章の `template`（番号付きの `"1. Overview"` など）、なければ `text` です。
-- **表**：`tables` の kind ごとに、必須の列を並べた表（見出し行だけ）を `<!-- table: kind=… -->` 付きで書きます。`errorCodes.table` のエラーコードの表も、その列で書きます。
-- 書いた front matter が `match` に一致するほかのスキーマも、検査のときと同じように適用します。
+- **タイトルと章**：`#` のタイトル（`title` の値、なければファイル名）と、`headings.chapters` の各章の見出し。見出しは章の `template`（番号付きの `"1. Overview"` など）、なければ `text` です。共通の見出しは、適用する規則の章順が両立する範囲でその順序に従います。
+- **表**：`tables` で列を指定した kind ごとに、見出し行だけの表を `<!-- table: kind=… -->` 付きで書きます。`requiredColumns` を使い、必須の列がなければ `nonEmpty` を使います。`errorCodes.table` の表にはコードの列も書きます。
+- front matter が `match` に一致するほかのスキーマも適用します。すでに一致した値は維持します。
 - 規則が与えない値や章の見出し（`match`・`default`・`enum` のどれもないキー、`template` のない `pattern` の章）は、仮の値（`"<owner>"`、パターンそのもの）で書き、警告します。書いた雛形は規則で検査し、なお規則に反するもの（章に一致しない `template`、`enum` にない `default` など）を `export` と同じ形で警告します（例 `docs/order.md:13: warning: Number the chapters. [heading.pattern]`）。
 - ファイルのフォルダがなければ作ります。既存のファイルは上書きしません。
 - ファイルを書き出せたら（警告があっても）終了コード 0、ファイルが既にある・`.mdddrc.json` が見つからない・設定に誤りがあるときは 1、コマンドラインの誤り（存在しないスキーマや、スキーマが複数あるのに `--schema` がないときも）は 2 です。
