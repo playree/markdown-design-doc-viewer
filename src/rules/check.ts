@@ -1,7 +1,7 @@
 /**
  * Checks a document with the rules of its `.mdddrc.json` (src/rules/config.ts): its front matter, its chapters, the
  * columns of its tables by their kind (`kind=`), the names of its sequence diagrams and headings by the vocabulary, the
- * values of the `change` of its traces, and patterns. Reads the tokens without changing them, with the
+ * values of the `change` of its traces, its error codes (src/rules/errorCodes.ts), and patterns. Reads the tokens without changing them, with the
  * values of the source: the cells as written (`inline.content`, before `merge=` and `group` rewrite their children).
  */
 import type { Token } from 'markdown-it';
@@ -14,7 +14,8 @@ import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableColumnN
 import { traceabilityOf } from '../markdown/traceability';
 import { parseSequence, stripStepNumber } from '../diagrams/sequence';
 import { aliasOccurrences, termOfLabel, vocabularyOf, type Vocabulary } from './vocabulary';
-import { appliedRuleSets, CONFIG_RULE, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type Severity, type TableRule } from './config';
+import { checkErrorCodes, errorCodesOf, type DefinitionCell } from './errorCodes';
+import { appliedRuleSets, CONFIG_RULE, DEFAULT_SEVERITIES, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type Severity, type TableRule } from './config';
 
 /** A text the patterns are matched with: a line of a paragraph, a cell of a table or a heading. */
 interface Unit {
@@ -22,6 +23,8 @@ interface Unit {
   text: string;
   /** Left out of `basic`: in a range of the detailed design, or in a column of it (`detail=`). */
   detail: boolean;
+  /** The token index of its cell, for a cell of a table. */
+  cell?: number;
 }
 
 interface Heading {
@@ -170,6 +173,10 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
       });
     }
   }
+  const errorCodes = errorCodesOf(sets);
+  const codeTable = errorCodes?.pattern ? errorCodes.table : undefined;
+  /** The cells of the column of the codes of the error code tables; undefined without any of them. */
+  let definitions: DefinitionCell[] | undefined;
   const scopes = new Set([...patterns.values()].map((pattern) => pattern.scope));
   const units: Record<PatternScope, Unit[]> = { body: [], basic: [], headings: headings.map(({ line, source }) => ({ line, text: source, detail: false })) };
   const textUnits: Unit[] = [];
@@ -204,7 +211,7 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     const layout = resolveTableOptions(directive.options, names);
     for (const row of rows) {
       cellsOf(row).forEach((cell, column) =>
-        textUnits.push({ line: tokens[row.open].map?.[0] ?? 0, text: cell.inline.content, detail: inDetail.has(cell.open) || layout.details.has(column) }),
+        textUnits.push({ line: tokens[row.open].map?.[0] ?? 0, text: cell.inline.content, detail: inDetail.has(cell.open) || layout.details.has(column), cell: cell.open }),
       );
     }
     const kind = layout.kind;
@@ -212,14 +219,27 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
       continue;
     }
     const tableLine = token.map?.[0] ?? 0;
+    const columnOf = (name: string): number => names.findIndex((n) => n.includes(name));
+    if (kind === codeTable?.kind) {
+      definitions ??= [];
+      const column = columnOf(codeTable.column);
+      if (column < 0) {
+        report(tableLine, 'table.column', t('The table of kind "{0}" has no column "{1}".', kind, codeTable.column));
+      }
+      for (const row of column < 0 ? [] : rows.filter((row) => !row.head)) {
+        const cell = cellsOf(row)[column];
+        if (cell) {
+          definitions.push({ line: tokens[row.open].map?.[0] ?? tableLine, text: cell.inline.content, cell: cell.open });
+        }
+      }
+    }
     const rule = kinds.get(kind);
     if (!rule) {
-      if (kindsGiven) {
-        report(directive.line ?? tableLine, 'table.kind', t('Unknown kind of table "{0}". Write one of {1}.', kind, [...kinds.keys()].join(', ')));
+      if (kindsGiven && kind !== codeTable?.kind) {
+        report(directive.line ?? tableLine, 'table.kind', t('Unknown kind of table "{0}". Write one of {1}.', kind, [...new Set([...kinds.keys(), ...(codeTable ? [codeTable.kind] : [])])].join(', ')));
       }
       continue;
     }
-    const columnOf = (name: string): number => names.findIndex((n) => n.includes(name));
     for (const name of rule.requiredColumns.filter((name) => columnOf(name) < 0)) {
       report(tableLine, 'table.column', t('The table of kind "{0}" has no column "{1}".', kind, name));
     }
@@ -253,6 +273,10 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     }
   }
 
+  if (errorCodes) {
+    checkErrorCodes(tokens, errorCodes, [...textUnits, ...units.headings], definitions, report, t);
+  }
+
   for (const pattern of patterns.values()) {
     for (const unit of units[pattern.scope]) {
       const match = pattern.pattern.find(unit.text);
@@ -265,7 +289,7 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
   const seen = new Set<string>();
   const issues: Issue[] = [];
   for (const { line, rule, message } of found) {
-    const severity = severities.get(rule) ?? 'warning';
+    const severity = severities.get(rule) ?? DEFAULT_SEVERITIES.get(rule) ?? 'warning';
     const key = `${line}\n${rule}\n${message}`;
     if (severity !== 'off' && !seen.has(key)) {
       seen.add(key);
