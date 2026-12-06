@@ -138,7 +138,7 @@ describe('parseSequence', () => {
   it('finds the %% @link-headings marker before or after the diagram type', () => {
     expect(parseSequence('%% @link-headings\nsequenceDiagram\nA->>B: x', 3).markerLine).toBe(3);
     const after = parseSequence('sequenceDiagram\n  %%  @link-headings \nA->>B: x', 3);
-    expect({ ...after, messages: items(after.messages) }).toEqual({ messages: [{ index: 0, line: 5, text: 'x' }], participants: [{ id: 'A', display: 'A', line: 5, declared: false }, { id: 'B', display: 'B', line: 5, declared: false }], notes: [], anchors: [], strayDirectives: [], markerLine: 4 });
+    expect({ ...after, messages: items(after.messages) }).toEqual({ messages: [{ index: 0, line: 5, text: 'x' }], participants: [{ id: 'A', display: 'A', line: 5, declared: false }, { id: 'B', display: 'B', line: 5, declared: false }], notes: [], anchors: [], blocks: [], strayDirectives: [], markerLine: 4 });
     expect(parseSequence('sequenceDiagram\n%% @link-headings-x\nA->>B: x', 0).markerLine).toBeUndefined();
   });
 
@@ -479,6 +479,43 @@ describe('parseSequence participants and arrows', () => {
       { id: 'A', display: 'Alice', line: 3, declared: true },
       { id: 'B', display: 'B', line: 1, declared: false },
       { id: 'C', display: 'C', line: 2, declared: false },
+    ]);
+  });
+});
+
+describe('parseSequence blocks', () => {
+  it('reads the blocks with their kinds, conditions, lines, sections, arrows, notes and parents', () => {
+    const src = [
+      'sequenceDiagram',
+      '  A->>B: 1',
+      '  ALT E1 失敗',
+      '    B-->>A: 2',
+      '    Note over A: n1',
+      '  else 成功',
+      '    break E2',
+      '      B-->>A: 3',
+      '    end',
+      '    opt',
+      '      B-->>A: 4; Note over B: n2',
+      '    end',
+      '  end',
+      '  rect rgb(0, 0, 0)',
+      '    A->>B: 5',
+      '  end',
+    ].join('\n');
+    expect(parseSequence(src, 10).blocks).toEqual([
+      { kind: 'alt', condition: 'E1 失敗', line: 12, endLine: 22, sections: [{ keyword: 'else', condition: '成功', line: 15 }], firstMessage: 1, endMessage: 4, firstNote: 0, endNote: 2 },
+      { kind: 'break', condition: 'E2', line: 16, endLine: 18, sections: [], firstMessage: 2, endMessage: 3, firstNote: 1, endNote: 1, parent: 0 },
+      { kind: 'opt', condition: '', line: 19, endLine: 21, sections: [], firstMessage: 3, endMessage: 4, firstNote: 1, endNote: 2, parent: 0 },
+      { kind: 'rect', condition: 'rgb(0, 0, 0)', line: 23, endLine: 25, sections: [], firstMessage: 4, endMessage: 5, firstNote: 2, endNote: 2 },
+    ]);
+  });
+
+  it('ends the blocks without an end at the end of the diagram, and ignores an end without a block', () => {
+    const src = ['sequenceDiagram', '  end', '  par A', '    A->>B: 1', '  and B', '    loop', '      B->>A: 2'].join('\n');
+    expect(parseSequence(src, 0).blocks).toEqual([
+      { kind: 'par', condition: 'A', line: 2, sections: [{ keyword: 'and', condition: 'B', line: 4 }], firstMessage: 0, endMessage: 2, firstNote: 0, endNote: 0 },
+      { kind: 'loop', condition: '', line: 5, sections: [], firstMessage: 1, endMessage: 2, firstNote: 0, endNote: 0, parent: 0 },
     ]);
   });
 });

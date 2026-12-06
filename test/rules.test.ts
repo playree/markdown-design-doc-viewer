@@ -6,7 +6,7 @@ import { issuesOf } from '../src/authoring/issues';
 import { renderDiff } from '../src/diff/diffRender';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
 import { checkRules } from '../src/rules/check';
-import { CONFIG_KEYS, matchedSchemaNames, parseRulesConfig } from '../src/rules/config';
+import { CONFIG_KEYS, matchedSchemaNames, parseRulesConfig, RULE_IDS } from '../src/rules/config';
 import { compilePattern } from '../src/rules/regex';
 import { translatorFor } from '../src/shared/l10n';
 
@@ -66,7 +66,7 @@ describe('the rules config', () => {
       '"rules.patterns[0].scope" must be "body", "basic" or "headings".',
       '"rules.patterns[0].severity" must be "warning", "info" or "off".',
       '"rules.severity.config": the errors of the rules config are always warnings.',
-      expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, trace\.change or "pattern:<id>"\.$/),
+      expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, error-code\.unused or "pattern:<id>"\.$/),
       '"rules.severity.pattern:a" must be "warning", "info" or "off".',
     ]);
     expect(messages({ $schema: './schemas/mdddrc.schema.json', rules: {}, schemas: [] })).toEqual([]);
@@ -91,6 +91,10 @@ describe('the rules config', () => {
     expect(keysOf(schema.$defs.vocabulary.properties)).toEqual([...CONFIG_KEYS.vocabulary].sort());
     expect(keysOf(schema.$defs.term.properties)).toEqual([...CONFIG_KEYS.term].sort());
     expect(keysOf(schema.$defs.trace.properties)).toEqual([...CONFIG_KEYS.trace].sort());
+    expect(keysOf(schema.$defs.errorCodes.properties)).toEqual([...CONFIG_KEYS.errorCodes].sort());
+    expect(keysOf(schema.$defs.errorCodeTable.properties)).toEqual([...CONFIG_KEYS.errorCodeTable].sort());
+    const ruleIds = (schema.$defs.severities as unknown as { propertyNames: { anyOf: [{ enum: string[] }] } }).propertyNames.anyOf[0].enum;
+    expect(ruleIds).toEqual(RULE_IDS.filter((id) => id !== 'config'));
   });
 
   it('accepts the example of examples/rules', () => {
@@ -492,6 +496,155 @@ describe('trace rules', () => {
     ]);
     expect(check(source, { rules: { trace: {} } })).toEqual([]);
     expect(check(source, { rules: { trace: { change: [] } } })).toEqual([[0, 'config', 'Rules config ".mdddrc.json": "rules.trace.change" must not be empty.']]);
+  });
+});
+
+describe('error code rules', () => {
+  const codes = { rules: { errorCodes: { pattern: 'E\\d{5}', table: { kind: 'エラーコード', column: 'コード' } } } };
+  const breaks = { rules: { errorCodes: { pattern: 'E\\d{5}' } } };
+  const sequence = (...lines: string[]): string => doc('```mermaid', 'sequenceDiagram', ...lines, '```');
+
+  it('warns of a break without a code in its condition, its arrows or its notes', () => {
+    const source = sequence(
+      '  A->>B: 照会',
+      '  break E10001 残高不足',
+      '    B-->>A: 失敗',
+      '  end',
+      '  break 応答なし',
+      '    B-->>A: E10002 タイムアウト',
+      '  end',
+      '  break 認証エラー',
+      '    Note over A: E10003',
+      '  end',
+      '  break 想定外',
+      '    B-->>A: エラー',
+      '  end',
+    );
+    expect(check(source, breaks)).toEqual([[12, 'error-code.break', 'The break has no error code (matching E\\d{5}) in its condition, nor in a condition, an arrow or a note in it.']]);
+  });
+
+  it('counts the arrows of the blocks nested in a break, not those of a nested break', () => {
+    const source = sequence(
+      '  break 失敗',
+      '    alt 一時的',
+      '      opt 再試行',
+      '        B-->>A: E10001 再試行',
+      '      end',
+      '    end',
+      '  end',
+      '  break 外側',
+      '    break E10002 内側',
+      '      B-->>A: E10003 内側の応答',
+      '    end',
+      '  end',
+    );
+    expect(check(source, breaks)).toEqual([[9, 'error-code.break', expect.stringContaining('The break has no error code')]]);
+  });
+
+  it('counts the conditions of the blocks nested in a break, not those in a nested break', () => {
+    const source = sequence(
+      '  break 失敗',
+      '    alt 一時的',
+      '      B-->>A: 再試行',
+      '    else E10001 恒久的',
+      '      B-->>A: 中止',
+      '    end',
+      '  end',
+      '  break 外側',
+      '    break 内側',
+      '      opt E10002',
+      '        B-->>A: 応答',
+      '      end',
+      '    end',
+      '  end',
+    );
+    expect(check(source, breaks).map(([line]) => line)).toEqual([9]);
+  });
+
+  it('checks the breaks of every sequence diagram, with or without %% @link-headings', () => {
+    const source = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '  break 失敗', '    B-->>A: エラー', '  end', '```', '', '```mermaid', 'flowchart TD', '  A --> B', '```');
+    expect(rulesOf(source, breaks)).toEqual(['error-code.break']);
+  });
+
+  const table = (...rows: string[]): string[] => ['<!-- table: kind=エラーコード -->', '| コード | 内容 |', '|---|---|', ...rows];
+
+  it('warns of the codes not in the table and tells of those not used', () => {
+    const source = doc(
+      '# エラー',
+      '',
+      '残高が足りなければ E10001 を返す。E19999 は未定義。',
+      '',
+      '## E10002 の場合',
+      '',
+      ...table('| E10001 | 残高不足 |', '| E10002 | タイムアウト |', '| `E10003` | 認証エラー |'),
+    );
+    expect(checkRules(md.parse(source, {}), config(codes)).map(({ line, severity, rule, message }) => [line, severity, rule, message])).toEqual([
+      [2, 'warning', 'error-code.undefined', 'The error code "E19999" is not in the tables of kind "エラーコード".'],
+      [11, 'info', 'error-code.unused', 'The error code "E10003" is not used in the document.'],
+    ]);
+  });
+
+  it('does not count the cells of the column of the codes as uses, but the other cells of the table', () => {
+    const source = doc(...table('| E10001 | 残高不足 |', '| E10002 | E10001 の後に返す |'));
+    expect(check(source, codes)).toEqual([[4, 'error-code.unused', 'The error code "E10002" is not used in the document.']]);
+  });
+
+  it('does not find a code as part of a longer text', () => {
+    const source = doc('E100011 XE10001 E10001_ E10001a', '', ...table('| E10001 | 残高不足 |'));
+    expect(rulesOf(source, codes)).toEqual(['error-code.unused']);
+    expect(check(doc('(E10001)・「E10001」', '', ...table('| E10001 | 残高不足 |')), codes)).toEqual([]);
+  });
+
+  it('counts the codes of the diagrams and of the code blocks', () => {
+    const source = doc(
+      '```mermaid',
+      'sequenceDiagram',
+      '  break E10001',
+      '    B-->>A: 失敗',
+      '  end',
+      '```',
+      '',
+      '```json',
+      '{ "code": "E10002" }',
+      '```',
+      '',
+      '    E10003',
+      '',
+      ...table('| E10001 | a |', '| E10002 | b |'),
+    );
+    expect(check(source, codes)).toEqual([[11, 'error-code.undefined', 'The error code "E10003" is not in the tables of kind "エラーコード".']]);
+  });
+
+  it('checks only the breaks of a document without a table of the kind', () => {
+    const source = doc('E19999 を返す。', '', sequence('  break 失敗', '  end'));
+    expect(rulesOf(source, codes)).toEqual(['error-code.break']);
+  });
+
+  it('knows the kind of the error code tables, and warns of one without the column of the codes', () => {
+    const data = { rules: { ...codes.rules, tables: { 電文: { requiredColumns: ['項目名'] } } } };
+    expect(check(doc('E10001', '', ...table('| E10001 | a |')), data)).toEqual([]);
+    expect(check(doc('<!-- table: kind=エラーコード -->', '| 番号 | 内容 |', '|---|---|', '| E10001 | a |'), data)).toEqual([
+      [1, 'table.column', 'The table of kind "エラーコード" has no column "コード".'],
+      // The table is there, without any code in it.
+      [3, 'error-code.undefined', 'The error code "E10001" is not in the tables of kind "エラーコード".'],
+    ]);
+  });
+
+  it('takes the pattern and the table of the last rules that give them, with their severities', () => {
+    const source = doc('---', 'type: design_doc', '---', 'X-1 と E10001', '', '<!-- table: kind=codes -->', '| Code |', '|---|', '| X-1 |', '| X-2 |');
+    const data = {
+      rules: { errorCodes: { pattern: 'E\\d{5}', table: { kind: 'codes', column: 'Code' } } },
+      schemas: [{ name: 'A', match: { type: 'design_doc' }, errorCodes: { pattern: 'X-\\d' }, severity: { 'error-code.unused': 'warning' } }],
+    };
+    expect(checkRules(md.parse(source, {}), config(data)).map(({ line, severity, rule }) => [line, severity, rule])).toEqual([[9, 'warning', 'error-code.unused']]);
+    expect(check(source, { ...data, schemas: [{ ...data.schemas[0], severity: { 'error-code.unused': 'off' } }] })).toEqual([]);
+  });
+
+  it('reports the errors of its config', () => {
+    const messages = (errorCodes: object): string[] => check('', { rules: { errorCodes } }).map(([, , message]) => message.replace(/^Rules config "\.mdddrc\.json": /, ''));
+    expect(messages({ table: { kind: 'エラーコード' } })).toEqual(['"rules.errorCodes.pattern" is required.', '"rules.errorCodes.table.column" is required.']);
+    expect(messages({ pattern: '\\d*' })).toEqual(['"rules.errorCodes.pattern" must not match an empty text.']);
+    expect(messages({ pattern: 'E(?=1)', extra: 1 })).toEqual(['Unknown key "rules.errorCodes.extra".', expect.stringContaining('"rules.errorCodes.pattern" is not a valid regular expression')]);
   });
 });
 

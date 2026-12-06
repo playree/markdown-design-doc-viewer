@@ -105,6 +105,38 @@ export interface SequenceStartNumber {
   value: number;
 }
 
+/** Another section of a block: `else` / `and` / `option`, with its condition. */
+export interface SequenceBlockSection {
+  /** The keyword, lowercased. */
+  keyword: string;
+  /** The condition as written after the keyword ('' without one). */
+  condition: string;
+  /** 0-based line in the Markdown document. */
+  line: number;
+}
+
+/** A block of the diagram (`alt`, `break`, `loop`…, up to its `end`), with the arrows and notes in it. */
+export interface SequenceBlock {
+  /** The keyword, lowercased: alt, opt, loop, par, par_over, critical, break, rect or box. */
+  kind: string;
+  /** The condition as written after the keyword ('' without one). */
+  condition: string;
+  /** 0-based line of the line that opens it. */
+  line: number;
+  /** 0-based line of its `end`; none when the diagram ends before it. */
+  endLine?: number;
+  /** Its other sections, in order. */
+  sections: SequenceBlockSection[];
+  /** The indexes of the messages in it (in its nested blocks too): [firstMessage, endMessage). */
+  firstMessage: number;
+  endMessage: number;
+  /** The indexes of the notes in it (in its nested blocks too): [firstNote, endNote). */
+  firstNote: number;
+  endNote: number;
+  /** Index in `blocks` of the block it is in. */
+  parent?: number;
+}
+
 export interface ParsedSequence {
   messages: SequenceMessage[];
   /** In the order of their first appearance. */
@@ -112,6 +144,8 @@ export interface ParsedSequence {
   notes: SequenceNote[];
   /** In source order; a name may be defined more than once, of which the first is used. */
   anchors: SequenceAnchor[];
+  /** In the order of the lines that open them. */
+  blocks: SequenceBlock[];
   /** The `%% @anchor` / `%% @goto` directives that apply to nothing. */
   strayDirectives: StrayNoteDirective[];
   /** `%% @ref-pair` directives whose arrows have no return. */
@@ -368,6 +402,18 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   let pendingGoto: { name: string; line: number } | undefined;
   // The open blocks, each with the labels of its current section, whose end is that of the section; the first is the diagram.
   const blocks: SequenceAnchor[][] = [[]];
+  const sequenceBlocks: SequenceBlock[] = [];
+  /** The indexes in `sequenceBlocks` of the open blocks, the innermost last. */
+  const openBlocks: number[] = [];
+  /** Ends the innermost open block, at `endLine` if it has an `end`. */
+  const closeBlock = (endLine?: number): void => {
+    const block = sequenceBlocks[openBlocks.pop()!];
+    block.endMessage = messages.length;
+    block.endNote = notes.length;
+    if (endLine !== undefined) {
+      block.endLine = endLine;
+    }
+  };
   const endSection = (): void => {
     for (const anchor of blocks[blocks.length - 1]) {
       anchor.endMessage = messages.length;
@@ -453,12 +499,30 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     }
     const open = BLOCK_OPEN_RE.exec(raw);
     if (open) {
+      const block: SequenceBlock = {
+        kind: open[1].toLowerCase(),
+        condition: open[2] ?? '',
+        line,
+        sections: [],
+        firstMessage: messages.length,
+        endMessage: messages.length,
+        firstNote: notes.length,
+        endNote: notes.length,
+      };
+      if (openBlocks.length > 0) {
+        block.parent = openBlocks[openBlocks.length - 1];
+      }
+      openBlocks.push(sequenceBlocks.length);
+      sequenceBlocks.push(block);
       blocks.push([]);
       sectionLabel(open[1], open[2], line);
       return;
     }
     const section = BLOCK_SECTION_RE.exec(raw);
     if (section) {
+      if (openBlocks.length > 0) {
+        sequenceBlocks[openBlocks[openBlocks.length - 1]].sections.push({ keyword: section[1].toLowerCase(), condition: section[2] ?? '', line });
+      }
       endSection();
       sectionLabel(section[1], section[2], line);
       return;
@@ -468,6 +532,9 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       endSection();
       if (blocks.length > 1) {
         blocks.pop();
+      }
+      if (openBlocks.length > 0) {
+        closeBlock(line);
       }
       return;
     }
@@ -625,6 +692,9 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     endSection();
     blocks.pop();
   }
+  while (openBlocks.length > 0) {
+    closeBlock();
+  }
 
   // Without a directive, a note jumps to the first label of its text that the diagram defines.
   const defined = new Set(anchors.map((a) => a.name));
@@ -637,7 +707,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     }
   }
 
-  const parsed: ParsedSequence = { messages, participants: [...participants.values()], notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  const parsed: ParsedSequence = { messages, participants: [...participants.values()], notes, anchors, blocks: sequenceBlocks, strayDirectives, markerLine, legacyMarkerLine };
   if (pendingRef?.pair) {
     parsed.unusedRefPair = { line: pendingRef.line, ref: pendingRef.text };
   }

@@ -43,6 +43,7 @@
           "nonEmpty": ["Item", "Type", "Length"]
         }
       },
+      "errorCodes": { "pattern": "E\\d{5}", "table": { "kind": "error", "column": "Code" } },
       "patterns": [
         {
           "id": "code-word",

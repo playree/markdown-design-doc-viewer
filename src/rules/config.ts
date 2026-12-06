@@ -26,8 +26,14 @@ export const RULE_IDS = [
   'vocabulary.participant',
   'vocabulary.alias',
   'trace.change',
+  'error-code.break',
+  'error-code.undefined',
+  'error-code.unused',
   'config',
 ] as const;
+
+/** The severities of the rules that are not warnings unless the config says so. */
+export const DEFAULT_SEVERITIES: ReadonlyMap<string, Severity> = new Map([['error-code.unused', 'info']]);
 
 /** The rule of the errors of the rules config itself, always warnings. */
 export const CONFIG_RULE = 'config';
@@ -74,6 +80,13 @@ export interface Term {
   aliases: string[];
 }
 
+/** The error codes: how they are written, and the table that defines them. */
+export interface ErrorCodeRule {
+  pattern?: RulePattern;
+  /** The tables of kind `kind` (`kind=`) define the codes in their column `column`. */
+  table?: { kind: string; column: string };
+}
+
 /** The rules of `rules` or of a schema. */
 export interface RuleSet {
   frontMatter?: { required: string[]; properties: [string, PropertyRule][] };
@@ -82,6 +95,7 @@ export interface RuleSet {
   vocabulary?: { terms: Term[] };
   /** The values `change` of `<!-- trace: … -->` can have. */
   trace?: { change?: string[] };
+  errorCodes?: ErrorCodeRule;
   patterns: PatternRule[];
   severity: Map<string, Severity>;
 }
@@ -107,8 +121,8 @@ const SCOPES: readonly string[] = ['body', 'basic', 'headings'];
 /** The keys of each object of the config, as in schemas/mdddrc.schema.json (checked by a test). */
 export const CONFIG_KEYS = {
   root: ['$schema', 'rules', 'schemas'],
-  ruleSet: ['frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'patterns', 'severity'],
-  schema: ['name', 'match', 'frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'patterns', 'severity'],
+  ruleSet: ['frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'errorCodes', 'patterns', 'severity'],
+  schema: ['name', 'match', 'frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'errorCodes', 'patterns', 'severity'],
   frontMatter: ['required', 'properties'],
   property: ['enum', 'pattern'],
   headings: ['chapters', 'order', 'format'],
@@ -118,6 +132,8 @@ export const CONFIG_KEYS = {
   vocabulary: ['terms'],
   term: ['name', 'aliases'],
   trace: ['change'],
+  errorCodes: ['pattern', 'table'],
+  errorCodeTable: ['kind', 'column'],
   pattern: ['id', 'pattern', 'scope', 'message', 'severity'],
 } as const;
 
@@ -345,6 +361,32 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
           error((t) => t('"{0}" must not be empty.', at('trace.change')));
         }
         set.trace = change === undefined ? {} : { change };
+      }
+    }
+
+    if (value.errorCodes !== undefined) {
+      const errorCodes = object(value.errorCodes, at('errorCodes'));
+      if (errorCodes) {
+        keys(errorCodes, CONFIG_KEYS.errorCodes, at('errorCodes'));
+        const rule: ErrorCodeRule = {};
+        const compiled = pattern(errorCodes.pattern, at('errorCodes.pattern'), true);
+        if (compiled?.find('') !== undefined) {
+          error((t) => t('"{0}" must not match an empty text.', at('errorCodes.pattern')));
+        } else if (compiled) {
+          rule.pattern = compiled;
+        }
+        if (errorCodes.table !== undefined) {
+          const table = object(errorCodes.table, at('errorCodes.table'));
+          if (table) {
+            keys(table, CONFIG_KEYS.errorCodeTable, at('errorCodes.table'));
+            const kind = string(table.kind, at('errorCodes.table.kind'), true);
+            const column = string(table.column, at('errorCodes.table.column'), true);
+            if (kind !== undefined && column !== undefined) {
+              rule.table = { kind, column };
+            }
+          }
+        }
+        set.errorCodes = rule;
       }
     }
 

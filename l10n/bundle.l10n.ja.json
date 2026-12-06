@@ -381,5 +381,9 @@
   "\"{0}\" is an alias of \"{1}\": write \"{1}\".": "「{0}」は「{1}」の別名です。「{1}」と書いてください。",
   "The change \"{0}\" is not one of {1}.": "change の「{0}」は {1} のいずれでもありません。",
   "Replace \"{0}\" with \"{1}\"": "「{0}」を「{1}」に置き換える",
-  "\"{0}\" must not be empty.": "\"{0}\" は空にしないでください。"
+  "\"{0}\" must not be empty.": "\"{0}\" は空にしないでください。",
+  "\"{0}\" must not match an empty text.": "\"{0}\" は空の文字列に一致しないようにしてください。",
+  "The break has no error code (matching {0}) in its condition, nor in a condition, an arrow or a note in it.": "break の条件にも、中の条件・矢印・ノートにも、エラーコード（{0} に一致するもの）がありません。",
+  "The error code \"{0}\" is not in the tables of kind \"{1}\".": "エラーコード「{0}」が種類「{1}」の表にありません。",
+  "The error code \"{0}\" is not used in the document.": "エラーコード「{0}」は文書のどこでも使われていません。"
 }

@@ -10,6 +10,8 @@ export interface RulePattern {
   source: string;
   /** The first match in `text`, if any. */
   find(text: string): string | undefined;
+  /** The matches in `text` that do not overlap, in order, each searched for from the end of the previous one. */
+  findAll(text: string): { index: number; text: string }[];
 }
 
 /** Compiles `source`, or tells why it cannot be: a syntax error, or what RE2 does not have (lookarounds, backreferences). */
@@ -25,6 +27,17 @@ export function compilePattern(source: string): RulePattern | { error: string } 
     find: (text) => {
       const matcher = regex.matcher(text);
       return matcher.find() ? (matcher.group() ?? '') : undefined;
+    },
+    findAll: (text) => {
+      const matches: { index: number; text: string }[] = [];
+      const matcher = regex.matcher(text);
+      while (matcher.find()) {
+        const index = matcher.start();
+        const end = matcher.end();
+        matches.push({ index, text: text.slice(index, end) });
+        // find() goes on from the end of the match, and past an empty one by itself.
+      }
+      return matches;
     },
   };
 }
