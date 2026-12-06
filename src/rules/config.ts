@@ -47,12 +47,16 @@ export type ConfigMessage = (t: Translate) => string;
 export interface PropertyRule {
   enum?: string[];
   pattern?: RulePattern;
+  /** The value written by `md-design-doc new` (src/rules/template.ts), not checked. */
+  default?: string;
 }
 
 export interface ChapterRule {
   level: number;
   text?: string;
   pattern?: RulePattern;
+  /** The heading written by `md-design-doc new` (src/rules/template.ts) instead of `text`, not checked. */
+  template?: string;
 }
 
 export interface HeadingFormatRule {
@@ -124,9 +128,9 @@ export const CONFIG_KEYS = {
   ruleSet: ['frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'errorCodes', 'patterns', 'severity'],
   schema: ['name', 'match', 'frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'errorCodes', 'patterns', 'severity'],
   frontMatter: ['required', 'properties'],
-  property: ['enum', 'pattern'],
+  property: ['enum', 'pattern', 'default'],
   headings: ['chapters', 'order', 'format'],
-  chapter: ['level', 'text', 'pattern'],
+  chapter: ['level', 'text', 'pattern', 'template'],
   format: ['level', 'pattern', 'message'],
   table: ['requiredColumns', 'nonEmpty'],
   vocabulary: ['terms'],
@@ -249,6 +253,7 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
                 {
                   enum: property.enum === undefined ? undefined : stringList(property.enum, `${propertyPath}.enum`),
                   pattern: pattern(property.pattern, `${propertyPath}.pattern`),
+                  default: string(property.default, `${propertyPath}.default`),
                 },
               ]);
             }
@@ -284,7 +289,12 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
           if ((chapter.text === undefined) === (chapter.pattern === undefined)) {
             error((t) => t('"{0}": write either "text" or "pattern".', chapterPath));
           }
-          chapters.push({ level: level(chapter.level, `${chapterPath}.level`), text: string(chapter.text, `${chapterPath}.text`), pattern: pattern(chapter.pattern, `${chapterPath}.pattern`) });
+          chapters.push({
+            level: level(chapter.level, `${chapterPath}.level`),
+            text: string(chapter.text, `${chapterPath}.text`),
+            pattern: pattern(chapter.pattern, `${chapterPath}.pattern`),
+            template: string(chapter.template, `${chapterPath}.template`),
+          });
         });
         const format: HeadingFormatRule[] = [];
         list('format').forEach((item, i) => {

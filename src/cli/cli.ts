@@ -1,7 +1,8 @@
 /**
  * Command line of the HTML export (`md-design-doc export`), for CI and batch conversions: the same HTML file as
  * the "Export Design Doc as HTML" command, with the diagrams rendered by the preview webview in headless Chrome.
- * Also captures a screen of a web app as a wireframe (`md-design-doc capture`, capture.ts).
+ * Also captures a screen of a web app as a wireframe (`md-design-doc capture`, capture.ts), and writes a new design doc
+ * from the rules of a `.mdddrc.json` (`md-design-doc new`, newDocument.ts).
  *
  * Built to dist/cli.js, next to the webview files it loads (webview.js, webview.css, export.js, export.css).
  */
@@ -12,6 +13,7 @@ import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCom
 import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
+import { writeNewDocument } from './newDocument';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
@@ -286,6 +288,14 @@ async function main(args: string[]): Promise<number> {
         return (await exportDocuments(command)) ? 0 : 1;
       case 'capture':
         return await captureScreen(command);
+      case 'new': {
+        const { warnings } = writeNewDocument(command, cwd);
+        for (const warning of warnings) {
+          report('warning', command.file, warning.rule ? `${warning.message} [${warning.rule}]` : warning.message, warning.line === undefined ? undefined : warning.line + 1);
+        }
+        console.log(`-> ${display(command.file)}`);
+        return 0;
+      }
       case 'trace': {
         const summary = collectTraceReport(command.inputs, cwd, (file, issue) => report('warning', file, issue.message, issue.line + 1), command.root);
         process.stdout.write(formatTraceReport(summary, command.format));

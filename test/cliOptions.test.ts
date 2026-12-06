@@ -6,6 +6,24 @@ import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, 
 
 const cwd = join(tmpdir(), 'work');
 
+describe('parseCommandLine new', () => {
+  it('resolves the file, the rules and the root', () => {
+    expect(parseCommandLine(['new', 'docs/a.md'], cwd)).toEqual({ command: 'new', file: join(cwd, 'docs', 'a.md'), schema: undefined, config: undefined, root: cwd });
+    expect(parseCommandLine(['new', 'a.md', '--schema', 'Basic design', '--config', 'rules.json', '--root', 'docs'], cwd)).toEqual({
+      command: 'new',
+      file: join(cwd, 'a.md'),
+      schema: 'Basic design',
+      config: join(cwd, 'rules.json'),
+      root: join(cwd, 'docs'),
+    });
+    expect(parseCommandLine(['new', '-h'], cwd)).toEqual({ command: 'help' });
+  });
+
+  it.each([[['new']], [['new', 'a.md', 'b.md']], [['new', 'a.md', '--schema', ' ']], [['new', 'a.md', '--config', '']], [['new', 'a.md', '--strict']]])('rejects %j', (args) => {
+    expect(() => parseCommandLine(args, cwd)).toThrow(UsageError);
+  });
+});
+
 describe('parseCommandLine trace', () => {
   it('uses Markdown by default and resolves paths in order', () => {
     expect(parseCommandLine(['trace', 'docs', 'other.md'], cwd)).toEqual({

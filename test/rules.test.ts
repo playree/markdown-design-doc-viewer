@@ -69,6 +69,14 @@ describe('the rules config', () => {
       expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, error-code\.unused or "pattern:<id>"\.$/),
       '"rules.severity.pattern:a" must be "warning", "info" or "off".',
     ]);
+    expect(messages({ rules: { frontMatter: { properties: { status: { default: 1 } } }, headings: { chapters: [{ level: 2, text: 'A', template: '' }] } } })).toEqual([
+      '"rules.frontMatter.properties.status.default" must be a nonempty string.',
+      '"rules.headings.chapters[0].template" must be a nonempty string.',
+    ]);
+    // The values of the templates are not checked.
+    expect(messages({ rules: { frontMatter: { properties: { status: { enum: ['draft'], default: 'done' } } }, headings: { chapters: [{ level: 2, text: 'A', template: 'B' }] } } })).toEqual([
+      'No chapter "A" (a level 2 heading).',
+    ]);
     expect(messages({ $schema: './schemas/mdddrc.schema.json', rules: {}, schemas: [] })).toEqual([]);
   });
 

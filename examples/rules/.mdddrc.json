@@ -4,6 +4,7 @@
     "frontMatter": {
       "required": ["title", "version", "status", "updated"],
       "properties": {
+        "version": { "default": "0.1" },
         "status": { "enum": ["Draft", "Review", "Approved"] },
         "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
       }
@@ -25,14 +26,15 @@
       "name": "Basic design",
       "match": { "type": "design_doc", "phase": "basic" },
       "frontMatter": {
-        "required": ["owner"]
+        "required": ["owner"],
+        "properties": { "owner": { "default": "loyalty-team" } }
       },
       "headings": {
         "chapters": [
-          { "level": 2, "text": "Overview" },
-          { "level": 2, "text": "Process" },
-          { "level": 2, "text": "Messages" },
-          { "level": 2, "pattern": "^Errors?$" }
+          { "level": 2, "text": "Overview", "template": "1. Overview" },
+          { "level": 2, "text": "Process", "template": "2. Process" },
+          { "level": 2, "text": "Messages", "template": "3. Messages" },
+          { "level": 2, "pattern": "^Errors?$", "template": "4. Errors" }
         ],
         "order": true,
         "format": [{ "level": 2, "pattern": "^\\d+\\. ", "message": "Number the chapters: \"1. Overview\"." }]
