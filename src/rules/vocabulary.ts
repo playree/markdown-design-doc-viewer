@@ -21,7 +21,7 @@ export interface AliasOccurrence {
   name: string;
 }
 
-/** The vocabulary of the sets applied to a document, all their terms together; undefined when they have none. */
+/** The vocabulary of the applied, validated rule sets; undefined when they have no terms. */
 export function vocabularyOf(sets: readonly RuleSet[]): Vocabulary | undefined {
   const terms = sets.flatMap((set) => set.vocabulary?.terms ?? []);
   if (terms.length === 0) {
@@ -31,10 +31,7 @@ export function vocabularyOf(sets: readonly RuleSet[]): Vocabulary | undefined {
   const nameOf = new Map<string, string>();
   for (const { name, aliases } of terms) {
     for (const alias of aliases) {
-      // The config reports the aliases that are names, or of two terms: the first one is kept.
-      if (!names.has(alias) && !nameOf.has(alias)) {
-        nameOf.set(alias, name);
-      }
+      nameOf.set(alias, name);
     }
   }
   const aliases = [...nameOf.keys()].sort((a, b) => b.length - a.length);

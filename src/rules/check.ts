@@ -14,7 +14,7 @@ import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableColumnN
 import { traceabilityOf } from '../markdown/traceability';
 import { parseSequence, stripStepNumber } from '../diagrams/sequence';
 import { aliasOccurrences, vocabularyOf, type Vocabulary } from './vocabulary';
-import { appliedRuleSets, CONFIG_RULE, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type RuleSet, type Severity, type TableRule } from './config';
+import { appliedRuleSets, CONFIG_RULE, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type Severity, type TableRule } from './config';
 
 /** A text the patterns are matched with: a line of a paragraph, a cell of a table or a heading. */
 interface Unit {
@@ -43,10 +43,10 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
   if (!config) {
     return [];
   }
-  if (config.errors.length > 0) {
-    return config.errors.map((error) => ({ line: 0, severity: 'warning', rule: CONFIG_RULE, message: t('Rules config "{0}": {1}', config.name, error(t)) }));
+  const { sets, errors } = appliedRuleSets(config, tokens);
+  if (errors.length > 0) {
+    return errors.map((error) => ({ line: 0, severity: 'warning', rule: CONFIG_RULE, message: t('Rules config "{0}": {1}', config.name, error(t)) }));
   }
-  const sets: RuleSet[] = appliedRuleSets(config, tokens);
   const patterns = new Map<string, PatternRule>();
   for (const set of sets) {
     for (const pattern of set.patterns) {

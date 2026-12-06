@@ -374,13 +374,16 @@ describe('vocabulary rules', () => {
       '  participant 決済',
       '  user->>api: 注文',
       '  api->>Mail: 通知',
+      '  participant api',
+      '  Note over Cache: 在庫のキャッシュ',
       '```',
     );
     expect(check(source, vocabulary)).toEqual([
       [4, 'vocabulary.participant', 'Participant "在庫サーバ" is an alias of "在庫システム": name it "在庫システム".'],
       [5, 'vocabulary.participant', 'Participant "決済" is not a name of the vocabulary.'],
-      // Created by the arrow, named by its id.
+      // Created by an arrow or a note, named by its id.
       [7, 'vocabulary.participant', 'Participant "Mail" is not a name of the vocabulary.'],
+      [9, 'vocabulary.participant', 'Participant "Cache" is not a name of the vocabulary.'],
     ]);
   });
 
@@ -443,6 +446,20 @@ describe('vocabulary rules', () => {
       { name: 'A', match: { phase: 'basic' }, vocabulary: { terms: [{ name: 'Inventory System', aliases: ['DB'] }] } },
       { name: 'B', match: { phase: 'detail' }, vocabulary: { terms: [{ name: 'Order DB', aliases: ['DB'] }] } },
     ] })).toEqual([]);
+  });
+
+  it('reports alias collisions between schemas only when both apply to the document', () => {
+    const schemas = [
+      { name: 'design', match: { type: 'design_doc' }, vocabulary: { terms: [{ name: 'Inventory', aliases: ['DB'] }] } },
+      { name: 'orders', match: { product: 'orders' }, vocabulary: { terms: [{ name: 'Orders', aliases: ['DB', 'Inventory'] }] } },
+    ];
+    expect(check(doc('---', 'type: design_doc', 'product: orders', '---', '## DB'), { schemas })).toEqual([
+      [0, 'config', 'Rules config ".mdddrc.json": The alias "DB" is given to two terms of the vocabulary: "Inventory" and "Orders".'],
+      [0, 'config', 'Rules config ".mdddrc.json": The alias "Inventory" is the name of a term of the vocabulary.'],
+    ]);
+    expect(check(doc('---', 'type: design_doc', 'product: shipping', '---', '## DB'), { schemas })).toEqual([
+      [4, 'vocabulary.alias', '"DB" is an alias of "Inventory": write "Inventory".'],
+    ]);
   });
 });
 

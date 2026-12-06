@@ -139,12 +139,12 @@ export function registerAuthoringProviders(analyzer: DocumentAnalyzer): vscode.D
       }
       if (aliases.length > 0) {
         const { version } = document;
-        const { rules } = await analyzer.analyze(document);
+        const { rules, files } = await analyzer.analyze(document);
         if (document.version !== version) {
           return actions;
         }
         const lines = [...new Set(aliases.map((d) => d.range.start.line))];
-        const fixes = vocabularyFixesByLine(md, document.getText(), lines, rules, vscode.l10n.t);
+        const fixes = vocabularyFixesByLine(md, document.getText(), lines, rules, vscode.l10n.t, files);
         // The problems of an alias name it first in their messages, quoted as in English or in Japanese.
         const names = (d: vscode.Diagnostic, alias: string): boolean => d.message.startsWith(`"${alias}"`) || d.message.startsWith(`「${alias}」`);
         const alsoFixed = (fix: AliasFix): vscode.Diagnostic[] => {

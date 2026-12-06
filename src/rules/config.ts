@@ -437,25 +437,16 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
       });
     }
   }
-  checkVocabulary(config, error);
+  const base = config.rules?.vocabulary?.terms ?? [];
+  // Validate each scope even before any document matches it. Check overlapping schemas when they are applied.
+  const groups = config.schemas.length > 0 ? config.schemas.map((schema) => [...base, ...(schema.vocabulary?.terms ?? [])]) : [base];
+  errors.push(...vocabularyErrors(groups));
   return config;
 }
 
-/**
- * Reports the aliases that cannot be replaced: those that are the name of a term, and those given to different terms.
- * Checked in the vocabulary of `rules` with that of each schema, as the terms of the sets applied to a document are put
- * together (two schemas that apply to the same documents keep the first term of an alias).
- */
-function checkVocabulary(config: RulesConfig, error: (message: ConfigMessage) => void): void {
-  const reported = new Set<string>();
-  const report = (key: string, message: ConfigMessage): void => {
-    if (!reported.has(key)) {
-      reported.add(key);
-      error(message);
-    }
-  };
-  const base = config.rules?.vocabulary?.terms ?? [];
-  const groups = config.schemas.length > 0 ? config.schemas.map((schema) => [...base, ...(schema.vocabulary?.terms ?? [])]) : [base];
+/** The aliases that are the name of a term or are given to different terms within a group. */
+function vocabularyErrors(groups: readonly Term[][]): ConfigMessage[] {
+  const errors = new Map<string, ConfigMessage>();
   for (const terms of groups) {
     const names = new Set(terms.map((term) => term.name));
     const owners = new Map<string, string>();
@@ -463,15 +454,16 @@ function checkVocabulary(config: RulesConfig, error: (message: ConfigMessage) =>
       for (const alias of aliases) {
         const owner = owners.get(alias);
         if (names.has(alias)) {
-          report(`name\n${alias}`, (t) => t('The alias "{0}" is the name of a term of the vocabulary.', alias));
+          errors.set(`name\n${alias}`, (t) => t('The alias "{0}" is the name of a term of the vocabulary.', alias));
         } else if (owner === undefined) {
           owners.set(alias, name);
         } else if (owner !== name) {
-          report(`owner\n${alias}\n${owner}\n${name}`, (t) => t('The alias "{0}" is given to two terms of the vocabulary: "{1}" and "{2}".', alias, owner, name));
+          errors.set(`owner\n${alias}\n${owner}\n${name}`, (t) => t('The alias "{0}" is given to two terms of the vocabulary: "{1}" and "{2}".', alias, owner, name));
         }
       }
     }
   }
+  return [...errors.values()];
 }
 
 /** The fields of the front matter of a document (with their 0-based lines in it), if it has one. */
@@ -494,12 +486,14 @@ export function matchedSchemas(config: RulesConfig, tokens: Token[]): RuleSchema
   return config.schemas.filter((schema) => [...schema.match].every(([key, values]) => valuesOf(key).some((value) => values.includes(value))));
 }
 
-/** The sets of rules applied to the document: `rules`, then the schemas it matches; none when the config has errors. */
-export function appliedRuleSets(config: RulesConfig, tokens: Token[]): RuleSet[] {
+/** `rules` and the matching schemas, or the config errors, including conflicts between the matching schemas. */
+export function appliedRuleSets(config: RulesConfig, tokens: Token[]): { sets: RuleSet[]; errors: ConfigMessage[] } {
   if (config.errors.length > 0) {
-    return [];
+    return { sets: [], errors: config.errors };
   }
-  return [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
+  const sets = [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
+  const errors = vocabularyErrors([sets.flatMap((set) => set.vocabulary?.terms ?? [])]);
+  return { sets: errors.length > 0 ? [] : sets, errors };
 }
 
 /** The names of the schemas applied to the document (`matchedSchemas`). */

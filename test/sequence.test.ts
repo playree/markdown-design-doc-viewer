@@ -424,4 +424,37 @@ describe('parseSequence participants and arrows', () => {
       expect(line.slice(start, start + message.text.length)).toBe(message.text);
     }
   });
+
+  it('keeps the displayed name after a redeclaration that gives no new alias', () => {
+    const { participants } = parseSequence([
+      'sequenceDiagram',
+      'actor A as Alice',
+      'participant A',
+      'participant A@{type: actor}',
+      'participant B as Old',
+      'participant B@{',
+      '  alias: New',
+      '}',
+      'participant B',
+    ].join('\n'), 0);
+    expect(participants).toEqual([
+      { id: 'A', display: 'Alice', line: 1, declared: true },
+      { id: 'B', display: 'New', line: 5, declared: true },
+    ]);
+  });
+
+  it('includes participants created by notes and keeps their first appearance order', () => {
+    const { participants } = parseSequence([
+      'sequenceDiagram',
+      'Note over A, B: Two participants',
+      'Note right of C: One participant',
+      'participant A as Alice',
+      'A->>C: Hello',
+    ].join('\n'), 0);
+    expect(participants).toEqual([
+      { id: 'A', display: 'Alice', line: 3, declared: true },
+      { id: 'B', display: 'B', line: 1, declared: false },
+      { id: 'C', display: 'C', line: 2, declared: false },
+    ]);
+  });
 });

@@ -3,6 +3,7 @@ import type { QuickFix, TextEdit } from '../src/authoring/authoring';
 import { collectIssues } from '../src/authoring/issues';
 import { vocabularyFixesByLine } from '../src/authoring/vocabularyFixes';
 import { createMarkdown } from '../src/markdown/render';
+import type { WireframeFiles } from '../src/markdown/wireframe';
 import { parseRulesConfig } from '../src/rules/config';
 
 const md = createMarkdown();
@@ -48,7 +49,7 @@ describe('vocabularyFixesByLine', () => {
     const [fix] = fixesAt(linked, 5);
     expect(fix.title).toBe('Replace "在庫サーバ" with "在庫システム"');
     expect(fix.edit).toEqual({ start: { line: 5, character: 9 }, end: { line: 5, character: 14 }, text: '在庫システム' });
-    expect(fix.fixedLines).toEqual([8, 11, 6]);
+    expect(fix.fixedLines).toEqual([6, 8, 11]);
     const fixed = applyFix(linked, fix);
     expect(fixed.split('\n').filter((_, i) => [5, 6, 8, 11, 13].includes(i))).toEqual([
       '  A->>B: 在庫システムに照会',
@@ -88,6 +89,26 @@ describe('vocabularyFixesByLine', () => {
     expect(applyFix(source, fixesAt(source, 0)[0])).toBe(doc('# 在庫システムの画面', '', '[画面](#在庫システムの画面)'));
   });
 
+  it('replaces visible heading text without changing links, reference labels or HTML attributes', () => {
+    const source = doc(
+      '## [在庫](docs/在庫.md "在庫") [在庫][在庫] <span title="在庫">在庫</span>',
+      '',
+      '[在庫]: docs/在庫.md',
+    );
+    expect(applyFix(source, fixesAt(source, 0)[0])).toBe(doc(
+      '## [在庫システム](docs/在庫.md "在庫") [在庫システム][在庫] <span title="在庫">在庫システム</span>',
+      '',
+      '[在庫]: docs/在庫.md',
+    ));
+  });
+
+  it('keeps a working fragment destination inside an edited heading', () => {
+    const source = doc('## [在庫](#在庫)', '', '## 在庫');
+    expect(applyFix(source, fixesAt(source, 0)[0])).toBe(doc('## [在庫システム](#在庫)', '', '## 在庫'));
+    // Rewriting the destination in the other heading would change that heading's own slug too.
+    expect(fixesAt(source, 2)).toEqual([]);
+  });
+
   it('finds the labels in quotes and lists, and the headings after their markers', () => {
     const source = doc('> ```mermaid', '> sequenceDiagram', '> A->>B: 在庫を照会', '> ```', '', '- ## 在庫の一覧');
     expect(applyFix(source, fixesAt(source, 2)[0]).split('\n')[2]).toBe('> A->>B: 在庫システムを照会');
@@ -107,6 +128,27 @@ describe('vocabularyFixesByLine', () => {
     expect(fixesAt(node, 3)).toEqual([]);
   });
 
+  it('rewrites an explicit flowchart ref while retaining the node label', () => {
+    const source = doc(
+      '```mermaid', '%% @link-headings', 'sequenceDiagram', '  A->>B: 在庫に照会', '```',
+      '```mermaid', '%% @link-headings', 'flowchart TD', '  %% @ref 在庫に照会', '  Q[在庫に照会]', '```', '', '## 在庫に照会',
+    );
+    const fixed = applyFix(source, fixesAt(source, 3)[0]);
+    expect(fixed.split('\n').filter((_, i) => [3, 8, 9, 12].includes(i))).toEqual([
+      '  A->>B: 在庫システムに照会', '  %% @ref 在庫システムに照会', '  Q[在庫に照会]', '## 在庫システムに照会',
+    ]);
+  });
+
+  it('keeps wireframe links when renaming a heading, or withholds the fix when its data-ref would break', () => {
+    const source = doc('<!-- wireframe: link-headings -->', '![Screen](screen.html)', '', '## 1. 在庫に照会');
+    const files: WireframeFiles = { 'screen.html': { html: '<button data-item="1" data-ref="在庫に照会">Go</button>', stylesheets: {} } };
+    expect(vocabularyFixesByLine(md, source, [3], rules, undefined, files).size).toBe(0);
+
+    const numbered: WireframeFiles = { 'screen.html': { html: '<button data-item="1">Go</button>', stylesheets: {} } };
+    const [fix] = vocabularyFixesByLine(md, source, [3], rules, undefined, numbered).get(3) ?? [];
+    expect(applyFix(source, fix)).toBe(source.replace('在庫', '在庫システム'));
+  });
+
   it('is not offered when the alias is not plain text in the heading', () => {
     const source = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '  A->>B: 在庫サーバに照会', '```', '', '## **在庫**サーバに照会');
     expect(fixesAt(source, 3)).toEqual([]);
@@ -115,5 +157,14 @@ describe('vocabularyFixesByLine', () => {
   it('gives nothing without a vocabulary', () => {
     expect(vocabularyFixesByLine(md, linked, [5], undefined).size).toBe(0);
     expect(vocabularyFixesByLine(md, linked, [5], parseRulesConfig({}, '.mdddrc.json')).size).toBe(0);
+  });
+
+  it('does not offer a replacement for a conflict between matching schemas', () => {
+    const source = doc('---', 'type: design_doc', 'product: orders', '---', '## 在庫');
+    const config = parseRulesConfig({ schemas: [
+      { name: 'design', match: { type: 'design_doc' }, vocabulary: { terms: [{ name: '在庫システム', aliases: ['在庫'] }] } },
+      { name: 'orders', match: { product: 'orders' }, vocabulary: { terms: [{ name: '倉庫', aliases: ['在庫'] }] } },
+    ] }, '.mdddrc.json');
+    expect(vocabularyFixesByLine(md, source, [4], config).size).toBe(0);
   });
 });

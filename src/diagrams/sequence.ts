@@ -40,13 +40,13 @@ export interface SequenceMessage extends DiagramItem {
   textFromLineEnd: number;
 }
 
-/** A participant (or actor) of the diagram: declared, or created by an arrow from or to it. */
+/** A participant (or actor) of the diagram: declared, or created by an arrow or a note. */
 export interface SequenceParticipant {
   /** Its id, which the arrows use. */
   id: string;
   /** The name drawn for it: after `as` (or the `alias` of its metadata), else its id; normalized (`normalizeLabel`). */
   display: string;
-  /** 0-based line of its declaration, or of the first arrow from or to it. */
+  /** 0-based line of the declaration that names it, or of the first arrow or note that creates it. */
   line: number;
   /** true when a `participant` / `actor` line declares it. */
   declared: boolean;
@@ -177,7 +177,7 @@ function metadataAliasOf(metadata: string): string | undefined {
 }
 
 /** A note: `Note over A: text`, `Note right of A: text`, `Note over A,B: text`. */
-const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+[^:]+:(.*)$/i;
+const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):(.*)$/i;
 
 /** The lines that open a block (ended by `end`), and those that start another section of one, with their condition. */
 const BLOCK_OPEN_RE = /^\s*(alt|opt|loop|par|par_over|critical|break|rect|box)(?:\s+(.*?))?\s*$/i;
@@ -335,15 +335,16 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   const messages: SequenceMessage[] = [];
   const participants = new Map<string, SequenceParticipant>();
   /** The participant whose metadata block (`@{`) runs on the next lines, with the text of it so far. */
-  let openMetadata: { participant: SequenceParticipant; text: string } | undefined;
-  const metadataAlias = (participant: SequenceParticipant, metadata: string): void => {
+  let openMetadata: { participant: SequenceParticipant; line: number; text: string } | undefined;
+  const metadataAlias = (participant: SequenceParticipant, line: number, metadata: string): void => {
     const alias = metadataAliasOf(metadata);
     const display = alias && normalizeLabel(alias);
     if (display) {
       participant.display = display;
+      participant.line = line;
     }
   };
-  /** A participant created by an arrow, unless it is known. */
+  /** A participant created by an arrow or a note, unless it is known. */
   const implicitParticipant = (id: string, line: number): void => {
     if (id !== '' && !participants.has(id)) {
       participants.set(id, { id, display: normalizeLabel(id), line, declared: false });
@@ -415,7 +416,10 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   const readStatement = (raw: string, line: number, fromLineEnd: number, metadata?: Metadata): void => {
     const note = NOTE_RE.exec(raw);
     if (note) {
-      const text = note[1].trim();
+      for (const id of note[1].split(',')) {
+        implicitParticipant(id.trim(), line);
+      }
+      const text = note[2].trim();
       const entry: SequenceNote = { index: notes.length, line, text };
       // A `%% @goto` makes it a jump, even when its text is only a label.
       const name = pendingAnchor?.name ?? (pendingGoto ? undefined : labelOfNote(text));
@@ -484,13 +488,17 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       const alias = PARTICIPANT_ALIAS_RE.exec(written);
       const id = (alias?.[1] ?? written).trim();
       if (id !== '') {
-        // A declaration after an arrow from or to the participant still names it, as in mermaid.
-        const participant: SequenceParticipant = { id, display: normalizeLabel(alias?.[2] ?? id) || normalizeLabel(id), line, declared: true };
-        participants.delete(id);
+        const previous = participants.get(id);
+        const display = normalizeLabel(alias?.[2] ?? '');
+        // An unaliased redeclaration leaves the previously declared display name in place, as in Mermaid.
+        const participant: SequenceParticipant = !display && previous?.declared
+          ? previous
+          : { id, display: display || normalizeLabel(id), line, declared: true };
         participants.set(id, participant);
-        if (metadata !== undefined) {
-          metadataAlias(participant, metadata.text);
-          openMetadata = metadata.open ? { participant, text: metadata.text } : undefined;
+        if (metadata?.open) {
+          openMetadata = { participant, line, text: metadata.text };
+        } else if (metadata) {
+          metadataAlias(participant, line, metadata.text);
         }
       }
       return;
@@ -559,7 +567,9 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       // A line of the metadata of a participant, up to the end of its block.
       const close = raw.indexOf('}');
       openMetadata.text += `\n${close < 0 ? raw : raw.slice(0, close)}`;
-      metadataAlias(openMetadata.participant, openMetadata.text);
+      if (close >= 0) {
+        metadataAlias(openMetadata.participant, openMetadata.line, openMetadata.text);
+      }
     }
     if (!state.inBlock) {
       if (LINK_HEADINGS_RE.test(raw)) {
