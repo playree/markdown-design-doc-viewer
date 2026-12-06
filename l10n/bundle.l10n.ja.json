@@ -385,5 +385,8 @@
   "\"{0}\" must not match an empty text.": "\"{0}\" は空の文字列に一致しないようにしてください。",
   "The break has no error code (matching {0}) in its condition, nor in a condition, an arrow or a note in it.": "break の条件にも、中の条件・矢印・ノートにも、エラーコード（{0} に一致するもの）がありません。",
   "The error code \"{0}\" is not in the tables of kind \"{1}\".": "エラーコード「{0}」が種類「{1}」の表にありません。",
-  "The error code \"{0}\" is not used in the document.": "エラーコード「{0}」は文書のどこでも使われていません。"
+  "The error code \"{0}\" is not used in the document.": "エラーコード「{0}」は文書のどこでも使われていません。",
+  "No value of \"{0}\" in the rules: \"{1}\" is written in its place. Give it a default, or write the value.": "規則に「{0}」の値がないため、仮の値「{1}」を書きました。規則に default を書くか、値を書いてください。",
+  "No heading of the chapter \"{0}\" in the rules: the pattern is written in its place. Give the chapter a template, or write the heading.": "規則に章「{0}」の見出しがないため、パターンを仮の見出しとして書きました。章に template を書くか、見出しを書いてください。",
+  "The schema \"{0}\" does not apply to the front matter written: write the values of its match.": "書いた front matter にスキーマ「{0}」が適用されません。その match の値を書いてください。"
 }

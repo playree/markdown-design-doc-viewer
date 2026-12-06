@@ -13,6 +13,7 @@ import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWra
 export const USAGE = `Usage: md-design-doc export <file|folder>... [options]
        md-design-doc capture <url> -o <file.html> [options]
        md-design-doc trace <file|folder>... [--format md|csv|json] [--root <dir>]
+       md-design-doc new <file> [--schema <name>] [--config <file>] [--root <dir>]
 
 Exports Markdown design docs to single HTML files, like the "Export Design Doc as HTML" command.
 Folders are searched for *.md and *.markdown files (except in node_modules and folders starting with a dot).
@@ -90,7 +91,23 @@ Collects requirements, open questions, changes and omissions from Markdown files
 Writes the report to stdout and traceability warnings to stderr. The default format is md.
 Source ledgers may be read from the document folder or --root (default: the current directory).
 Exit status: 0 when the report was written (warnings are allowed), 1 when a file could not be read,
-2 for a wrong command line or when no Markdown file was found.`;
+2 for a wrong command line or when no Markdown file was found.
+
+md-design-doc new <file> [--schema <name>] [--config <file>] [--root <dir>]
+
+Writes a new design doc from a schema of the rules of a .mdddrc.json: the front matter keys of its match and those
+required (with the value of match, the default, or the first value of enum), the chapters (their template or text),
+and a table of each kind with its required columns. What the rules do not give is written with a placeholder, and
+warned of on stderr. An existing file is not overwritten.
+
+Options:
+      --schema <name>          The schema to follow. Required when the rules have more than one.
+      --config <file>          The rules to follow, instead of the .mdddrc.json found from the folder of the file up
+                               to --root.
+      --root <dir>             Where to stop looking for the .mdddrc.json. Default: the current folder.
+
+Exit status: 0 when the file was written (warnings are allowed), 1 when it exists, no rules were found or they have
+errors, 2 for a wrong command line (e.g. an unknown schema).`;
 
 /** A mistake in the command line: reported with the usage, exit status 2. */
 export class UsageError extends Error {}
@@ -151,12 +168,23 @@ export interface TraceOptions {
   root: string;
 }
 
+export interface NewOptions {
+  /** The file to write, as an absolute path. */
+  file: string;
+  /** The name of the schema to follow (`--schema`). */
+  schema?: string;
+  /** The rules config to follow (`--config`), instead of the `.mdddrc.json` found from the folder of `file` up to `root`. */
+  config?: string;
+  root: string;
+}
+
 export type Command =
   | { command: 'help' }
   | { command: 'version' }
   | ({ command: 'export' } & ExportOptions)
   | ({ command: 'capture' } & CaptureOptions)
-  | ({ command: 'trace' } & TraceOptions);
+  | ({ command: 'trace' } & TraceOptions)
+  | ({ command: 'new' } & NewOptions);
 
 /** A command name (without a folder) is looked up in PATH. */
 const chromePath = (chrome: string | undefined, cwd: string): string | undefined => (chrome === undefined || !/[\\/]/.test(chrome) ? chrome : resolve(cwd, chrome));
@@ -168,6 +196,9 @@ export function parseCommandLine(args: string[], cwd: string): Command {
   }
   if (args[0] === 'trace') {
     return parseTrace(args.slice(1), cwd);
+  }
+  if (args[0] === 'new') {
+    return parseNew(args.slice(1), cwd);
   }
   let parsed;
   try {
@@ -319,6 +350,49 @@ function parseTrace(args: string[], cwd: string): Command {
     throw new UsageError(`--format must be md, csv or json: ${format}`);
   }
   return { command: 'trace', inputs: positionals.map((input) => resolve(cwd, input)), format, root: resolve(cwd, values.root ?? '.') };
+}
+
+/** Parses the arguments after `md-design-doc new`. */
+function parseNew(args: string[], cwd: string): Command {
+  let parsed;
+  try {
+    parsed = parseArgs({
+      args,
+      allowPositionals: true,
+      options: {
+        schema: { type: 'string' },
+        config: { type: 'string' },
+        root: { type: 'string' },
+        help: { type: 'boolean', short: 'h' },
+        version: { type: 'boolean', short: 'v' },
+      },
+    });
+  } catch (error) {
+    throw new UsageError(error instanceof Error ? error.message : String(error));
+  }
+  const { values, positionals } = parsed;
+  if (values.help) {
+    return { command: 'help' };
+  }
+  if (values.version) {
+    return { command: 'version' };
+  }
+  if (positionals.length !== 1) {
+    throw new UsageError(positionals.length === 0 ? 'No file to write.' : 'Give one file to write.');
+  }
+  if (values.schema !== undefined && values.schema.trim() === '') {
+    throw new UsageError('--schema must be the name of a schema.');
+  }
+  if (values.config !== undefined && values.config.trim() === '') {
+    throw new UsageError('--config must be a file.');
+  }
+  return {
+    command: 'new',
+    file: resolve(cwd, positionals[0]),
+    schema: values.schema,
+    config: values.config === undefined ? undefined : resolve(cwd, values.config),
+    root: resolve(cwd, values.root ?? '.'),
+  };
 }
 
 /**

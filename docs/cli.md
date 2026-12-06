@@ -23,6 +23,7 @@ npx markdown-design-doc-viewer export docs -o site --diff-base v1.0   # with the
 npx markdown-design-doc-viewer export README.md        # README.html next to it
 npx markdown-design-doc-viewer capture http://localhost:5173/signin -o docs/screens/signin.html --width 375   # a screen as a wireframe
 npx markdown-design-doc-viewer trace docs > trace-report.md
+npx markdown-design-doc-viewer new docs/order.md --schema "Basic design"   # a new design doc from the rules of .mdddrc.json
 ```
 
 Installed in a project (`npm install --save-dev markdown-design-doc-viewer`), the command is `md-design-doc`:
@@ -90,6 +91,29 @@ md-design-doc trace docs --format json > trace-report.json
 - When the report includes ledger coverage, CSV adds the `ledger`, `process` and `status` columns and rows of kind `source` (the omission reason is in `text`). JSON adds a `sources` array with `ledger`, `process`, `status` and, where applicable, `location` and `reason`. Status values are `documented`, `omitted` and `uncovered`.
 - CSV source cells that could be interpreted as spreadsheet formulas start with an apostrophe. Use JSON when you need the original values.
 - The report goes to stdout and traceability warnings go to stderr. Exit status is 0 when the report was written, including when there are warnings, 1 when a Markdown input could not be read and 2 for invalid arguments or an empty search result.
+
+## Creating a document from the rules
+
+`new` writes a new design document from a schema of the [team rules](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) (`.mdddrc.json`), which the same rules check without a warning when they give all its values. Chrome is unnecessary.
+
+```sh
+md-design-doc new docs/order.md --schema "Basic design"
+md-design-doc new docs/order.md --config rules/.mdddrc.json
+```
+
+| Option | Description |
+|---|---|
+| `--schema <name>` | The schema to follow, by its `name`. It can be left out when the rules have only one schema (or none: then only `rules` apply). |
+| `--config <file>` | The rules to follow, instead of the `.mdddrc.json` nearest to the new file, in its folder or a folder above it up to `--root`. |
+| `--root <dir>` | Where to stop looking for the `.mdddrc.json`. Default: the current folder. |
+
+- **Front matter**: the keys of the `match` of the schema, and the keys `required` by `rules` and by the schema. The value of a key is that of `match` (the first one of a list), else the `default` of the key in `properties`, else the first value of its `enum`.
+- **Title and chapters**: a `#` title (the value of `title`, else the name of the file), and the heading of each chapter of `headings.chapters`: its `template` (with its number, `"1. Overview"`), else its `text`.
+- **Tables**: for each kind of `tables`, a table with its required columns (only its header row), after `<!-- table: kind=… -->`; and the table of the error codes of `errorCodes.table`, with its column.
+- The other schemas whose `match` the front matter written matches apply too, as they do when the document is checked.
+- A value or a chapter heading the rules do not give (a key without `match`, `default` nor `enum`, a chapter of a `pattern` without `template`) is written with a placeholder (`"<owner>"`, the pattern itself), and warned of. The template is then checked with the rules, and what still breaks one (a `template` that does not match its chapter, a `default` not in `enum`…) is warned of as by `export`, e.g. `docs/order.md:13: warning: Number the chapters. [heading.pattern]`.
+- The folder of the file is made when it does not exist. An existing file is not overwritten.
+- The exit status is 0 when the file was written (warnings are allowed), 1 when the file exists, no `.mdddrc.json` was found or it has errors, and 2 for a wrong command line (also for an unknown schema, or without `--schema` when the rules have several).
 
 ## Capturing screens
 

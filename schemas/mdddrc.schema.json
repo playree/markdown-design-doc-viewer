@@ -146,6 +146,11 @@
         },
         "pattern": {
           "$ref": "#/$defs/regex"
+        },
+        "default": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The value md-design-doc new writes when the match of the schema does not give one (before the first value of enum). Not checked."
         }
       }
     },
@@ -201,6 +206,11 @@
         "pattern": {
           "$ref": "#/$defs/regex",
           "description": "Its name, without a number, as a regular expression of RE2."
+        },
+        "template": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The heading md-design-doc new writes for it, instead of text (e.g. with its number: \"1. Overview\"). Write it for a chapter given by pattern, or md-design-doc new writes the pattern itself and warns. Not checked."
         }
       }
     },

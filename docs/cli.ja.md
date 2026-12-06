@@ -23,6 +23,7 @@ npx markdown-design-doc-viewer export docs -o site --diff-base v1.0   # タグ v
 npx markdown-design-doc-viewer export README.md        # 隣に README.html を
 npx markdown-design-doc-viewer capture http://localhost:5173/signin -o docs/screens/signin.html --width 375   # 画面をワイヤーフレームに
 npx markdown-design-doc-viewer trace docs > trace-report.md
+npx markdown-design-doc-viewer new docs/order.md --schema "Basic design"   # .mdddrc.json の規則から新しい設計書を
 ```
 
 プロジェクトにインストールした場合（`npm install --save-dev markdown-design-doc-viewer`）、コマンド名は `md-design-doc` です。
@@ -90,6 +91,29 @@ md-design-doc trace docs --format json > trace-report.json
 - 台帳の網羅状況を含むとき、CSV には `ledger`、`process`、`status` の列と `source` の行が加わります。省略理由は `text` に出ます。JSON には `sources` が加わり、各行の `ledger`、`process`、`status` と、該当する場合は `location` と `reason` が入ります。状態の値は `documented`（記載あり）、`omitted`（理由つき省略）、`uncovered`（未対応）です。
 - 表計算ソフトで数式と解釈され得る CSV の `source` 行のセルには、先頭にアポストロフィを付けます。元の値が必要なときは JSON を使います。
 - レポートは標準出力、トレーサビリティの警告は標準エラーに出ます。レポートを出力できた場合は警告があっても終了コード 0、入力の Markdown を読み込めなかった場合は 1、引数の誤りや文書が見つからなかった場合は 2 です。
+
+## 規則から設計書を作る
+
+`new` は、[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)（`.mdddrc.json`）のスキーマから、新しい設計書を書き出します。規則がすべての値を与えていれば、同じ規則の検査で警告になりません。Chrome は不要です。
+
+```sh
+md-design-doc new docs/order.md --schema "Basic design"
+md-design-doc new docs/order.md --config rules/.mdddrc.json
+```
+
+| オプション | 説明 |
+|---|---|
+| `--schema <name>` | 従うスキーマの `name`。規則のスキーマが 1 つだけ（またはなく、`rules` だけを使う）なら省略できます。 |
+| `--config <file>` | 新しいファイルに最も近い `.mdddrc.json`（そのフォルダから上へ `--root` まで）の代わりに、このファイルの規則に従います。 |
+| `--root <dir>` | `.mdddrc.json` を探すのをやめるフォルダ。既定はカレントフォルダです。 |
+
+- **front matter**：スキーマの `match` のキーと、`rules` とスキーマの `required` のキー。値は `match` の値（リストなら最初の値）、なければ `properties` のそのキーの `default`、なければ `enum` の最初の値です。
+- **タイトルと章**：`#` のタイトル（`title` の値、なければファイル名）と、`headings.chapters` の各章の見出し。見出しは章の `template`（番号付きの `"1. Overview"` など）、なければ `text` です。
+- **表**：`tables` の kind ごとに、必須の列を並べた表（見出し行だけ）を `<!-- table: kind=… -->` 付きで書きます。`errorCodes.table` のエラーコードの表も、その列で書きます。
+- 書いた front matter が `match` に一致するほかのスキーマも、検査のときと同じように適用します。
+- 規則が与えない値や章の見出し（`match`・`default`・`enum` のどれもないキー、`template` のない `pattern` の章）は、仮の値（`"<owner>"`、パターンそのもの）で書き、警告します。書いた雛形は規則で検査し、なお規則に反するもの（章に一致しない `template`、`enum` にない `default` など）を `export` と同じ形で警告します（例 `docs/order.md:13: warning: Number the chapters. [heading.pattern]`）。
+- ファイルのフォルダがなければ作ります。既存のファイルは上書きしません。
+- ファイルを書き出せたら（警告があっても）終了コード 0、ファイルが既にある・`.mdddrc.json` が見つからない・設定に誤りがあるときは 1、コマンドラインの誤り（存在しないスキーマや、スキーマが複数あるのに `--schema` がないときも）は 2 です。
 
 ## 画面を撮る
 
