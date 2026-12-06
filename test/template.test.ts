@@ -238,6 +238,32 @@ describe('generateTemplate', () => {
     expect(warnings).toEqual([]);
   });
 
+  it('writes the keys with a backslash or a double quote in single quotes, and leaves out those it cannot write', () => {
+    const keys = ['a\\b', 'say "hi"', 'it\'s "x"', 'a\nb'];
+    const rules = config({ rules: { frontMatter: { required: keys, properties: Object.fromEntries(keys.map((key) => [key, { default: 'v' }])) } } });
+    const { text, warnings } = generateTemplate(rules, undefined, 'doc');
+    expect(text).toContain('---\n\'a\\b\': v\n\'say "hi"\': v\n---\n');
+    expect(checkRules(md.parse(text, {}), rules).map(({ message }) => message)).toEqual([
+      'Write "it\'s "x"" in the front matter.',
+      'Write "a\nb" in the front matter.',
+    ]);
+    expect(warnings.map(({ line, message, rule }) => [line, rule, message])).toEqual([
+      [undefined, undefined, 'The key "it\'s "x"" cannot be written in the front matter: it is not written.'],
+      [undefined, undefined, 'The key "a\nb" cannot be written in the front matter: it is not written.'],
+      [0, 'front-matter.required', 'Write "it\'s "x"" in the front matter.'],
+      [0, 'front-matter.required', 'Write "a\nb" in the front matter.'],
+    ]);
+  });
+
+  it('keeps the warnings of the whole document on the line of a placeholder heading', () => {
+    const { text, warnings } = generate({ rules: { headings: { chapters: [{ level: 1, pattern: '^Title$' }, { level: 2, text: 'Overview', template: 'Summary' }] } } });
+    expect(text).toBe('# ^Title$\n\n## Summary\n');
+    expect(warnings.map(({ line, message, rule }) => [line, rule, message])).toEqual([
+      [0, undefined, 'No heading of the chapter "^Title$" in the rules: the pattern is written in its place. Give the chapter a template, or write the heading.'],
+      [0, 'heading.chapter', 'No chapter "Overview" (a level 2 heading).'],
+    ]);
+  });
+
   it('writes the values of the match of the other schemas that apply, before the defaults', () => {
     const rules = config({
       schemas: [

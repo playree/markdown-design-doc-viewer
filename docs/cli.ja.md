@@ -94,7 +94,7 @@ md-design-doc trace docs --format json > trace-report.json
 
 ## 規則から設計書を作る
 
-`new` は、[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)（`.mdddrc.json`）のスキーマから、新しい設計書を書き出します。規則がすべての値を与えていれば、同じ規則の検査で警告になりません。Chrome は不要です。
+`new` は、[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)（`.mdddrc.json`）のスキーマから、規則が与える値で新しい設計書を書き出します。規則が与えない値と、書いた設計書がなお規則に反する箇所（すべての値が与えられていても、`enum` にない `default` など）は警告します。Chrome は不要です。
 
 ```sh
 md-design-doc new docs/order.md --schema "Basic design"
@@ -107,7 +107,7 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 | `--config <file>` | 新しいファイルに最も近い `.mdddrc.json`（そのフォルダから上へ `--root` まで）の代わりに、このファイルの規則に従います。 |
 | `--root <dir>` | `.mdddrc.json` を探すのをやめるフォルダ。既定はカレントフォルダです。 |
 
-- **front matter**：スキーマの `match` のキーと、`rules` とスキーマの `required` のキー。値は `match` の値（リストなら最初の値）、なければ `properties` のそのキーの `default`、なければ `enum` の最初の値です。
+- **front matter**：スキーマの `match` のキーと、`rules` とスキーマの `required` のキー。値は `match` の値（リストなら最初の値。選んだスキーマのものを優先）、なければ `properties` のそのキーの `default`（`rules` とスキーマの両方にあればスキーマのもの）、なければすべての `enum` にある最初の値（`rules` が `[a, b]`、スキーマが `[b, c]` なら `b`）です。
 - **タイトルと章**：`#` のタイトル（`title` の値、なければファイル名）と、`headings.chapters` の各章の見出し。見出しは章の `template`（番号付きの `"1. Overview"` など）、なければ `text` です。共通の見出しは、適用する規則の章順が両立する範囲でその順序に従います。
 - **表**：`tables` で列を指定した kind ごとに、見出し行だけの表を `<!-- table: kind=… -->` 付きで書きます。`requiredColumns` を使い、必須の列がなければ `nonEmpty` を使います。`errorCodes.table` の表にはコードの列も書きます。
 - front matter が `match` に一致するほかのスキーマも適用します。すでに一致した値は維持します。

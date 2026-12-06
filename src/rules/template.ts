@@ -47,6 +47,20 @@ function yamlScalar(value: string): string {
 }
 
 /**
+ * A key of the front matter, or none when it cannot be written: `frontMatterFields` takes a quoted key as it is between
+ * its quotes, without escapes, so a key that needs one (`"`, `\`) is put in single quotes, which have none for them.
+ */
+function yamlKey(key: string): string | undefined {
+  if (/\p{Cc}/u.test(key)) {
+    return undefined;
+  }
+  if (!/["\\]/.test(key)) {
+    return yamlScalar(key);
+  }
+  return key.includes("'") ? undefined : `'${key}'`;
+}
+
+/**
  * The keys of the front matter of a document of `schema`, with the schemas `applied` (`schema` first in them): those of
  * their `match`, then those required, each once. Keep a value already matching all constraints on the key. Otherwise
  * take its first `match` value (`schema`'s first), the last `default` or the first value common to all its enums.
@@ -179,13 +193,16 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
   if (frontMatter.size > 0) {
     lines.push('---');
     for (const [key, value] of frontMatter) {
-      if (value === undefined) {
+      const written = yamlKey(key);
+      if (written === undefined) {
+        warnings.push({ message: t('The key "{0}" cannot be written in the front matter: it is not written.', key) });
+      } else if (value === undefined) {
         const placeholder = `<${key}>`;
         placeholderLines.add(lines.length);
         warnings.push({ line: lines.length, message: t('No value of "{0}" in the rules: "{1}" is written in its place. Give it a default, or write the value.', key, placeholder) });
-        lines.push(`${yamlScalar(key)}: ${yamlScalar(placeholder)}`);
+        lines.push(`${written}: ${yamlScalar(placeholder)}`);
       } else {
-        lines.push(`${yamlScalar(key)}: ${yamlScalar(value)}`);
+        lines.push(`${written}: ${yamlScalar(value)}`);
       }
     }
     lines.push('---', '');
@@ -238,10 +255,13 @@ export function generateTemplate(config: RulesConfig, schema: RuleSchema | undef
 
   const text = `${lines.join('\n').trimEnd()}\n`;
 
-  // What the config still finds in it, besides the placeholders.
+  // What the config still finds in it, besides the placeholders. The rules of the whole document report on its first
+  // line (or that of the front matter), where a placeholder can be too: only their messages tell those of a placeholder.
   const tokens = createMarkdown().parse(text, { t });
+  const ofPlaceholder = (issue: { line: number; rule?: string; message: string }): boolean =>
+    issue.rule === 'heading.chapter' ? placeholderChapters.has(issue.message) : issue.rule !== 'front-matter.required' && placeholderLines.has(issue.line);
   for (const issue of issuesOf(tokens, t, config)) {
-    if (issue.severity === 'warning' && !placeholderLines.has(issue.line) && !(issue.rule === 'heading.chapter' && placeholderChapters.has(issue.message))) {
+    if (issue.severity === 'warning' && !ofPlaceholder(issue)) {
       warnings.push({ line: issue.line, message: issue.message, rule: issue.rule });
     }
   }

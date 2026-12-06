@@ -389,5 +389,6 @@
   "No value of \"{0}\" in the rules: \"{1}\" is written in its place. Give it a default, or write the value.": "規則に「{0}」の値がないため、仮の値「{1}」を書きました。規則に default を書くか、値を書いてください。",
   "No heading of the chapter \"{0}\" in the rules: the pattern is written in its place. Give the chapter a template, or write the heading.": "規則に章「{0}」の見出しがないため、パターンを仮の見出しとして書きました。章に template を書くか、見出しを書いてください。",
   "The schema \"{0}\" does not apply to the front matter written: write the values of its match.": "書いた front matter にスキーマ「{0}」が適用されません。その match の値を書いてください。",
-  "The kind of table \"{0}\" cannot be written in the table options: its table is not written.": "表の種類「{0}」は表のオプションに書けないため、その表は書きませんでした。"
+  "The kind of table \"{0}\" cannot be written in the table options: its table is not written.": "表の種類「{0}」は表のオプションに書けないため、その表は書きませんでした。",
+  "The key \"{0}\" cannot be written in the front matter: it is not written.": "キー「{0}」は front matter に書けないため、書きませんでした。"
 }

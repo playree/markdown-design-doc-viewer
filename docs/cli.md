@@ -94,7 +94,7 @@ md-design-doc trace docs --format json > trace-report.json
 
 ## Creating a document from the rules
 
-`new` writes a new design document from a schema of the [team rules](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) (`.mdddrc.json`), which the same rules check without a warning when they give all its values. Chrome is unnecessary.
+`new` writes a new design document from a schema of the [team rules](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) (`.mdddrc.json`), with the values the rules give. What they do not give, and what the document written still breaks of them (even with all its values given, a `default` not in its `enum` for example), is warned of. Chrome is unnecessary.
 
 ```sh
 md-design-doc new docs/order.md --schema "Basic design"
@@ -107,7 +107,7 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 | `--config <file>` | The rules to follow, instead of the `.mdddrc.json` nearest to the new file, in its folder or a folder above it up to `--root`. |
 | `--root <dir>` | Where to stop looking for the `.mdddrc.json`. Default: the current folder. |
 
-- **Front matter**: the keys of the `match` of the schema, and the keys `required` by `rules` and by the schema. The value of a key is that of `match` (the first one of a list), else the `default` of the key in `properties`, else the first value of its `enum`.
+- **Front matter**: the keys of the `match` of the schema, and the keys `required` by `rules` and by the schema. The value of a key is that of `match` (the first one of a list, from the chosen schema first), else the `default` of the key in `properties` (the schema's over that of `rules` when both give one), else the first value of its `enum` that all its enums have (for `[a, b]` in `rules` and `[b, c]` in the schema, `b`).
 - **Title and chapters**: a `#` title (the value of `title`, else the name of the file), and the heading of each chapter of `headings.chapters` using its `template` (for example, `"1. Overview"`), or its `text`. Shared headings follow the chapter orders of the applicable rules where those orders agree.
 - **Tables**: for each kind of `tables` with configured columns, a table with a header row after `<!-- table: kind=… -->`. It uses `requiredColumns`, or `nonEmpty` when there are no required columns. The table of `errorCodes.table` also includes the code column.
 - The other schemas whose `match` the front matter matches also apply. The values that already match them are kept.
