@@ -24,6 +24,7 @@ import { createMarkdown, renderDocument, renderTokens, type RenderEnv } from '..
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
 import { attachTraceSources, traceSourcePaths } from '../src/markdown/traceability';
 import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSources';
+import { parseRulesConfig, RULES_CONFIG_FILE, type RulesConfig } from '../src/rules/config';
 import { createPreview } from '../webview/preview';
 import { elementScrollHost, writeTitles } from '../webview/viewerContext';
 import { designDocListHtml, type DesignDocListContent } from './designDocList';
@@ -49,6 +50,11 @@ export interface ViewerOptions {
    * for files the document cannot read. Source ledgers always use this callback, even when `baseUrl` is set.
    */
   readFile?: (path: string) => Promise<string | undefined>;
+  /**
+   * The rules the document is checked with: those of a `.mdddrc.json`, as its object or its JSON text (the viewer does
+   * not look for the file). What breaks them is shown with the warnings above the document. None by default.
+   */
+  config?: object | string;
   /** The URL of an image `src` of the document. By default, resolved from `baseUrl`. */
   resolveResource?: (src: string) => string;
   /** The language of the texts of the viewer (`en` by default, or that of the browser). Only read by `createViewer`. */
@@ -234,7 +240,7 @@ function diffView({ old, stats }: Pick<DiffView, 'old' | 'stats'>, compareLabel:
 
 /** The options that change the HTML of the document: it is rendered again when one of them changes. */
 /** `documentId` too: the files of the wireframes of another document are read again (`files`), even if their paths are the same. */
-const CONTENT_OPTIONS = ['markdown', 'documentId', 'baseUrl', 'readFile', 'resolveResource', 'frontMatter', 'headingNumbers', 'messageWrapWidth', 'compareWith', 'restrictHtml'] as const;
+const CONTENT_OPTIONS = ['markdown', 'documentId', 'baseUrl', 'readFile', 'config', 'resolveResource', 'frontMatter', 'headingNumbers', 'messageWrapWidth', 'compareWith', 'restrictHtml'] as const;
 /** The options of the preview, sent with the HTML rendered last when only they change. */
 const VIEW_OPTIONS = ['documentId', 'splitMinWidth', 'toc', 'diagramLook', 'limitContentWidth', 'stickyTableHeader', 'tableTreeHighlight', 'showDetails'] as const;
 
@@ -389,13 +395,28 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
     }
   }
 
+  /** The rules of `config`, parsed again only when it changes. */
+  let parsedRules: { config: object | string; rules: RulesConfig } | undefined;
+  const rulesOf = (config: object | string | undefined): RulesConfig | undefined => {
+    if (config === undefined) {
+      // Not kept: the same object given again may have been changed meanwhile.
+      parsedRules = undefined;
+      return undefined;
+    }
+    if (parsedRules?.config !== config) {
+      parsedRules = { config, rules: parseRulesConfig(config, RULES_CONFIG_FILE) };
+    }
+    return parsedRules.rules;
+  };
+
   /** Renders the document, with the wireframes of the last render (`sameWireframes`) or read again. */
   async function render(sameWireframes = false): Promise<void> {
     const seq = ++renders;
     pending = true;
     const { markdown, baseUrl } = current;
     const resolveResource = current.resolveResource ?? (baseUrl === undefined ? undefined : (src: string) => resolveUrl(src, baseUrl) ?? src);
-    const env = (): RenderEnv => ({ t, frontMatter: current.frontMatter, headingNumbers: current.headingNumbers, messageWrapWidth: current.messageWrapWidth, resolveResource });
+    const rules = rulesOf(current.config);
+    const env = (): RenderEnv => ({ t, frontMatter: current.frontMatter, headingNumbers: current.headingNumbers, messageWrapWidth: current.messageWrapWidth, resolveResource, rules });
     // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
     const parsedEnv = env();
     const tokens = md.parse(markdown, parsedEnv);

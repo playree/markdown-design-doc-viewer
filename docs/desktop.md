@@ -52,6 +52,8 @@ When the file is saved, the preview is updated, keeping its scroll position. **F
 
 The app also reads [source ledgers](../README.md#source-ledgers) from the document's folder and its subfolders. A symlink must resolve inside this folder to a file of the same format. Use **File** > **Reload** after editing a ledger.
 
+The document is checked with the [rules of the team](../README.md#team-rules-mdddrcjson) of the `.mdddrc.json` nearest to it: in its folder, or in a folder above it up to the root of the disk (by their real paths; a symlink must lead to a file of that name). What breaks them is shown with the other warnings at the top of the preview, except the rules whose severity is `info`. The file is read again each time the document is shown: use **File** > **Reload** after editing it.
+
 **View** > **Sidebar** (Ctrl+B, ⌘B) shows or hides a sidebar. Its **Files** tab lists the Markdown files of a folder and of its subfolders as a tree, and its **History** tab the Git history of the document.
 
 - Whether it is shown, and its width (drag its right edge), are kept for the next launch.

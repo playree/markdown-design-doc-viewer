@@ -4,6 +4,8 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
+- Keep quoted values containing commas together in inline front matter lists, and decode the escaped quotes (`''` in single quotes, `\"` in double quotes) of quoted front matter values, also in block lists. Team rules check headings inside lists and quotes with `scope: "headings"` and require distinct headings in sequence with `order: true`.
+- The preview checks the document with the rules of the team in the `.mdddrc.json` nearest to it (in its folder or a folder above it): the front matter, the chapters, the columns of the tables of each kind (the new table option `kind=`) and patterns of words. What breaks them is shown with the other warnings at the top of the preview. The file is read again each time the document is shown. See [Team rules](../README.md#team-rules-mdddrcjson).
 - Diagrams with `%% @link-headings` written one right after the other, such as a sequence diagram and a flowchart of the same process, are linked to the same steps after them and shown in tabs, also in exported files (printed one after the other). Headings no diagram of the group is linked to get a "not in diagrams" mark. See [Sequence diagrams and flowcharts in tabs](../README.md#sequence-diagrams-and-flowcharts-in-tabs).
 - A node of a flowchart, an ER diagram or a state diagram that is highlighted (when it or its step is hovered) no longer has its label in bold, which could wrap the label again or cut it.
 - The table of contents marks the headings whose sections have a TODO, an OMIT or a `change`, also in exported files. See [Finding open questions and omissions](../README.md#finding-open-questions-and-omissions).

@@ -8,6 +8,7 @@
  * - `item=N` takes the texts of column N as the numbers of the parts of a wireframe (src/markdown/wireframe.ts) the rows are linked to.
  * - `detail=A,B…` folds columns A, B… as the detailed design (`seqnotes-cell-detail`), shown with a button in the header
  *   or with the ranges of the detailed design (webview/details.ts), and left out with `omitDetails` (`detailCells`).
+ * - `kind=K` names the kind of the table, whose columns the rules of a `.mdddrc.json` may require (src/rules/check.ts).
  * The columns are hidden (`seqnotes-cell-hidden`), not removed, so that a button in the header shows the table as it is
  * (`seqnotes-table-plain`, in webview/tableTree.ts and preview.css).
  */
@@ -16,7 +17,7 @@ import { formatMessage, type Translate } from '../shared/l10n';
 import type { ItemRow, LinkWarning } from './linker';
 import type { RenderEnv } from './render';
 import { toAsciiDigits } from '../diagrams/sequence';
-import { ATTR_RE } from './htmlTags';
+import { ATTR_RE, RENDERED_HTML } from './htmlTags';
 
 const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;
 /**
@@ -27,6 +28,8 @@ const ITEM_COLUMN = 'seqNotesItemColumn';
 const GROUP_FOOTNOTE = 'seqNotesGroupFootnote';
 const GROUP_COLUMN = 'seqNotesGroupColumn';
 const MERGED_COLUMN = 'seqNotesMergedColumn';
+/** In the `meta` of the `table_open` of a table with options: the names of its columns (`columnNames`), read before they are changed. */
+const COLUMN_NAMES = 'seqNotesColumnNames';
 /** In the `meta` of the `th_open`/`td_open` of a cell of a column of the detailed design, with `omitDetails`. */
 const DETAIL_CELL = 'seqNotesDetailCell';
 export const DETAIL_CELL_CLASS = 'seqnotes-cell-detail';
@@ -104,19 +107,19 @@ export function parseTableOptions(text: string, strict = false): TableOption[] |
 }
 
 /** A cell of a row: its `th_open`/`td_open`, `inline` and closing tokens. */
-interface Cell {
+export interface Cell {
   open: number;
   inline: Token;
 }
 
-interface Row {
+export interface Row {
   open: number;
   close: number;
   head: boolean;
   cells: Cell[];
 }
 
-interface RowGroup {
+export interface RowGroup {
   heading?: { row: Row; cell: Cell };
   rows: Row[];
 }
@@ -172,7 +175,7 @@ export function treeGuides(depths: number[]): { guides: Guide[][]; parent: boole
   return { guides, parent: depths.map((d, i) => i + 1 < depths.length && depths[i + 1] > d) };
 }
 
-function rowsOf(tokens: Token[], start: number): Row[] {
+export function rowsOf(tokens: Token[], start: number): Row[] {
   const rows: Row[] = [];
   let head = false;
   for (let i = start + 1; i < tokens.length && tokens[i].type !== 'table_close'; i++) {
@@ -194,7 +197,7 @@ function rowsOf(tokens: Token[], start: number): Row[] {
  * A heading starts a group. Rows before the first heading have a section of their own. A row with only a cell of a
  * column of `details` is not a heading: its text would be shown with the column folded, or left out.
  */
-function groupsOf(body: Row[], group: boolean, details: ReadonlyMap<number, string>): RowGroup[] {
+export function groupsOf(body: Row[], group: boolean, details: ReadonlyMap<number, string>): RowGroup[] {
   if (!group) {
     return [{ rows: body }];
   }
@@ -234,7 +237,7 @@ const textOf = (inline: Token): string =>
     .join('')
     .trim();
 
-const columnNames = (cell: Cell): string[] => [cell.inline.content.trim(), textOf(cell.inline)];
+export const columnNames = (cell: Cell): string[] => [cell.inline.content.trim(), textOf(cell.inline)];
 
 /** The body rows of the tables with `item=` among `tokens[start, end)`. */
 export function itemRows(tokens: Token[], start: number, end: number): ItemRow[] {
@@ -254,22 +257,30 @@ export function itemRows(tokens: Token[], start: number, end: number): ItemRow[]
   return rows;
 }
 
-/** Applies the options of a table, and returns its warnings. */
-function formatTable(
-  state: StateCore, start: number, options: TableOption[], line: number, t: Translate, headings: Map<number, Token[]>,
-): LinkWarning[] {
-  const tokens = state.tokens;
-  const warnings: LinkWarning[] = [];
-  const warn = (message: string, at = line): void => {
-    warnings.push({ line: at, message });
-  };
-  const rows = rowsOf(tokens, start);
-  const header = rows.find((row) => row.head);
-  if (!header) {
-    return warnings;
-  }
-  // A column is named by the source of its header, or by its text.
-  const names = header.cells.map(columnNames);
+/** What the options of a table give, with the indexes of its columns. */
+export interface TableLayout {
+  level?: number;
+  item?: number;
+  group: boolean;
+  merges: number[][];
+  /** The columns of the detailed design, with their names as written. */
+  details: Map<number, string>;
+  /** The kind of the table (`kind=<name>`), which the rules of a `.mdddrc.json` check (src/rules/check.ts); empty when not given right. */
+  kind?: string;
+  /** The column that shows the tree of the rows, with `level`. */
+  treeColumn?: number;
+  /** The columns shown: not the level (but in a one-column grouped table) nor those merged into another one. */
+  shown: number[];
+}
+
+/**
+ * Resolves the options of a table against the names of its columns (`columnNames` of the cells of its header row),
+ * telling `warn` what cannot be applied. Without tokens, so that the rules (src/rules/check.ts) find the same columns of
+ * the detailed design as the preview.
+ */
+export function resolveTableOptions(
+  options: TableOption[], names: readonly string[][], t: Translate = formatMessage, warn: (message: string) => void = () => undefined,
+): TableLayout {
   const used = new Set<number>();
   const find = (name: string): number | undefined => {
     const index = names.findIndex((n) => n.includes(name));
@@ -300,6 +311,8 @@ function formatTable(
   let itemGiven = false;
   let groupGiven = false;
   let detailGiven = false;
+  /** Empty when given without one name. */
+  let kind: string | undefined;
   const merges: number[][] = [];
   /** The columns of the detailed design, with their names as written. */
   const details = new Map<number, string>();
@@ -346,6 +359,15 @@ function formatTable(
         group = true;
       }
       groupGiven = true;
+    } else if (option.key === 'kind') {
+      if (kind !== undefined) {
+        warn(t('Write "kind=" only once in the table options.'));
+      } else if (option.values.length !== 1) {
+        warn(t('Write one kind for the table: "kind=<name>".'));
+        kind = '';
+      } else {
+        kind = option.values[0];
+      }
     } else if (option.key === 'merge' && option.values.length >= 2) {
       const group = option.values.map(column).filter((c): c is number => c !== undefined);
       if (group.length >= 2) {
@@ -355,7 +377,7 @@ function formatTable(
       warn(t('Write two or more columns to merge: "merge=<column>,<column>".'));
     } else {
       warn(
-        t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>", "detail=<column>,<column>" or "group".', option.key),
+        t('Unknown table option "{0}". Write "level=<column>", "merge=<column>,<column>", "item=<column>", "detail=<column>,<column>", "kind=<name>" or "group".', option.key),
       );
     }
   }
@@ -383,6 +405,27 @@ function formatTable(
     warn(t('Leave at least one column of the table shown: not all of them can be folded as the detailed design.'));
     details.clear();
   }
+  return { level, item, group, merges, details, kind, treeColumn, shown };
+}
+
+/** Applies the options of a table, and returns its warnings. */
+function formatTable(
+  state: StateCore, start: number, options: TableOption[], line: number, t: Translate, headings: Map<number, Token[]>,
+): LinkWarning[] {
+  const tokens = state.tokens;
+  const warnings: LinkWarning[] = [];
+  const warn = (message: string, at = line): void => {
+    warnings.push({ line: at, message });
+  };
+  const rows = rowsOf(tokens, start);
+  const header = rows.find((row) => row.head);
+  if (!header) {
+    return warnings;
+  }
+  // A column is named by the source of its header, or by its text.
+  const names = header.cells.map(columnNames);
+  tokens[start].meta = { ...tokens[start].meta, [COLUMN_NAMES]: names };
+  const { level, item, group, merges, details, treeColumn, shown } = resolveTableOptions(options, names, t, (message) => warn(message));
   const groups = groupsOf(rows.filter((row) => !row.head), group, details);
   const body = groups.flatMap((section) => section.rows);
   if (item !== undefined) {
@@ -699,6 +742,34 @@ export function alignDetailCells(row: Token[], { details, columns }: TableDetail
     }
   }
 }
+
+const isRendered = (token: Token): boolean => (token.meta as Record<string, unknown> | null)?.[RENDERED_HTML] === true;
+
+/**
+ * The options written before the table whose `table_open` is at `start` (none without them), with the line of their
+ * comment. The blocks of a revision put among the tokens (`renderDiff`) are skipped.
+ */
+export function tableOptionsOf(tokens: Token[], start: number): { options: TableOption[]; line?: number } {
+  let before = start - 1;
+  while (tokens[before]?.type === 'html_block' && isRendered(tokens[before])) {
+    before--;
+  }
+  const token = tokens[before];
+  const m = token?.type === 'html_block' ? DIRECTIVE_RE.exec(token.content.trim()) : null;
+  return m ? { options: parseTableOptions(m[1]), line: token.map?.[0] } : { options: [] };
+}
+
+/**
+ * The names of the columns of the table whose `table_open` is at `start` (`columnNames` of the cells of its header row,
+ * without the cells added to show a group heading), as the table options find them: read before the options change the
+ * cells (`merge=` adds the text of the cells merged into a cell).
+ */
+export function tableColumnNames(tokens: Token[], start: number, header: Row): string[][] {
+  return ((tokens[start].meta as Record<string, string[][]> | null)?.[COLUMN_NAMES]) ?? header.cells.filter((cell) => !isGroupHeadingCell(tokens[cell.open])).map(columnNames);
+}
+
+/** Whether the cell opened by `token` is the one added to show a group heading (`group`), not a cell of the source. */
+export const isGroupHeadingCell = (token: Token): boolean => (token.meta as Record<string, unknown> | null)?.[GROUP_COLUMN] !== undefined;
 
 /** The warnings of the table options in a document's tokens. */
 export function tableWarnings(tokens: Token[]): LinkWarning[] {

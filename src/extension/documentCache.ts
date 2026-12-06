@@ -145,6 +145,11 @@ export class RetainedFiles<T> {
     return this.holders.has(file);
   }
 
+  /** The files held. */
+  files(): string[] {
+    return [...this.holders.keys()];
+  }
+
   get(file: string): T | undefined {
     return this.values.get(file);
   }

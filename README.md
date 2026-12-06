@@ -25,6 +25,7 @@ Each arrow (or flowchart node) in the diagram is linked to a heading in the desc
 - **Sticky table headers** — when scrolling through a long table, its header row stays at the top of the preview, so you can always see which column is which. It works in exported HTML too, and can be turned off with `mdDesignDoc.stickyTableHeader`.
 - **Tables of items** — in tables of the items of a message, a file or a screen, a comment before the table shows two columns (such as the item name and the physical name) in one cell, and the rows as a tree of their levels: indented with lines, the parents emphasized and foldable, and the parents and children of the row under the pointer highlighted. Elsewhere, such as on GitHub, it stays a plain table (see [Tables of items](#tables-of-items)).
 - **Folding the detailed design** — the parts of a design document written for its implementation (validation rules, SQL, error codes…) can be marked with comments, and are folded into bars that open them when clicked, so that the document reads at the level of the basic design. A button in the preview's title bar opens and folds them all. On GitHub, the whole text is shown (see [Folding the detailed design](#folding-the-detailed-design)).
+- **Team rules** — a `.mdddrc.json` checks the design documents with the rules of a team: the keys and values of the front matter, the chapters and their order, the columns of the tables of each kind (such as the items of a message) and patterns of words, with schemas chosen by the front matter. What breaks them is shown with the other warnings, in the Problems panel and by the command line (see [Team rules](#team-rules-mdddrcjson)).
 - **Wireframes** — screen mock-ups written as HTML files (or screens of a running app captured with the command line) are put into the document like images, with a number on each of their parts. Beside the headings and the rows of an item table numbered like them, their parts are linked to them like the arrows of a diagram (see [Wireframes](#wireframes)). On GitHub, an image you choose (or a link to the HTML file) stands for them.
 - **Resizable** — drag the boundary between the columns to resize them; double-click it to reset. It can also be focused with Tab and moved with the arrow keys (Enter resets it). It works in exported HTML too. In a wide preview, the text is kept in a centered column up to 1280px wide; the button in the preview's title bar switches it to the full width and back.
 - **Light / dark theme** — the preview follows VS Code's color theme by default. The button in the preview's title bar switches it to the other of light and dark (for example, to read a document in light while the editor stays dark), and pressing it again makes it follow VS Code again. The choice is saved in `mdDesignDoc.theme`.
@@ -494,11 +495,59 @@ Tables of the items of a message, a file or a screen tend to have many columns, 
 - `level=L` takes the integers in column L as the depth of each row (the lowest is the top; full-width digits are accepted) and hides the column. The rows are shown as a tree in the column right of it (left of it when it is the last column; with `merge=`, the merged cell): indented with lines, and the rows with children emphasized. Click ▾ before a row to fold its children (they are all printed), and point to a row to highlight its parents and children (`mdDesignDoc.tableTreeHighlight` turns this off). A row more than one level deeper than the row above is taken as its child.
 - Write `group` and put a heading in a row with exactly one nonempty cell. Bold text makes the heading easier to see, including on GitHub. The viewer spans the heading across the table and shows the number of rows up to the next heading. Click to fold or expand the group. The state is kept while editing, and all rows are printed. Rows before the first heading are not in a group. With `level=`, each group has its own tree; leave the level cell of a heading row empty, or the row has two cells filled and is not a heading.
 - `item=N` takes the numbers in column N as those of the parts of the wireframe before the table, to link the rows to them (see [Wireframes](#wireframes)).
+- `kind=K` names the kind of the table (for example `kind=message`), whose columns the rules of a [`.mdddrc.json`](#team-rules-mdddrcjson) may require. The name is free, and does nothing without such rules.
 - `detail=A,B` folds columns A and B as [detailed design](#folding-the-detailed-design), for example the validation rules of the items, while the items themselves stay shown. Click the button at the right of the header row to show or fold them. They follow the button in the preview's title bar (`mdDesignDoc.showDetails`), the button at the bottom right of exported HTML and `--details`. All columns are printed. **Export Design Doc as HTML without Details** (`--no-details`) leaves them out. A column of `detail=` cannot also be in `level=`, `merge=` or `item=`, nor be the column of the tree, and at least one column must stay shown.
 - Columns are named by the text of their header. Quote a name with spaces or commas (`"Physical name"`).
 - To see the original table with all its columns and rows, point to it and click the button at the right of its header row; click it again to go back. This is kept while the document is edited, but not saved: the table is shown with its options again when the document is reopened. It works in exported HTML too.
 - Options that cannot be applied (a column that does not exist, a level that is not an integer, a comment not followed by a table) are reported as warnings at the top of the preview and in the Problems panel.
 - Without the comment (and on GitHub or in other viewers), the table is shown as it is.
+
+## Team rules (.mdddrc.json)
+
+Write the rules of your team in a `.mdddrc.json` to check the design documents with them, instead of a script of your own: the keys and values of the front matter, the chapters and their order, the columns of the tables of each kind, and words to avoid. Breaking a rule is reported with the other warnings: at the top of the preview, in the Problems panel (with the rule as the code of the problem) and by the [command line](#command-line-ci) (`--strict` fails). See [examples/rules](examples/rules) for an example.
+
+```json
+{
+  "rules": {
+    "frontMatter": {
+      "required": ["title", "version", "status", "updated"],
+      "properties": {
+        "status": { "enum": ["Draft", "Review", "Approved"] },
+        "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    }
+  },
+  "schemas": [
+    {
+      "name": "Basic design",
+      "match": { "type": "design_doc", "phase": "basic" },
+      "headings": {
+        "chapters": [{ "level": 2, "text": "Overview" }, { "level": 2, "pattern": "^Process" }],
+        "order": true,
+        "format": [{ "level": 2, "pattern": "^\\d+\\. ", "message": "Number the chapters." }]
+      },
+      "tables": {
+        "message": { "requiredColumns": ["Item", "Type", "Length", "Required"], "nonEmpty": ["Item", "Type"] }
+      },
+      "patterns": [
+        { "id": "code-word", "pattern": "`[^`]+`", "scope": "basic", "message": "Leave the code words to the detailed design." }
+      ],
+      "severity": { "heading.order": "info" }
+    }
+  ]
+}
+```
+
+- **Which file**: the `.mdddrc.json` nearest to the document, in its folder or a folder above it up to the workspace folder (`--root` for the command line, the root of the disk for the desktop app). Only that one applies, not merged with those above it. A document outside the workspace uses only the one in its folder, and an untitled document none. In VS Code, the rules follow the changes of the file, and creating one nearer to a document or deleting it switches to the other one. The desktop app reads the file again each time it shows the document again, not when only the file changes. VS Code completes and checks the file with its JSON Schema.
+- **Errors of the file** (not JSON, a key or a value it does not take, a regular expression that is wrong or uses lookahead, lookbehind or backreferences) are reported on the first line of the document (rule `config`), and then no rule applies: not even those of a file above it.
+- `rules` apply to every document. Each of `schemas` applies to the documents whose front matter has the values of its `match` (one of them for a list of values; an item of a list in the front matter matches by itself), after `rules`, in their order. All the schemas that match apply: the required keys and the columns of a kind add up, the conditions of a key all apply, the chapters of each schema are checked by themselves, and a pattern replaces an earlier one with the same `id`.
+- `frontMatter`: `required` keys need a value (`front-matter.required`), and `properties` give the values of a key with `enum` or `pattern` (`front-matter.value`), each item of a list by itself.
+- `headings`: `chapters` are found by their level and their name (`text`, or a `pattern`), without a number written in them (`3.`, `(3)`, `①`…; `heading.chapter`). `order: true` checks their order (`heading.order`). `format` gives the form of the headings of a level as written, with their numbers (`heading.pattern`). Only the headings outside lists and quotes are chapters.
+- `tables`: the columns of the tables of each kind, written with the table option `kind=` (`<!-- table: kind=message -->`): `requiredColumns` (`table.column`) and the columns whose cells cannot be empty (`nonEmpty`, `table.empty-cell`), named by their headers as written. The cells are checked as written, before `merge=` and `group` show them otherwise, and the group headings are not checked. When the rules that apply give at least one kind in `tables`, a kind that none of them has is warned of (`table.kind`; not with only `"tables": {}`).
+- `patterns`: a regular expression to warn of (`pattern:<id>`), with `message`. `scope` is `body` (each line of the paragraphs, lists and quotes, and each cell of the tables, without code blocks, diagrams or HTML), `basic` (the same without the [detailed design](#folding-the-detailed-design): its ranges and the cells of the columns of `detail=`) or `headings` (the headings as written, with their numbers, including headings inside lists and quotes).
+- The regular expressions are those of RE2 (without lookahead, lookbehind nor backreferences), matched anywhere unless anchored with `^` and `$`, in linear time whatever the pattern.
+- **Severity**: a rule is a warning unless `severity` changes it, by the ID of the rule: `warning`, `info` (shown in the Problems panel only) or `off`. Write it in `rules` and in each schema (the last one that applies wins), or in a pattern for itself. The errors of the file (`config`) are always warnings. The IDs are `front-matter.required`, `front-matter.value`, `heading.chapter`, `heading.order`, `heading.pattern`, `table.kind`, `table.column`, `table.empty-cell`, `pattern:<id>` and `config`.
+- The command line uses `--config <file>` instead, or no rules with `--no-config`. The embeddable viewer is given the rules with its `config` option.
 
 ## Writing with AI
 

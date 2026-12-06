@@ -124,6 +124,7 @@ describe('parseCommandLine', () => {
       settings: { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: true, showDetails: false },
       chrome: undefined,
       strict: false,
+      config: undefined,
       index: false,
       indexTitle: undefined,
       indexDesignDocs: false,
@@ -133,7 +134,7 @@ describe('parseCommandLine', () => {
   it('reads the options', () => {
     expect(
       parseCommandLine(
-        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--details', '--chrome', './chrome', '--strict', '--index', '--index-title', 'Docs', '--index-design-docs'],
+        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--details', '--chrome', './chrome', '--strict', '--config', 'rules/team.json', '--index', '--index-title', 'Docs', '--index-design-docs'],
         cwd,
       ),
     ).toEqual({
@@ -150,6 +151,7 @@ describe('parseCommandLine', () => {
       settings: { limitContentWidth: false, stickyTableHeader: false, tableTreeHighlight: false, splitMinWidth: 800, toc: false, showDetails: true },
       chrome: join(cwd, 'chrome'),
       strict: true,
+      config: join(cwd, 'rules', 'team.json'),
       index: true,
       indexTitle: 'Docs',
       indexDesignDocs: true,
@@ -170,6 +172,10 @@ describe('parseCommandLine', () => {
       expect(() => parseCommandLine(['export', 'a.md', '--message-wrap-width', width], cwd)).toThrow(UsageError);
     }
     expect(parseCommandLine(['export', 'a.md', '--message-wrap-width', '24'], cwd)).toMatchObject({ messageWrapWidth: 24 });
+  });
+
+  it('does not check the rules with --no-config', () => {
+    expect(parseCommandLine(['export', 'a.md', '--no-config'], cwd)).toMatchObject({ config: false });
   });
 
   it('keeps a command name given to --chrome', () => {
@@ -194,6 +200,8 @@ describe('parseCommandLine', () => {
     [['export', 'a.md', '--diff-base', ' ']],
     [['export', 'a.md', '--no-details', '--details']],
     [['export', 'a.md', '--no-details', '--diff-base', 'v1.0']],
+    [['export', 'a.md', '--config', 'a.json', '--no-config']],
+    [['export', 'a.md', '--config', ' ']],
   ])('rejects %j', (args) => {
     expect(() => parseCommandLine(args, cwd)).toThrow(UsageError);
   });

@@ -98,7 +98,8 @@ export function registerAuthoringProviders(): vscode.Disposable {
 
   const codeActions: vscode.CodeActionProvider = {
     provideCodeActions(document, _range, context) {
-      const diagnostics = context.diagnostics.filter((d) => d.source === DIAGNOSTIC_SOURCE);
+      // Not those of the rules of a `.mdddrc.json` (with their rule as the code), which these fixes do not fix.
+      const diagnostics = context.diagnostics.filter((d) => d.source === DIAGNOSTIC_SOURCE && d.code === undefined);
       if (diagnostics.length === 0) {
         return [];
       }
@@ -117,7 +118,7 @@ export function registerAuthoringProviders(): vscode.Disposable {
             // The problems of the other lines it fixes too.
             const others = new Set(fix.fixedLines);
             action.diagnostics.push(
-              ...vscode.languages.getDiagnostics(document.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE && others.has(d.range.start.line)),
+              ...vscode.languages.getDiagnostics(document.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE && d.code === undefined && others.has(d.range.start.line)),
             );
           }
           return action;

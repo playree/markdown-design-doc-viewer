@@ -152,6 +152,11 @@ describe('parseFrontMatter', () => {
     ]);
   });
 
+  it('keeps commas, brackets and comment characters inside quoted inline list items', () => {
+    const source = 'tags: ["a, b # c]", \'it\'\'s, ready\', "say \\"yes\\", now", people\'s] # ]';
+    expect(parseFrontMatter(source)).toEqual([{ key: 'tags', value: 'a, b # c], it\'s, ready, say "yes", now, people\'s' }]);
+  });
+
   it('drops trailing comments, but not a # in quotes or in a word', () => {
     expect(parseFrontMatter(doc('title: Draft # internal note', 'quoted: "a # b" # note', 'issue: C#7', 'tags: # list', '  - a # first', 'summary: | # note', '  # kept in a block'))).toEqual([
       { key: 'title', value: 'Draft' },

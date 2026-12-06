@@ -4,8 +4,8 @@
  *   <DesignDocViewer markdown={text} baseUrl="/docs/" style={{ height: 600 }} />
  *   <DesignDocList documents={[{ markdown, href: '/docs/login', file: 'login.md' }]} onOpenLink={navigate} />
  *
- * It needs a height, which the viewer fills. `readFile` and `resolveResource` render the document again when they
- * change: keep them the same across renders (`useCallback`). The other callbacks may change freely.
+ * It needs a height, which the viewer fills. `readFile`, `resolveResource` and an object of `config` render the document
+ * again when they change: keep them the same across renders (`useCallback`, `useMemo`). The other callbacks may change freely.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, type CSSProperties } from 'react';
 import { createDesignDocList, createViewer, openLinkInNewTab, openLinkInPage, type DesignDocList as List, type DesignDocListOptions, type Viewer, type ViewerOptions } from './viewer';
@@ -49,6 +49,7 @@ export const DesignDocViewer = forwardRef<DesignDocViewerHandle, DesignDocViewer
       documentId: o.documentId,
       baseUrl: o.baseUrl,
       readFile: o.readFile,
+      config: o.config,
       resolveResource: o.resolveResource,
       lang: o.lang,
       theme: o.theme,
@@ -84,7 +85,7 @@ export const DesignDocViewer = forwardRef<DesignDocViewerHandle, DesignDocViewer
     };
   }, [options.lang]);
 
-  const { markdown, documentId, baseUrl, readFile, resolveResource, theme, diagramLook, splitMinWidth, toc, limitContentWidth, stickyTableHeader, tableTreeHighlight, showDetails, frontMatter, headingNumbers, messageWrapWidth, restrictHtml, compareWith, compareLabel } = options;
+  const { markdown, documentId, baseUrl, readFile, config, resolveResource, theme, diagramLook, splitMinWidth, toc, limitContentWidth, stickyTableHeader, tableTreeHighlight, showDetails, frontMatter, headingNumbers, messageWrapWidth, restrictHtml, compareWith, compareLabel } = options;
   useEffect(() => {
     // Run after the effect above in the same commit: not again with the options it was just created with.
     if (created.current) {
@@ -93,7 +94,7 @@ export const DesignDocViewer = forwardRef<DesignDocViewerHandle, DesignDocViewer
     }
     void viewer.current?.update(viewerOptions());
     // With `lang`: also run after the viewer is created again for another language, so that the flag is reset there.
-  }, [options.lang, markdown, documentId, baseUrl, readFile, resolveResource, theme, diagramLook, splitMinWidth, toc, limitContentWidth, stickyTableHeader, tableTreeHighlight, showDetails, frontMatter, headingNumbers, messageWrapWidth, restrictHtml, compareWith, compareLabel, revealing, closing]);
+  }, [options.lang, markdown, documentId, baseUrl, readFile, config, resolveResource, theme, diagramLook, splitMinWidth, toc, limitContentWidth, stickyTableHeader, tableTreeHighlight, showDetails, frontMatter, headingNumbers, messageWrapWidth, restrictHtml, compareWith, compareLabel, revealing, closing]);
 
   useImperativeHandle(ref, () => ({
     scrollToLine: (line) => viewer.current?.scrollToLine(line),

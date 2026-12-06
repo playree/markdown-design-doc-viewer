@@ -29,7 +29,7 @@ export interface FrontMatterEntry {
   value: string;
 }
 
-interface FrontMatterField {
+export interface FrontMatterField {
   key: string;
   line: number;
   rest: string;
@@ -54,12 +54,86 @@ const unquote = (s: string): string => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) 
 
 /** Drops a trailing ` # comment` from a value. A `#` inside quotes or without a space before it is part of the value. */
 function stripComment(s: string): string {
-  const quoted = /^(["'])(?:(?!\1).)*\1/.exec(s);
+  // With the escapes of its quotes: `''` in single quotes, `\"` in double quotes.
+  const quoted = /^(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*")/.exec(s);
   if (quoted) {
     return /^\s*(?:#.*)?$/.test(s.slice(quoted[0].length)) ? quoted[0] : s;
   }
   const comment = /(?:^|\s)#/.exec(s);
   return comment ? s.slice(0, comment.index).trimEnd() : s;
+}
+
+/** A scalar value, with the escapes of its quotes decoded (`\"` in double quotes, `''` in single quotes). */
+function scalarValue(item: string): string {
+  if (/^".*"$/.test(item)) {
+    try {
+      return JSON.parse(item) as string;
+    } catch {
+      return unquote(item);
+    }
+  }
+  return /^'.*'$/.test(item) ? item.slice(1, -1).replace(/''/g, "'") : item;
+}
+
+/** Reads a single-line list of scalar items, keeping delimiters and comment characters inside quotes. */
+function flowListItems(source: string): string[] | undefined {
+  if (!source.startsWith('[')) {
+    return undefined;
+  }
+  const items: string[] = [];
+  let start = 1;
+  let quote = '';
+  for (let i = start; i < source.length; i++) {
+    const char = source[i];
+    if (quote) {
+      if ((quote === '"' && char === '\\') || (quote === "'" && char === "'" && source[i + 1] === "'")) {
+        i++;
+      } else if (char === quote) {
+        quote = '';
+      }
+      continue;
+    }
+    if (i === start && char.trim() === '') {
+      start++;
+    } else if (i === start && (char === '"' || char === "'")) {
+      quote = char;
+    } else if (char === ',' || char === ']') {
+      const value = scalarValue(source.slice(start, i).trimEnd());
+      if (value !== '') {
+        items.push(value);
+      }
+      if (char === ']') {
+        return /^\s*(?:#.*)?$/.test(source.slice(i + 1)) ? items : undefined;
+      }
+      start = i + 1;
+    }
+  }
+  return undefined;
+}
+
+/** The value of a field as shown (`value`), with its items when it is a list. */
+function readField({ rest: raw, lines: fieldLines }: FrontMatterField): { value: string; items?: string[] } {
+  const lines = [...fieldLines];
+  while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
+    lines.pop();
+  }
+  if (lines.length === 0) {
+    const items = flowListItems(raw);
+    if (items) {
+      return { value: items.join(', '), items };
+    }
+  }
+  const rest = stripComment(raw);
+  const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length));
+  const body = lines.map((l) => l.slice(indent));
+  if (/^[|>][+-]?\d*$/.test(rest)) {
+    return { value: body.join(rest.startsWith('>') ? ' ' : '\n') };
+  }
+  if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
+    const items = body.map((l) => scalarValue(stripComment(l.slice(1).trim())));
+    return { value: items.join(', '), items };
+  }
+  return { value: [scalarValue(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n') };
 }
 
 /**
@@ -68,30 +142,13 @@ function stripComment(s: string): string {
  * with commas, a block scalar (`|`, `>`) and other nested values keep their lines.
  */
 export function parseFrontMatter(yaml: string): FrontMatterEntry[] {
-  return frontMatterFields(yaml).map(({ key, rest: raw, lines }) => {
-    const rest = stripComment(raw);
-    while (lines.length > 0 && lines[lines.length - 1].trim() === '') {
-      lines.pop();
-    }
-    const indent = Math.min(...lines.filter((l) => l.trim() !== '').map((l) => /^\s*/.exec(l)![0].length));
-    const body = lines.map((l) => l.slice(indent));
-    let value: string;
-    if (/^[|>][+-]?\d*$/.test(rest)) {
-      value = body.join(rest.startsWith('>') ? ' ' : '\n');
-    } else if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
-      value = body.map((l) => unquote(stripComment(l.slice(1).trim()))).join(', ');
-    } else if (body.length === 0 && /^\[.*\]$/.test(rest)) {
-      value = rest
-        .slice(1, -1)
-        .split(',')
-        .map((item) => unquote(item.trim()))
-        .filter((item) => item !== '')
-        .join(', ');
-    } else {
-      value = [unquote(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n');
-    }
-    return { key, value };
-  });
+  return frontMatterFields(yaml).map((field) => ({ key: field.key, value: readField(field).value }));
+}
+
+/** The values of a field: the items of a list, or its value; none when it is empty (a template not filled in yet). */
+export function frontMatterValues(field: FrontMatterField): string[] {
+  const { value, items } = readField(field);
+  return (items ?? [value]).filter((item) => item.trim() !== '');
 }
 
 /** The value of `key`, or undefined when it is missing or empty (a template not filled in yet). */

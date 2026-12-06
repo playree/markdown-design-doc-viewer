@@ -1,0 +1,49 @@
+{
+  "$schema": "../../schemas/mdddrc.schema.json",
+  "rules": {
+    "frontMatter": {
+      "required": ["title", "version", "status", "updated"],
+      "properties": {
+        "status": { "enum": ["Draft", "Review", "Approved"] },
+        "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
+      }
+    },
+    "patterns": [
+      { "id": "todo", "pattern": "\\b(TODO|TBD)\\b", "message": "Resolve the TODO before the review.", "severity": "info" }
+    ]
+  },
+  "schemas": [
+    {
+      "name": "Basic design",
+      "match": { "type": "design_doc", "phase": "basic" },
+      "frontMatter": {
+        "required": ["owner"]
+      },
+      "headings": {
+        "chapters": [
+          { "level": 2, "text": "Overview" },
+          { "level": 2, "text": "Process" },
+          { "level": 2, "text": "Messages" },
+          { "level": 2, "pattern": "^Errors?$" }
+        ],
+        "order": true,
+        "format": [{ "level": 2, "pattern": "^\\d+\\. ", "message": "Number the chapters: \"1. Overview\"." }]
+      },
+      "tables": {
+        "message": {
+          "requiredColumns": ["Item", "Type", "Length", "Required", "Description"],
+          "nonEmpty": ["Item", "Type", "Length"]
+        }
+      },
+      "patterns": [
+        {
+          "id": "code-word",
+          "pattern": "`[^`]+`",
+          "scope": "basic",
+          "message": "Leave the code words to the detailed design (<!-- detail -->, detail=)."
+        }
+      ],
+      "severity": { "pattern:todo": "warning" }
+    }
+  ]
+}

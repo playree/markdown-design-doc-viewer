@@ -11,6 +11,7 @@ import { capture } from './capture';
 import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
+import { RulesConfigFiles } from './rulesConfigFiles';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
@@ -152,6 +153,8 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
 
   let ok = true;
   const indexEntries: IndexEntry[] = [];
+  // Before opening the browser: a wrong --config is a mistake of the command line.
+  const rulesConfigs = new RulesConfigFiles(options.root, options.config);
   const renderer = await HeadlessRenderer.open(DIST, { lang: options.lang, chrome: options.chrome, t });
 
   /** The commit of `--diff-base` and the files it has in each folder of documents, looked up once. */
@@ -198,10 +201,12 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
         attachWireframes(md, tokens, wireframes);
         attachTraceSources(tokens, traceSources, t);
-        for (const issue of issuesOf(tokens, t).filter((issue) => issue.severity === 'warning')) {
-          report('warning', document, issue.message, issue.line + 1);
+        const rules = rulesConfigs.configOf(document);
+        for (const issue of issuesOf(tokens, t, rules).filter((issue) => issue.severity === 'warning')) {
+          report('warning', document, issue.rule ? `${issue.message} [${issue.rule}]` : issue.message, issue.line + 1);
           ok &&= !options.strict;
         }
+        // Without the rules: their warnings are reported above, and the exported page has none.
         const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);

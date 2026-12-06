@@ -4,7 +4,10 @@
  */
 import type { MarkdownIt, Token } from 'markdown-it';
 import { realpath } from 'node:fs/promises';
+import { posix } from 'node:path';
 import * as vscode from 'vscode';
+import { parseRulesConfig, RULES_CONFIG_FILE, unreadableRulesConfig, type RulesConfig } from '../rules/config';
+import { documentConfigFolders } from '../rules/configSearch';
 import { createMarkdown } from '../markdown/render';
 import { attachTraceSources, traceSourcePaths } from '../markdown/traceability';
 import { loadTraceSources, traceSourceExtension, type TraceSourceFiles } from '../markdown/traceSources';
@@ -160,9 +163,84 @@ export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, sou
   return traceSources;
 }
 
+/** Whether two paths of local files are the same, without the case on Windows (a real path may differ in it). */
+function samePath(a: string, b: string): boolean {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
+/**
+ * The candidates of the `.mdddrc.json` of `document`, the nearest first: from its folder up to its workspace folder
+ * (only its folder outside the workspace, none when it is untitled). For a local file, the folders are those of the
+ * real path of its folder (as the command line looks for them), under the path of the workspace folder, that of the
+ * editors of the files.
+ */
+async function rulesConfigCandidates(document: vscode.Uri): Promise<vscode.Uri[]> {
+  let folder = vscode.Uri.joinPath(document, '..');
+  let workspace = vscode.workspace.getWorkspaceFolder(document)?.uri;
+  if (workspace && document.scheme === 'file') {
+    const [realFolder, realRoot] = await Promise.all([realUri(folder), realUri(workspace)]);
+    if (realFolder && realRoot && isIn(realFolder, realRoot)) {
+      // E.g. a link in the workspace folder to a folder of it: the folders above the one it leads to.
+      const real = posix.relative(realRoot.path, realFolder.path);
+      if (!samePath(real, posix.relative(workspace.path, folder.path))) {
+        folder = workspace.with({ path: posix.join(workspace.path, real) });
+      }
+    } else {
+      workspace = undefined;
+    }
+  }
+  return documentConfigFolders(document.scheme, folder.path, workspace?.path, posix).map((path) => folder.with({ path: posix.join(path, RULES_CONFIG_FILE) }));
+}
+
+/**
+ * Reads the nearest `.mdddrc.json` of `document` with `read`. All the candidates looked at are dependencies, also those
+ * that do not exist: creating one nearer to the document switches to it, and deleting it goes back to the one above.
+ */
+async function loadDocumentRules(
+  document: vscode.Uri, read: (uri: vscode.Uri) => Promise<string | undefined>,
+): Promise<{ rules?: RulesConfig; dependencies: Set<string> }> {
+  const dependencies = new Set<string>();
+  for (const uri of await rulesConfigCandidates(document)) {
+    dependencies.add(uri.toString());
+    let stat: vscode.FileStat;
+    try {
+      stat = await vscode.workspace.fs.stat(uri);
+    } catch {
+      continue;
+    }
+    if (!(stat.type & vscode.FileType.File)) {
+      continue;
+    }
+    // The nearest one, also when it cannot be read: not that of a folder above.
+    const name = vscode.workspace.asRelativePath(uri);
+    const real = await realUri(uri);
+    if (real && posix.basename(real.path) !== RULES_CONFIG_FILE) {
+      // A symbolic link to another file is not read: its text could be shown in the messages.
+      return { rules: unreadableRulesConfig(name, (t) => t('It cannot be read: {0}', t('Not a file named .mdddrc.json.'))), dependencies };
+    }
+    // A link to the file of another folder: its changes and its editor are those of the file it leads to.
+    const file = real && !samePath(real.path, uri.path) ? real : uri;
+    dependencies.add(file.toString());
+    const text = await read(file);
+    if (text !== undefined) {
+      return { rules: parseRulesConfig(text, name), dependencies };
+    }
+    let reason: string | undefined;
+    try {
+      await vscode.workspace.fs.readFile(file);
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+    return { rules: unreadableRulesConfig(name, (t) => (reason === undefined ? t('It is not UTF-8 text.') : t('It cannot be read: {0}', reason))), dependencies };
+  }
+  return { dependencies };
+}
+
 /** What the preview and the diagnostics need of a version of a document (`DocumentAnalyzer`). */
 export interface DocumentAnalysis extends DocumentWireframes {
   traceSources: TraceSourceFiles;
+  /** The rules of its `.mdddrc.json`, if it has one. */
+  rules?: RulesConfig;
   /**
    * The document parsed with its wireframes, as with `{ t: vscode.l10n.t, wireframes: files }`. Shared: only to be
    * read (e.g. by `issuesOf`), not rendered, which changes the tokens.
@@ -208,8 +286,12 @@ export class DocumentAnalyzer implements vscode.Disposable {
         // Back to the file saved.
         this.changed(key);
       }),
-      // The files a wireframe may be read from (`embeddableFolders`) changed.
-      vscode.workspace.onDidChangeWorkspaceFolders(() => this.analyses.clear()),
+      // The files a wireframe may be read from (`embeddableFolders`) and the folders of the `.mdddrc.json` changed:
+      // the documents shown are analyzed again (their watchers follow at least one file, a candidate of the config).
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        this.analyses.clear();
+        this.texts.files().forEach((file) => this.fileChanged.fire(file));
+      }),
     );
   }
 
@@ -273,13 +355,20 @@ export class DocumentAnalyzer implements vscode.Disposable {
 
   private async read(document: vscode.Uri, source: string): Promise<DocumentAnalysis> {
     const tokens = this.md.parse(source, { t: vscode.l10n.t });
-    const [wireframes, sources] = await Promise.all([
+    const [wireframes, sources, rules] = await Promise.all([
       loadDocumentWireframes(this.md, document, wireframeSources(tokens), (uri) => this.readText(uri)),
       loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => this.readText(uri, true)),
+      loadDocumentRules(document, (uri) => this.readText(uri, true)),
     ]);
     attachWireframes(this.md, tokens, wireframes.files);
     attachTraceSources(tokens, sources.traceSources, vscode.l10n.t);
-    return { tokens, files: wireframes.files, traceSources: sources.traceSources, dependencies: new Set([...wireframes.dependencies, ...sources.dependencies]) };
+    return {
+      tokens,
+      files: wireframes.files,
+      traceSources: sources.traceSources,
+      rules: rules.rules,
+      dependencies: new Set([...wireframes.dependencies, ...sources.dependencies, ...rules.dependencies]),
+    };
   }
 
   /** `readText`, with the text read from the disk kept while the file is followed and not modified. */

@@ -1,0 +1,299 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Markdown Design Doc Viewer rules (.mdddrc.json)",
+  "description": "Rules that the design documents are checked with: the .mdddrc.json nearest to a document (from its folder up to the workspace folder) applies to it. Regular expressions are those of RE2 (no lookahead, lookbehind nor backreferences), matched anywhere in the text unless anchored with ^ and $.",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "rules": {
+      "$ref": "#/$defs/ruleSet",
+      "description": "Rules for every document, applied before the schemas."
+    },
+    "schemas": {
+      "type": "array",
+      "description": "Rules for the documents whose front matter matches their match, applied in this order after the rules for every document. All the schemas that match apply.",
+      "items": {
+        "$ref": "#/$defs/schema"
+      }
+    }
+  },
+  "$defs": {
+    "regex": {
+      "type": "string",
+      "minLength": 1,
+      "description": "A regular expression of RE2 (no lookahead, lookbehind nor backreferences), matched anywhere in the text unless anchored with ^ and $."
+    },
+    "severity": {
+      "enum": ["warning", "info", "off"]
+    },
+    "ruleSet": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frontMatter": {
+          "$ref": "#/$defs/frontMatter"
+        },
+        "headings": {
+          "$ref": "#/$defs/headings"
+        },
+        "tables": {
+          "$ref": "#/$defs/tables"
+        },
+        "patterns": {
+          "$ref": "#/$defs/patterns"
+        },
+        "severity": {
+          "$ref": "#/$defs/severities"
+        }
+      }
+    },
+    "schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name of the schema."
+        },
+        "match": {
+          "type": "object",
+          "description": "The values of the front matter of the documents it applies to, by key: a value, or a list of values one of which is to be given. An item of a list in the front matter matches by itself. Without match, it applies to every document.",
+          "additionalProperties": {
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            ]
+          }
+        },
+        "frontMatter": {
+          "$ref": "#/$defs/frontMatter"
+        },
+        "headings": {
+          "$ref": "#/$defs/headings"
+        },
+        "tables": {
+          "$ref": "#/$defs/tables"
+        },
+        "patterns": {
+          "$ref": "#/$defs/patterns"
+        },
+        "severity": {
+          "$ref": "#/$defs/severities"
+        }
+      }
+    },
+    "frontMatter": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Rules of the front matter (front-matter.required, front-matter.value).",
+      "properties": {
+        "required": {
+          "type": "array",
+          "description": "The keys to give a value to.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "properties": {
+          "type": "object",
+          "description": "The values allowed, by key. Each item of a list is checked by itself.",
+          "additionalProperties": {
+            "$ref": "#/$defs/property"
+          }
+        }
+      }
+    },
+    "property": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enum": {
+          "type": "array",
+          "description": "The values allowed.",
+          "items": {
+            "type": "string"
+          }
+        },
+        "pattern": {
+          "$ref": "#/$defs/regex"
+        }
+      }
+    },
+    "headings": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Rules of the chapters (heading.chapter, heading.order, heading.pattern), checked for each schema by itself. Only the headings outside lists and quotes are chapters.",
+      "properties": {
+        "chapters": {
+          "type": "array",
+          "description": "The chapters to write, found by their names without a number written in them (3., (3), ①...).",
+          "items": {
+            "$ref": "#/$defs/chapter"
+          }
+        },
+        "order": {
+          "type": "boolean",
+          "description": "Write the chapters in the order of chapters."
+        },
+        "format": {
+          "type": "array",
+          "description": "The form of the headings of a level, as written (with their numbers): a heading that does not match its pattern is warned of.",
+          "items": {
+            "$ref": "#/$defs/format"
+          }
+        }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level"],
+      "oneOf": [
+        {
+          "required": ["text"]
+        },
+        {
+          "required": ["pattern"]
+        }
+      ],
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6,
+          "description": "The level of its heading (2 for ##)."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its name, without a number."
+        },
+        "pattern": {
+          "$ref": "#/$defs/regex",
+          "description": "Its name, without a number, as a regular expression of RE2."
+        }
+      }
+    },
+    "format": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["level", "pattern"],
+      "properties": {
+        "level": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 6
+        },
+        "pattern": {
+          "$ref": "#/$defs/regex"
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The message of a heading that does not match."
+        }
+      }
+    },
+    "tables": {
+      "type": "object",
+      "description": "The columns of the tables of each kind (written before a table as <!-- table: kind=<name> -->): table.column, table.empty-cell. When the rules that apply give at least one kind, a kind of none of them is warned of (table.kind).",
+      "additionalProperties": {
+        "$ref": "#/$defs/table"
+      }
+    },
+    "table": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "requiredColumns": {
+          "type": "array",
+          "description": "The columns to have, by their headers as written (or their text without emphasis).",
+          "items": {
+            "type": "string"
+          }
+        },
+        "nonEmpty": {
+          "type": "array",
+          "description": "The columns whose cells cannot be empty.",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "patterns": {
+      "type": "array",
+      "description": "Texts to warn of (pattern:<id>). A pattern replaces an earlier one of the same id.",
+      "items": {
+        "$ref": "#/$defs/pattern"
+      }
+    },
+    "pattern": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "pattern"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Its ID: its rule is pattern:<id>."
+        },
+        "pattern": {
+          "$ref": "#/$defs/regex"
+        },
+        "scope": {
+          "enum": ["body", "basic", "headings"],
+          "default": "body",
+          "description": "body: each line of the paragraphs and each cell of the tables (not code blocks, diagrams nor HTML). basic: the same, without the ranges of the detailed design nor the columns of detail=. headings: the headings as written."
+        },
+        "message": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The message of a match."
+        },
+        "severity": {
+          "$ref": "#/$defs/severity",
+          "description": "Its severity: warning by default."
+        }
+      }
+    },
+    "severities": {
+      "type": "object",
+      "description": "The severities of the rules by their IDs, which override those of the rules applied before. The errors of the config itself (config) are always warnings.",
+      "propertyNames": {
+        "anyOf": [
+          {
+            "enum": [
+              "front-matter.required",
+              "front-matter.value",
+              "heading.chapter",
+              "heading.order",
+              "heading.pattern",
+              "table.kind",
+              "table.column",
+              "table.empty-cell"
+            ]
+          },
+          {
+            "pattern": "^pattern:."
+          }
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/severity"
+      }
+    }
+  }
+}

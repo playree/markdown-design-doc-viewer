@@ -32,7 +32,7 @@ export function DesignDoc({ markdown }: { markdown: string }) {
 
 - **高さが要ります。** ビューアはその高さいっぱいに広がり、中でスクロールします。
 - props は下のオプションと、要素に付ける `className`・`style` です。
-- `readFile` と `resolveResource` が変わると描画し直すので、描画のたびに変わらないようにします（`useCallback`）。ほかのコールバックは変わってもかまいません。
+- `readFile`・`resolveResource` と、オブジェクトで渡した `config` が変わると描画し直すので、描画のたびに変わらないようにします（`useCallback`・`useMemo`）。ほかのコールバックは変わってもかまいません。
 - `lang` はビューアを作るときだけ読みます。変わるとビューアを作り直します。
 - `ref` で `scrollToLine(line)`・`markLine(line)` を呼べます（`DesignDocViewerHandle`）。
 - `react.js` はクライアントコンポーネント（`'use client'`）なので、Next.js のサーバーコンポーネントからも使えます。設計書はブラウザで表示します。
@@ -67,6 +67,7 @@ viewer.destroy();
 | `documentId` | | 文書を見分けます。変わると別の文書として先頭から表示し、同じ間は（編集したときのように）スクロール位置を保って更新します。 |
 | `baseUrl` | | 設計書のフォルダの URL。画像とワイヤーフレームのパスをここから解決します（`readFile` がなければワイヤーフレームを `fetch` で読みます）。 |
 | `readFile` | ワイヤーフレームは `baseUrl` から `fetch` | `(path) => Promise<string \| undefined>`。ワイヤーフレーム（HTML とスタイルシート）と出典台帳を読みます。ワイヤーフレームのパスはデコードした相対パスで、先頭が `/` ならルートからのパスです。台帳のパスは文書からの相対パスをそのまま渡します。許可していないパスや読めないパスには undefined を返します。ワイヤーフレームは `readFile`・`baseUrl`・`documentId` が同じあいだ再利用し、読み取りに失敗したものは次の描画で再試行します。出典台帳は文書の描画ごとに読み込み、常に `readFile` が必要です。 |
+| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)。`.mdddrc.json` の内容を、オブジェクトか JSON の文字列で渡します。ビューアはファイルを探しません。規則への違反は（重要度が `info` の規則を除き）ほかの警告と一緒に設計書の上に出し、規則自体の誤りは 1 行目に規則 `config` の警告として出します。変わると解析し直します（オブジェクトは同一性で判定します）。 |
 | `resolveResource` | `baseUrl` から解決 | `(src) => string`: 設計書の画像の `src` の URL。 |
 | `lang` | ブラウザの言語 | `'en'` か `'ja'`: ビューアの文言の言語。ビューアを作るときだけ読みます。 |
 | `theme` | `'auto'` | `'light'`、`'dark'`、またはシステムに合わせる `'auto'`。 |
