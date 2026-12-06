@@ -42,6 +42,12 @@
         "tables": {
           "$ref": "#/$defs/tables"
         },
+        "vocabulary": {
+          "$ref": "#/$defs/vocabulary"
+        },
+        "trace": {
+          "$ref": "#/$defs/trace"
+        },
         "patterns": {
           "$ref": "#/$defs/patterns"
         },
@@ -85,6 +91,12 @@
         },
         "tables": {
           "$ref": "#/$defs/tables"
+        },
+        "vocabulary": {
+          "$ref": "#/$defs/vocabulary"
+        },
+        "trace": {
+          "$ref": "#/$defs/trace"
         },
         "patterns": {
           "$ref": "#/$defs/patterns"
@@ -233,6 +245,55 @@
         }
       }
     },
+    "vocabulary": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "The names to write in the sequence diagrams and the headings. The terms of all the rules that apply are put together.",
+      "properties": {
+        "terms": {
+          "type": "array",
+          "description": "The participants of the sequence diagrams are to be named (after as, or by their id without it) with the name of a term (vocabulary.participant). The aliases written in the labels of their arrows and in the headings are warned of (vocabulary.alias), where they are not part of a name; VS Code replaces them with a quick fix.",
+          "items": {
+            "$ref": "#/$defs/term"
+          }
+        }
+      }
+    },
+    "term": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The name to write."
+        },
+        "aliases": {
+          "type": "array",
+          "description": "The other names of the same thing, to be replaced by the name. An alias cannot be the name of a term, nor an alias of another term.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "trace": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Rules of the traces of the headings (<!-- trace: ... -->).",
+      "properties": {
+        "change": {
+          "type": "array",
+          "description": "The values change can have (trace.change). When several rules that apply give them, a value is to be in each list.",
+          "minItems": 1,
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
     "patterns": {
       "type": "array",
       "description": "Texts to warn of (pattern:<id>). A pattern replaces an earlier one of the same id.",
@@ -283,7 +344,10 @@
               "heading.pattern",
               "table.kind",
               "table.column",
-              "table.empty-cell"
+              "table.empty-cell",
+              "vocabulary.participant",
+              "vocabulary.alias",
+              "trace.change"
             ]
           },
           {

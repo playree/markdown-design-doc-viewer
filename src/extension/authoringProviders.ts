@@ -1,6 +1,8 @@
 import * as vscode from 'vscode';
-import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixesByLine, refCandidates, type TextEdit } from '../authoring/authoring';
+import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixesByLine, refCandidates, type QuickFix, type TextEdit } from '../authoring/authoring';
+import { vocabularyFixesByLine, type AliasFix } from '../authoring/vocabularyFixes';
 import { DIAGNOSTIC_SOURCE } from './diagnostics';
+import type { DocumentAnalyzer } from './documentFiles';
 import { diagramWording, noteJumpWording } from '../diagrams/diagramWording';
 import { createMarkdown } from '../markdown/render';
 
@@ -10,13 +12,28 @@ const REF_PREFIX_RE = /^\s*%%\s*@ref(-pair)?\s+/;
 const GOTO_PREFIX_RE = /^\s*%%\s*@goto\s+/;
 const DIRECTIVE_PREFIX_RE = /^\s*%%\s*(@[\w-]*)$/;
 
+/** The rule of the aliases of the vocabulary of a `.mdddrc.json`, which the quick fixes replace. */
+const ALIAS_RULE = 'vocabulary.alias';
+
 const toRange = (edit: TextEdit): vscode.Range => new vscode.Range(edit.start.line, edit.start.character, edit.end.line, edit.end.character);
+
+/** The action of `fix`, for the problems `diagnostics` of its line. */
+function codeAction(document: vscode.TextDocument, fix: QuickFix, diagnostics: vscode.Diagnostic[]): vscode.CodeAction {
+  const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
+  action.edit = new vscode.WorkspaceEdit();
+  action.edit.replace(document.uri, toRange(fix.edit), fix.edit.text);
+  action.diagnostics = diagnostics;
+  for (const edit of fix.otherEdits ?? []) {
+    action.edit.replace(document.uri, toRange(edit), edit.text);
+  }
+  return action;
+}
 
 /**
  * Editor support for writing the links: completion of the `%% @ref` headings, the `%% @goto` labels, the directives and
  * the markers of the detailed design (`<!-- detail -->`), and quick fixes for the problems reported by the diagnostics.
  */
-export function registerAuthoringProviders(): vscode.Disposable {
+export function registerAuthoringProviders(analyzer: DocumentAnalyzer): vscode.Disposable {
   const md = createMarkdown();
 
   const completion: vscode.CompletionItemProvider = {
@@ -97,33 +114,53 @@ export function registerAuthoringProviders(): vscode.Disposable {
   };
 
   const codeActions: vscode.CodeActionProvider = {
-    provideCodeActions(document, _range, context) {
-      // Not those of the rules of a `.mdddrc.json` (with their rule as the code), which these fixes do not fix.
-      const diagnostics = context.diagnostics.filter((d) => d.source === DIAGNOSTIC_SOURCE && d.code === undefined);
-      if (diagnostics.length === 0) {
-        return [];
+    async provideCodeActions(document, _range, context) {
+      const ours = context.diagnostics.filter((d) => d.source === DIAGNOSTIC_SOURCE);
+      // Not those of the other rules of a `.mdddrc.json` (with their rule as the code), which these fixes do not fix.
+      const diagnostics = ours.filter((d) => d.code === undefined);
+      const aliases = ours.filter((d) => d.code === ALIAS_RULE);
+      const actions: vscode.CodeAction[] = [];
+      if (diagnostics.length > 0) {
+        const lines = [...new Set(diagnostics.map((d) => d.range.start.line))];
+        const fixes = quickFixesByLine(md, document.getText(), lines, vscode.l10n.t);
+        for (const line of lines) {
+          for (const fix of fixes.get(line) ?? []) {
+            const action = codeAction(document, fix, diagnostics.filter((d) => d.range.start.line === line));
+            if (fix.fixedLines) {
+              // The problems of the other lines it fixes too.
+              const others = new Set(fix.fixedLines);
+              action.diagnostics!.push(
+                ...vscode.languages.getDiagnostics(document.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE && d.code === undefined && others.has(d.range.start.line)),
+              );
+            }
+            actions.push(action);
+          }
+        }
       }
-      const lines = [...new Set(diagnostics.map((d) => d.range.start.line))];
-      const fixes = quickFixesByLine(md, document.getText(), lines, vscode.l10n.t);
-      return lines.flatMap((line) =>
-        (fixes.get(line) ?? []).map((fix) => {
-          const action = new vscode.CodeAction(fix.title, vscode.CodeActionKind.QuickFix);
-          action.edit = new vscode.WorkspaceEdit();
-          action.edit.replace(document.uri, toRange(fix.edit), fix.edit.text);
-          action.diagnostics = diagnostics.filter((d) => d.range.start.line === line);
-          for (const edit of fix.otherEdits ?? []) {
-            action.edit.replace(document.uri, toRange(edit), edit.text);
+      if (aliases.length > 0) {
+        const { version } = document;
+        const { rules, files } = await analyzer.analyze(document);
+        if (document.version !== version) {
+          return actions;
+        }
+        const lines = [...new Set(aliases.map((d) => d.range.start.line))];
+        const fixes = vocabularyFixesByLine(md, document.getText(), lines, rules, vscode.l10n.t, files);
+        // The problems of an alias name it first in their messages, quoted as in English or in Japanese.
+        const names = (d: vscode.Diagnostic, alias: string): boolean => d.message.startsWith(`"${alias}"`) || d.message.startsWith(`「${alias}」`);
+        const alsoFixed = (fix: AliasFix): vscode.Diagnostic[] => {
+          const others = new Set(fix.fixedLines);
+          return vscode.languages.getDiagnostics(document.uri).filter(
+            (d) => d.source === DIAGNOSTIC_SOURCE && d.code === ALIAS_RULE && others.has(d.range.start.line) && names(d, fix.alias),
+          );
+        };
+        for (const line of lines) {
+          for (const fix of fixes.get(line) ?? []) {
+            const own = aliases.filter((d) => d.range.start.line === line && names(d, fix.alias));
+            actions.push(codeAction(document, fix, [...own, ...alsoFixed(fix)]));
           }
-          if (fix.fixedLines) {
-            // The problems of the other lines it fixes too.
-            const others = new Set(fix.fixedLines);
-            action.diagnostics.push(
-              ...vscode.languages.getDiagnostics(document.uri).filter((d) => d.source === DIAGNOSTIC_SOURCE && d.code === undefined && others.has(d.range.start.line)),
-            );
-          }
-          return action;
-        }),
-      );
+        }
+      }
+      return actions;
     },
   };
 

@@ -504,7 +504,7 @@ Tables of the items of a message, a file or a screen tend to have many columns, 
 
 ## Team rules (.mdddrc.json)
 
-Write the rules of your team in a `.mdddrc.json` to check the design documents with them, instead of a script of your own: the keys and values of the front matter, the chapters and their order, the columns of the tables of each kind, and words to avoid. Breaking a rule is reported with the other warnings: at the top of the preview, in the Problems panel (with the rule as the code of the problem) and by the [command line](#command-line-ci) (`--strict` fails). See [examples/rules](examples/rules) for an example.
+Write the rules of your team in a `.mdddrc.json` to check the design documents with them, instead of a script of your own: the keys and values of the front matter, the chapters and their order, the columns of the tables of each kind, the names of the systems in the sequence diagrams and the headings, the values of `change` of the traces, and words to avoid. Breaking a rule is reported with the other warnings: at the top of the preview, in the Problems panel (with the rule as the code of the problem) and by the [command line](#command-line-ci) (`--strict` fails). See [examples/rules](examples/rules) for an example.
 
 ```json
 {
@@ -515,7 +515,14 @@ Write the rules of your team in a `.mdddrc.json` to check the design documents w
         "status": { "enum": ["Draft", "Review", "Approved"] },
         "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
       }
-    }
+    },
+    "vocabulary": {
+      "terms": [
+        { "name": "Order API", "aliases": ["Order service"] },
+        { "name": "Inventory System", "aliases": ["Stock server", "Inventory DB"] }
+      ]
+    },
+    "trace": { "change": ["New", "Modified", "Removed"] }
   },
   "schemas": [
     {
@@ -544,9 +551,12 @@ Write the rules of your team in a `.mdddrc.json` to check the design documents w
 - `frontMatter`: `required` keys need a value (`front-matter.required`), and `properties` give the values of a key with `enum` or `pattern` (`front-matter.value`), each item of a list by itself.
 - `headings`: `chapters` are found by their level and their name (`text`, or a `pattern`), without a number written in them (`3.`, `(3)`, `①`…; `heading.chapter`). `order: true` checks their order (`heading.order`). `format` gives the form of the headings of a level as written, with their numbers (`heading.pattern`). Only the headings outside lists and quotes are chapters.
 - `tables`: the columns of the tables of each kind, written with the table option `kind=` (`<!-- table: kind=message -->`): `requiredColumns` (`table.column`) and the columns whose cells cannot be empty (`nonEmpty`, `table.empty-cell`), named by their headers as written. The cells are checked as written, before `merge=` and `group` show them otherwise, and the group headings are not checked. When the rules that apply give at least one kind in `tables`, a kind that none of them has is warned of (`table.kind`; not with only `"tables": {}`).
+- `vocabulary`: the `terms` to write, each with its `name` and the `aliases` to be replaced by it. The participants of the sequence diagrams are named with the names of the terms (`vocabulary.participant`): the name drawn, after `as` (`participant api as Order API`; `api` is only the id used in the diagram, not checked) or the id without it, including the participants created by arrows and notes. The aliases written in the labels of the arrows of the sequence diagrams (with `%% @link-headings` or not) and in the headings are warned of (`vocabulary.alias`), anywhere in the text but not where they are part of a name (`Stock` in `Stock System` when both are terms) or, for an alias that starts (ends) with a letter or digit, of an English word (`API` in `CAPITAL`), the longest first. An alias that contains a whole name (`Old Order API` of `Order API`) is found. The names of the participants are compared with the names, and the names are found in the texts, with a `<br>` and a run of whitespace taken as a space. The terms of all the rules that apply are put together. If an alias matches a term name or is assigned to different terms in the combined vocabulary, the document reports a configuration error (`config`).
+- In VS Code, a quick fix replaces an alias with its name. Arrows and headings are linked by their texts, so it also replaces the alias where the same text links them: the heading of an arrow linked by its label, the other arrows linked to that heading by their labels, the values of the `%% @ref`s to it in Mermaid diagrams, and the `#fragment` links of the document to it (as when [removing the numbers of headings](#writing-linked-documents)). An arrow linked by `%% @ref` has only its label replaced. In a heading, the fix edits the displayed text and preserves link destinations and HTML attributes. It is available when it can locate the alias in the source and preserve the existing links, including links from wireframe parts.
+- `trace`: `change` gives the values `change` of `<!-- trace: … -->` can have ([Traceability](#traceability); `trace.change`). When several rules that apply give them, a value is to be in each list.
 - `patterns`: a regular expression to warn of (`pattern:<id>`), with `message`. `scope` is `body` (each line of the paragraphs, lists and quotes, and each cell of the tables, without code blocks, diagrams or HTML), `basic` (the same without the [detailed design](#folding-the-detailed-design): its ranges and the cells of the columns of `detail=`) or `headings` (the headings as written, with their numbers, including headings inside lists and quotes).
 - The regular expressions are those of RE2 (without lookahead, lookbehind nor backreferences), matched anywhere unless anchored with `^` and `$`, in linear time whatever the pattern.
-- **Severity**: a rule is a warning unless `severity` changes it, by the ID of the rule: `warning`, `info` (shown in the Problems panel only) or `off`. Write it in `rules` and in each schema (the last one that applies wins), or in a pattern for itself. The errors of the file (`config`) are always warnings. The IDs are `front-matter.required`, `front-matter.value`, `heading.chapter`, `heading.order`, `heading.pattern`, `table.kind`, `table.column`, `table.empty-cell`, `pattern:<id>` and `config`.
+- **Severity**: a rule is a warning unless `severity` changes it, by the ID of the rule: `warning`, `info` (shown in the Problems panel only) or `off`. Write it in `rules` and in each schema (the last one that applies wins), or in a pattern for itself. The errors of the file (`config`) are always warnings. The IDs are `front-matter.required`, `front-matter.value`, `heading.chapter`, `heading.order`, `heading.pattern`, `table.kind`, `table.column`, `table.empty-cell`, `vocabulary.participant`, `vocabulary.alias`, `trace.change`, `pattern:<id>` and `config`.
 - The command line uses `--config <file>` instead, or no rules with `--no-config`. The embeddable viewer is given the rules with its `config` option.
 
 ## Writing with AI

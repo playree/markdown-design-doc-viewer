@@ -4,7 +4,7 @@ import type { ParsedNodeDiagram } from '../diagrams/diagramNodes';
 import { diagramWording, noteJumpWording, type DiagramKind, type LinkWording, type MermaidKind } from '../diagrams/diagramWording';
 import { isErDiagram, parseErDiagram } from '../diagrams/erDiagram';
 import { isFlowchart, parseFlowchart } from '../diagrams/flowchart';
-import { isSequenceDiagram, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
+import { isSequenceDiagram, type DiagramItem, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
 import { isStateDiagram, parseStateDiagram } from '../diagrams/stateDiagram';
 import { RENDERED_HTML } from './htmlTags';
 import { itemRows } from './tables';
@@ -17,6 +17,9 @@ const LEGACY_END_MARKER_RE = /^\s*<!--\s*seq-notes:end\s*-->\s*$/;
 
 export type { DiagramKind, MermaidKind };
 
+/** What only the arrows of a sequence diagram have. */
+type SequenceArrowKey = 'from' | 'to' | 'textFromLineEnd';
+
 /** The diagrams whose items are nodes, with their parsers. */
 const NODE_DIAGRAMS: { kind: Exclude<MermaidKind, 'sequence'>; is: (source: string) => boolean; parse: (source: string, firstLine: number) => ParsedNodeDiagram }[] = [
   { kind: 'flowchart', is: isFlowchart, parse: parseFlowchart },
@@ -24,8 +27,8 @@ const NODE_DIAGRAMS: { kind: Exclude<MermaidKind, 'sequence'>; is: (source: stri
   { kind: 'state', is: isStateDiagram, parse: parseStateDiagram },
 ];
 
-/** An arrow of a sequence diagram, or a node of the other diagrams. */
-export interface LinkedMessage extends SequenceMessage {
+/** An arrow of a sequence diagram (with its participants and the place of its label), or a node of the other diagrams. */
+export interface LinkedMessage extends DiagramItem, Partial<Pick<SequenceMessage, SequenceArrowKey>> {
   /** Node id (all but sequence diagrams). */
   nodeId?: string;
   /** false for a flowchart node without a label of its own. */

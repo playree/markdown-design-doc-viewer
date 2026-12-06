@@ -11,7 +11,7 @@ owner: loyalty-team
 
 # Point Redemption Basic Design
 
-The rules of the team in the file .mdddrc.json of this folder check this document: its front matter, its numbered chapters in their order, the columns of its message tables (with the table option kind=message) and the code words outside the detailed design. Break one of them (e.g. remove the "Length" column) to see the warning in the preview and the Problems panel.
+The rules of the team in the file .mdddrc.json of this folder check this document: its front matter, its numbered chapters in their order, the columns of its message tables (with the table option kind=message), the names of the participants of its sequence diagram and the aliases in its arrows and headings, the changes of its traces and the code words outside the detailed design. Break one of them (e.g. remove the "Length" column, or rename the arrow "Redemption request" and its heading to "Redemption request to the Point server") to see the warning in the preview and the Problems panel; in VS Code, a quick fix replaces an alias in an arrow and in its heading at once.
 
 ## 1. Overview
 
@@ -37,6 +37,7 @@ sequenceDiagram
 The member enters the number of points to use, up to the balance shown.
 
 ### Redemption request
+<!-- trace: change=New -->
 
 The store asks the point service to redeem the points for the order.
 

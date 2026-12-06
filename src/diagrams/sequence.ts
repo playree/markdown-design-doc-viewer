@@ -6,8 +6,10 @@
  * Also the notes that label a place of the diagram (`Note over A: Ⓒ`, `else Ⓒ Error`, `%% @anchor`) and the notes that
  * jump to such a label (`Note over A: … → Ⓒ`, `%% @goto`).
  */
+import { JSON_SCHEMA, load } from 'js-yaml';
 
-export interface SequenceMessage {
+/** An item of a diagram that can be linked to a heading: an arrow of a sequence diagram, or a node of the other diagrams. */
+export interface DiagramItem {
   /** Drawing order (0-based) among all messages in the diagram. */
   index: number;
   /** 0-based line in the Markdown document. */
@@ -24,6 +26,31 @@ export interface SequenceMessage {
   refable?: boolean;
   /** Number drawn by `autonumber`, if numbering is on for this message. */
   number?: number;
+}
+
+/** An arrow of a sequence diagram. */
+export interface SequenceMessage extends DiagramItem {
+  /** The participant the arrow starts from, as written (its id). */
+  from: string;
+  /** The participant the arrow goes to, as written (its id). */
+  to: string;
+  /**
+   * The number of characters from the start of `text` to the end of its source line, which finds it in the line of the
+   * document (`line.length - textFromLineEnd`), whatever precedes the fence content (an indent, `> `).
+   */
+  textFromLineEnd: number;
+}
+
+/** A participant (or actor) of the diagram: declared, or created by an arrow or a note. */
+export interface SequenceParticipant {
+  /** Its id, which the arrows use. */
+  id: string;
+  /** The name drawn for it: after `as` (or the `alias` of its metadata), else its id; normalized (`normalizeLabel`). */
+  display: string;
+  /** 0-based line of the declaration that names it, or of the first arrow or note that creates it. */
+  line: number;
+  /** true when a `participant` / `actor` line declares it. */
+  declared: boolean;
 }
 
 export interface SequenceNote {
@@ -80,6 +107,8 @@ export interface SequenceStartNumber {
 
 export interface ParsedSequence {
   messages: SequenceMessage[];
+  /** In the order of their first appearance. */
+  participants: SequenceParticipant[];
   notes: SequenceNote[];
   /** In source order; a name may be defined more than once, of which the first is used. */
   anchors: SequenceAnchor[];
@@ -127,8 +156,41 @@ export const ANCHOR_RE = /^\s*%%\s*@anchor\s+(.+?)\s*$/;
 
 export const GOTO_RE = /^\s*%%\s*@goto\s+(.+?)\s*$/;
 
+/** A declaration of a participant: `participant A`, `actor A as Alice`, `create participant A`, `participant A@{`. */
+const PARTICIPANT_RE = /^\s*(?:create\s+)?(?:participant|actor)\s+(.+?)\s*$/i;
+const PARTICIPANT_ALIAS_RE = /^(.+?)\s+as\s+(.*)$/i;
+/**
+ * The `alias` of the metadata of a participant (`@{ "type": "actor", "alias": "Name" }`, or `alias: Name` on its own line),
+ * read as YAML as Mermaid reads it.
+ */
+function metadataAliasOf(metadata: string): string | undefined {
+  const content = metadata.trim();
+  let doc: unknown;
+  try {
+    doc = load(content.includes('\n') ? `${content}\n` : `{\n${content}\n}`, { schema: JSON_SCHEMA });
+  } catch {
+    return undefined;
+  }
+  const alias = typeof doc === 'object' && doc !== null ? (doc as { alias?: unknown }).alias : undefined;
+  return alias ? String(alias) : undefined;
+}
+
+/**
+ * The name drawn for a participant `id`: after `as`, or the `alias` of its metadata when it has no `as` or one that is its
+ * id (as in Mermaid); '' when it has neither.
+ */
+function participantDisplay(id: string, as: string | undefined, metadata: string | undefined): string {
+  const described = normalizeLabel(as ?? '');
+  const alias = metadata === undefined ? undefined : metadataAliasOf(metadata);
+  const aliased = alias === undefined ? '' : normalizeLabel(alias);
+  return aliased && (!described || described === normalizeLabel(id)) ? aliased : described;
+}
+
+/** The `as` after the metadata of a participant: `} as Name`. */
+const AFTER_METADATA_AS_RE = /^\s+as\s+(.*)$/i;
+
 /** A note: `Note over A: text`, `Note right of A: text`, `Note over A,B: text`. */
-const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+[^:]+:(.*)$/i;
+const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):(.*)$/i;
 
 /** The lines that open a block (ended by `end`), and those that start another section of one, with their condition. */
 const BLOCK_OPEN_RE = /^\s*(alt|opt|loop|par|par_over|critical|break|rect|box)(?:\s+(.*?))?\s*$/i;
@@ -165,8 +227,14 @@ const AUTONUMBER_RE = new RegExp(`^\\s*autonumber(?:\\s+(off)|\\s+${NUM}(?:\\s+$
 /** The start number of an `autonumber <start>` line, with what precedes it. */
 const AUTONUMBER_START_RE = new RegExp(`^(\\s*autonumber\\s+)${NUM}`, 'i');
 
+/** The metadata of a participant (`@{ … }`) on the line of its statement: all of it, or the start of a block (`open`). */
+interface Metadata {
+  text: string;
+  open: boolean;
+}
+
 /** The statements of one line, preserving the source offsets and Mermaid entity codes such as `#59;`. */
-function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ text: string; offset: number }> {
+function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ text: string; offset: number; metadata?: Metadata }> {
   const delimiter = /#\w+;|[;#%]/g;
   const block = /\s*(?:(?:create\s+)?(?:participant|actor)\s+[^<>:,;@\s]+\s*@\{|accDescr\s*\{)/iy;
   const textLine = /\s*(?:accTitle|accDescr)\s*:/iy;
@@ -188,15 +256,17 @@ function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ t
     }
     block.lastIndex = offset;
     let scanFrom = offset;
+    let metadata: Metadata | undefined;
     const opensBlock = block.test(line);
     const contentStart = block.lastIndex;
     if (opensBlock) {
       const close = line.indexOf('}', contentStart);
       if (close < 0) {
         state.inBlock = true;
-        yield { text: line.slice(offset, contentStart), offset };
+        yield { text: line.slice(offset, contentStart), offset, metadata: { text: line.slice(contentStart), open: true } };
         return;
       }
+      metadata = { text: line.slice(contentStart, close), open: false };
       scanFrom = close + 1;
     }
     delimiter.lastIndex = scanFrom;
@@ -215,11 +285,13 @@ function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ t
         }
       }
     }
-    const text = line.slice(offset, opensBlock ? contentStart : match?.index);
+    // A participant with metadata: up to its `@{`, and the `as Name` that follows its `}`.
+    const afterBlock = opensBlock ? line.slice(scanFrom, match?.index) : '';
+    const text = opensBlock ? line.slice(offset, contentStart) + (AFTER_METADATA_AS_RE.test(afterBlock) ? afterBlock : '') : line.slice(offset, match?.index);
     if (text.trim()) {
       // A hash-prefixed arrow label can be the text of a linked heading.
       const hashLabel = match?.[0] === '#' && MESSAGE_RE.exec(text)?.[4].trim() === '';
-      yield { text: hashLabel ? line.slice(offset) : text, offset };
+      yield { text: hashLabel ? line.slice(offset) : text, offset, ...(metadata !== undefined ? { metadata } : {}) };
     }
     if (match?.[0] !== ';') {
       return;
@@ -276,6 +348,15 @@ export function isSequenceDiagram(source: string): boolean {
  */
 export function parseSequence(source: string, firstLine: number): ParsedSequence {
   const messages: SequenceMessage[] = [];
+  const participants = new Map<string, SequenceParticipant>();
+  /** The participant whose metadata block (`@{`) runs on the next lines, with the text of it so far. */
+  let openMetadata: { participant: SequenceParticipant; line: number; text: string } | undefined;
+  /** A participant created by an arrow or a note, unless it is known. */
+  const implicitParticipant = (id: string, line: number): void => {
+    if (id !== '' && !participants.has(id)) {
+      participants.set(id, { id, display: normalizeLabel(id), line, declared: false });
+    }
+  };
   let markerLine: number | undefined;
   let legacyMarkerLine: number | undefined;
   let pendingRef: { text: string; line: number; pair: boolean } | undefined;
@@ -339,10 +420,13 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   let pendingRestart = false;
   let restartsNumbers = false;
 
-  const readStatement = (raw: string, line: number, fromLineEnd: number): void => {
+  const readStatement = (raw: string, line: number, fromLineEnd: number, metadata?: Metadata): void => {
     const note = NOTE_RE.exec(raw);
     if (note) {
-      const text = note[1].trim();
+      for (const id of note[1].split(',')) {
+        implicitParticipant(id.trim(), line);
+      }
+      const text = note[2].trim();
       const entry: SequenceNote = { index: notes.length, line, text };
       // A `%% @goto` makes it a jump, even when its text is only a label.
       const name = pendingAnchor?.name ?? (pendingGoto ? undefined : labelOfNote(text));
@@ -404,6 +488,26 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       numbering = autonumber[1] === undefined;
       return;
     }
+    const declaration = PARTICIPANT_RE.exec(raw);
+    if (declaration) {
+      // The id of a participant with metadata ends before its `@{`, and its `as` follows the `}`.
+      const written = metadata ? declaration[1].replace(/\s*@\{\s*/, ' ').trim() : declaration[1];
+      const alias = PARTICIPANT_ALIAS_RE.exec(written);
+      const id = (alias?.[1] ?? written).trim();
+      if (id !== '') {
+        const previous = participants.get(id);
+        const display = participantDisplay(id, alias?.[2], metadata?.open ? undefined : metadata?.text);
+        // An unaliased redeclaration leaves the previously declared display name in place, as in Mermaid.
+        const participant: SequenceParticipant = !display && previous?.declared
+          ? previous
+          : { id, display: display || normalizeLabel(id), line, declared: true };
+        participants.set(id, participant);
+        if (metadata?.open) {
+          openMetadata = { participant, line, text: metadata.text };
+        }
+      }
+      return;
+    }
     if (NON_MESSAGE_KEYWORDS.test(raw)) {
       return;
     }
@@ -411,7 +515,14 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (!m) {
       return;
     }
-    const message: SequenceMessage = { index: messages.length, line, text: m[4].trim() };
+    const from = m[1].trim();
+    const to = m[3].trim();
+    const label = m[4];
+    // The label runs to the end of the statement.
+    const labelStart = raw.length - label.length + (label.length - label.trimStart().length);
+    const message: SequenceMessage = { index: messages.length, line, text: label.trim(), from, to, textFromLineEnd: fromLineEnd - labelStart };
+    implicitParticipant(from, line);
+    implicitParticipant(to, line);
     if (messages.at(-1)?.line === line) {
       message.refable = false;
     }
@@ -426,8 +537,6 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       nextNumber = next;
     }
     sequenceIndex = next;
-    const from = m[1].trim();
-    const to = m[3].trim();
     // An arrow consumes the latest matching call even if it has a directive of its own.
     for (let i = calls.length - 1; i >= 0; i--) {
       const call = calls[i];
@@ -459,6 +568,23 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (i < start) {
       return;
     }
+    if (state.inBlock && openMetadata) {
+      // A line of the metadata of a participant, up to the end of its block.
+      const close = raw.indexOf('}');
+      openMetadata.text += `\n${close < 0 ? raw : raw.slice(0, close)}`;
+      if (close >= 0) {
+        // The block ends here, possibly followed by `as Name` up to the end of the statement.
+        const { participant, line, text } = openMetadata;
+        const rest = statementsOf(raw.slice(close + 1), { inBlock: false }).next().value;
+        const as = rest?.offset === 0 ? AFTER_METADATA_AS_RE.exec(rest.text)?.[1] : undefined;
+        const display = participantDisplay(participant.id, as, text);
+        if (display) {
+          participant.display = display;
+          participant.line = line;
+        }
+        openMetadata = undefined;
+      }
+    }
     if (!state.inBlock) {
       if (LINK_HEADINGS_RE.test(raw)) {
         markerLine ??= firstLine + i;
@@ -487,8 +613,11 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
         return;
       }
     }
-    for (const { text, offset } of statementsOf(raw, state)) {
-      readStatement(text, firstLine + i, raw.length - offset);
+    for (const { text, offset, metadata } of statementsOf(raw, state)) {
+      readStatement(text, firstLine + i, raw.length - offset, metadata);
+    }
+    if (!state.inBlock) {
+      openMetadata = undefined;
     }
   });
   dropPending(false, false);
@@ -508,7 +637,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     }
   }
 
-  const parsed: ParsedSequence = { messages, notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
+  const parsed: ParsedSequence = { messages, participants: [...participants.values()], notes, anchors, strayDirectives, markerLine, legacyMarkerLine };
   if (pendingRef?.pair) {
     parsed.unusedRefPair = { line: pendingRef.line, ref: pendingRef.text };
   }
