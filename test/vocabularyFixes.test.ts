@@ -154,6 +154,14 @@ describe('vocabularyFixesByLine', () => {
     expect(fixesAt(source, 3)).toEqual([]);
   });
 
+  it('replaces an alias that contains a name, and not a name written as a label', () => {
+    const terms = parseRulesConfig({ rules: { vocabulary: { terms: [{ name: '注文API', aliases: ['旧注文API'] }, { name: 'Stock System', aliases: ['Stock'] }] } } }, '.mdddrc.json');
+    const source = doc('```mermaid', 'sequenceDiagram', '  A->>B: Stock<br/>System', '```', '', '## 旧注文APIの廃止');
+    const [fix] = vocabularyFixesByLine(md, source, [5], terms).get(5) ?? [];
+    expect(applyFix(source, fix).split('\n')[5]).toBe('## 注文APIの廃止');
+    expect(vocabularyFixesByLine(md, source, [2], terms).size).toBe(0);
+  });
+
   it('gives nothing without a vocabulary', () => {
     expect(vocabularyFixesByLine(md, linked, [5], undefined).size).toBe(0);
     expect(vocabularyFixesByLine(md, linked, [5], parseRulesConfig({}, '.mdddrc.json')).size).toBe(0);

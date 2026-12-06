@@ -13,7 +13,7 @@ import { frontMatterValues } from '../markdown/markdownExtras';
 import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableColumnNames, tableOptionsOf, type Cell } from '../markdown/tables';
 import { traceabilityOf } from '../markdown/traceability';
 import { parseSequence, stripStepNumber } from '../diagrams/sequence';
-import { aliasOccurrences, vocabularyOf, type Vocabulary } from './vocabulary';
+import { aliasOccurrences, termOfLabel, vocabularyOf, type Vocabulary } from './vocabulary';
 import { appliedRuleSets, CONFIG_RULE, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type Severity, type TableRule } from './config';
 
 /** A text the patterns are matched with: a line of a paragraph, a cell of a table or a heading. */
@@ -287,13 +287,15 @@ function checkVocabulary(tokens: Token[], headings: Heading[], vocabulary: Vocab
   };
   for (const token of tokens.filter((token) => diagramKind(token) === 'sequence')) {
     const { participants, messages } = parseSequence(token.content, (token.map?.[0] ?? 0) + 1);
-    for (const { display, line } of participants.filter((participant) => !vocabulary.names.has(participant.display))) {
-      const name = vocabulary.nameOf.get(display);
-      report(
-        line,
-        'vocabulary.participant',
-        name === undefined ? t('Participant "{0}" is not a name of the vocabulary.', display) : t('Participant "{0}" is an alias of "{1}": name it "{1}".', display, name),
-      );
+    for (const { display, line } of participants) {
+      const term = termOfLabel(display, vocabulary);
+      if (!term?.isName) {
+        report(
+          line,
+          'vocabulary.participant',
+          term === undefined ? t('Participant "{0}" is not a name of the vocabulary.', display) : t('Participant "{0}" is an alias of "{1}": name it "{1}".', display, term.name),
+        );
+      }
     }
     for (const message of messages) {
       aliases(message.line, message.text);

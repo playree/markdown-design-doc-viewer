@@ -6,6 +6,7 @@
  * Also the notes that label a place of the diagram (`Note over A: Ⓒ`, `else Ⓒ Error`, `%% @anchor`) and the notes that
  * jump to such a label (`Note over A: … → Ⓒ`, `%% @goto`).
  */
+import { JSON_SCHEMA, load } from 'js-yaml';
 
 /** An item of a diagram that can be linked to a heading: an arrow of a sequence diagram, or a node of the other diagrams. */
 export interface DiagramItem {
@@ -158,23 +159,35 @@ export const GOTO_RE = /^\s*%%\s*@goto\s+(.+?)\s*$/;
 /** A declaration of a participant: `participant A`, `actor A as Alice`, `create participant A`, `participant A@{`. */
 const PARTICIPANT_RE = /^\s*(?:create\s+)?(?:participant|actor)\s+(.+?)\s*$/i;
 const PARTICIPANT_ALIAS_RE = /^(.+?)\s+as\s+(.*)$/i;
-/** The `alias` of the metadata of a participant (`@{ "type": "actor", "alias": "Name" }`, or `alias: Name` on its own line). */
-const METADATA_ALIAS_RE = /(^|[{,\n])(\s*)(["']?)alias\3\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([^,}\n]+))/g;
-const QUOTED_RE = /"(?:[^"\\]|\\.)*"|'[^']*'/g;
-
-/** The `alias` key of the metadata of a participant, not a text inside the quoted value of another key. */
+/**
+ * The `alias` of the metadata of a participant (`@{ "type": "actor", "alias": "Name" }`, or `alias: Name` on its own line),
+ * read as YAML as Mermaid reads it.
+ */
 function metadataAliasOf(metadata: string): string | undefined {
-  const quoted = [...metadata.matchAll(QUOTED_RE)].map((m) => [m.index, m.index + m[0].length]);
-  const inQuotes = (i: number): boolean => quoted.some(([start, end]) => i > start && i < end);
-  for (const m of metadata.matchAll(METADATA_ALIAS_RE)) {
-    const separator = m.index;
-    const key = m.index + m[1].length + m[2].length;
-    if (!(m[1] !== '' && inQuotes(separator)) && !inQuotes(key)) {
-      return (m[4]?.replace(/\\(.)/g, '$1') ?? m[5] ?? m[6]).trim();
-    }
+  const content = metadata.trim();
+  let doc: unknown;
+  try {
+    doc = load(content.includes('\n') ? `${content}\n` : `{\n${content}\n}`, { schema: JSON_SCHEMA });
+  } catch {
+    return undefined;
   }
-  return undefined;
+  const alias = typeof doc === 'object' && doc !== null ? (doc as { alias?: unknown }).alias : undefined;
+  return alias ? String(alias) : undefined;
 }
+
+/**
+ * The name drawn for a participant `id`: after `as`, or the `alias` of its metadata when it has no `as` or one that is its
+ * id (as in Mermaid); '' when it has neither.
+ */
+function participantDisplay(id: string, as: string | undefined, metadata: string | undefined): string {
+  const described = normalizeLabel(as ?? '');
+  const alias = metadata === undefined ? undefined : metadataAliasOf(metadata);
+  const aliased = alias === undefined ? '' : normalizeLabel(alias);
+  return aliased && (!described || described === normalizeLabel(id)) ? aliased : described;
+}
+
+/** The `as` after the metadata of a participant: `} as Name`. */
+const AFTER_METADATA_AS_RE = /^\s+as\s+(.*)$/i;
 
 /** A note: `Note over A: text`, `Note right of A: text`, `Note over A,B: text`. */
 const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):(.*)$/i;
@@ -272,7 +285,9 @@ function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ t
         }
       }
     }
-    const text = line.slice(offset, opensBlock ? contentStart : match?.index);
+    // A participant with metadata: up to its `@{`, and the `as Name` that follows its `}`.
+    const afterBlock = opensBlock ? line.slice(scanFrom, match?.index) : '';
+    const text = opensBlock ? line.slice(offset, contentStart) + (AFTER_METADATA_AS_RE.test(afterBlock) ? afterBlock : '') : line.slice(offset, match?.index);
     if (text.trim()) {
       // A hash-prefixed arrow label can be the text of a linked heading.
       const hashLabel = match?.[0] === '#' && MESSAGE_RE.exec(text)?.[4].trim() === '';
@@ -336,14 +351,6 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   const participants = new Map<string, SequenceParticipant>();
   /** The participant whose metadata block (`@{`) runs on the next lines, with the text of it so far. */
   let openMetadata: { participant: SequenceParticipant; line: number; text: string } | undefined;
-  const metadataAlias = (participant: SequenceParticipant, line: number, metadata: string): void => {
-    const alias = metadataAliasOf(metadata);
-    const display = alias && normalizeLabel(alias);
-    if (display) {
-      participant.display = display;
-      participant.line = line;
-    }
-  };
   /** A participant created by an arrow or a note, unless it is known. */
   const implicitParticipant = (id: string, line: number): void => {
     if (id !== '' && !participants.has(id)) {
@@ -483,13 +490,13 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     }
     const declaration = PARTICIPANT_RE.exec(raw);
     if (declaration) {
-      // The id of a participant with metadata ends before its `@{`.
-      const written = declaration[1].replace(/\s*@\{$/, '');
+      // The id of a participant with metadata ends before its `@{`, and its `as` follows the `}`.
+      const written = metadata ? declaration[1].replace(/\s*@\{\s*/, ' ').trim() : declaration[1];
       const alias = PARTICIPANT_ALIAS_RE.exec(written);
       const id = (alias?.[1] ?? written).trim();
       if (id !== '') {
         const previous = participants.get(id);
-        const display = normalizeLabel(alias?.[2] ?? '');
+        const display = participantDisplay(id, alias?.[2], metadata?.open ? undefined : metadata?.text);
         // An unaliased redeclaration leaves the previously declared display name in place, as in Mermaid.
         const participant: SequenceParticipant = !display && previous?.declared
           ? previous
@@ -497,8 +504,6 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
         participants.set(id, participant);
         if (metadata?.open) {
           openMetadata = { participant, line, text: metadata.text };
-        } else if (metadata) {
-          metadataAlias(participant, line, metadata.text);
         }
       }
       return;
@@ -568,7 +573,16 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       const close = raw.indexOf('}');
       openMetadata.text += `\n${close < 0 ? raw : raw.slice(0, close)}`;
       if (close >= 0) {
-        metadataAlias(openMetadata.participant, openMetadata.line, openMetadata.text);
+        // The block ends here, possibly followed by `as Name` up to the end of the statement.
+        const { participant, line, text } = openMetadata;
+        const rest = statementsOf(raw.slice(close + 1), { inBlock: false }).next().value;
+        const as = rest?.offset === 0 ? AFTER_METADATA_AS_RE.exec(rest.text)?.[1] : undefined;
+        const display = participantDisplay(participant.id, as, text);
+        if (display) {
+          participant.display = display;
+          participant.line = line;
+        }
+        openMetadata = undefined;
       }
     }
     if (!state.inBlock) {

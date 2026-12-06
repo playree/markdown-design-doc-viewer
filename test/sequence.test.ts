@@ -393,9 +393,10 @@ describe('parseSequence participants and arrows', () => {
       '  participant DB',
       '  create participant Mail as メール送信',
       '  participant S@{ "type": "database", "description": "x, alias: 旧名", "alias": "在庫\\"DB\\"" }',
+      // Mermaid trims the block and reads it as YAML, so its lines are not indented.
       '  participant M@{',
-      '    type: queue',
-      '    alias: 通知キュー',
+      'type: queue',
+      'alias: 通知キュー',
       '  }',
       '  U->>api: 注文',
       '  api->>Stock: 照会',
@@ -410,6 +411,29 @@ describe('parseSequence participants and arrows', () => {
       { id: 'M', display: '通知キュー', line: 16, declared: true },
       // Declared after the arrow that created it: named by the declaration.
       { id: 'Stock', display: '在庫システム', line: 22, declared: true },
+    ]);
+  });
+
+  it('reads the metadata of a participant as Mermaid does: as YAML, after an `as` that is not its id', () => {
+    const { participants } = parseSequence([
+      'sequenceDiagram',
+      '  participant A@{ "alias": "\\u5229\\u7528\\u8005" }',
+      '  participant B@{ "type": "boundary" } as Public API',
+      '  participant C@{ "alias": "別名" } as C',
+      '  participant D@{ "alias": "別名" } as 表示名',
+      '  participant E@{',
+      'type: queue',
+      '  } as 通知',
+      '  participant F@{ alias: [broken }',
+      // A description that closes a block on the line of its end is not metadata of the participant.
+      '  participant G@{',
+      'type: queue',
+      '}; accDescr {',
+      'alias: Wrong',
+      '}',
+    ].join('\n'), 0);
+    expect(participants.map(({ id, display }) => [id, display])).toEqual([
+      ['A', '利用者'], ['B', 'Public API'], ['C', '別名'], ['D', '表示名'], ['E', '通知'], ['F', 'F'], ['G', 'G'],
     ]);
   });
 
