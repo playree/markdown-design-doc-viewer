@@ -51,8 +51,11 @@ export function compilePattern(source: string): RulePattern | { error: string } 
         const end = matcher.end(group);
         if (delimited || (!WORD_CHAR.test(text[index - 1] ?? '') && !WORD_CHAR.test(text[end] ?? ''))) {
           matches.push({ index, text: text.slice(index, end) });
+          from = end > index ? end : index + 1;
+        } else {
+          // A match refused by the filter: the next one can start in it.
+          from = index + 1;
         }
-        from = end > index ? end : index + 1;
       }
       return matches;
     },

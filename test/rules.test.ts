@@ -603,6 +603,9 @@ describe('error code rules', () => {
     const quoted = { rules: { errorCodes: { ...codes.rules.errorCodes, pattern: '\\QE10001' } } };
     expect(rulesOf(doc('XE10001 E10001', '', ...table('| E10001 | 残高不足 |')), quoted)).toEqual([]);
     expect(rulesOf(doc('XE10001', '', ...table('| E10001 | 残高不足 |')), quoted)).toEqual(['error-code.unused']);
+    // A match it refuses does not hide one in it.
+    const dashes = { rules: { errorCodes: { pattern: '\\Q--', table: { kind: 'エラーコード', column: 'コード' } } } };
+    expect(check(doc('X---', '', ...table('| -- | 区切り |')), dashes)).toEqual([]);
   });
 
   it('does not count a code after a hash on the line of a block, a Mermaid comment', () => {
