@@ -232,6 +232,7 @@ const BLOCK_SECTION_RE = /^\s*(else|and|option)(?:\s+(.*?))?\s*$/i;
 const BLOCK_END_RE = /^\s*end\s*$/i;
 /** Blocks whose condition is not a text of a section (a color, a group of participants). */
 const UNLABELED_BLOCKS = new Set(['rect', 'box']);
+export const hasSequenceCondition = (keyword: string): boolean => !UNLABELED_BLOCKS.has(keyword.toLowerCase());
 
 /** The circled letters that label places of a diagram without a directive: `Ⓐ`–`Ⓩ`, `ⓐ`–`ⓩ`. */
 const LABEL_CHARS = '\u24B6-\u24E9';
@@ -436,7 +437,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   /** Adds the label of a section that starts on `line`, if it has one. */
   const sectionLabel = (keyword: string, condition: string | undefined, line: number): void => {
     // mermaid draws no condition for a section without one, which then cannot be found in its drawing.
-    const labeled = !UNLABELED_BLOCKS.has(keyword.toLowerCase()) && condition !== undefined && condition !== '';
+    const labeled = hasSequenceCondition(keyword) && condition !== undefined && condition !== '';
     dropPending(labeled, false);
     if (!labeled) {
       return;

@@ -5,8 +5,8 @@
  */
 import type { Token } from 'markdown-it';
 import type { Translate } from '../shared/l10n';
-import { diagramKind } from '../markdown/linker';
-import { parseSequence } from '../diagrams/sequence';
+import { diagramKind, isMermaidFence } from '../markdown/linker';
+import { hasSequenceCondition, parseSequence, type SequenceBlock } from '../diagrams/sequence';
 import type { ErrorCodeRule, RuleSet } from './config';
 import type { RulePattern } from './regex';
 
@@ -65,24 +65,48 @@ export function checkErrorCodes(
   if (!pattern) {
     return;
   }
-  const has = (text: string): boolean => codesIn(text, pattern).length > 0;
-
-  const used: CodeText[] = [...texts];
+  const used: CodeText[] | undefined = definitions && rule.table ? [...texts] : undefined;
   for (const token of tokens) {
-    if (token.type === 'fence' || token.type === 'code_block') {
-      const first = (token.map?.[0] ?? 0) + (token.type === 'fence' ? 1 : 0);
-      token.content.split('\n').forEach((text, k) => used.push({ line: first + k, text }));
+    if (token.type !== 'fence' && token.type !== 'code_block') {
+      continue;
     }
+    const first = (token.map?.[0] ?? 0) + (token.type === 'fence' ? 1 : 0);
     if (diagramKind(token) !== 'sequence') {
+      if (used) {
+        const mermaid = isMermaidFence(token);
+        token.content.split('\n').forEach((text, k) => {
+          if (!mermaid || !text.trimStart().startsWith('%%')) {
+            used.push({ line: first + k, text });
+          }
+        });
+      }
       continue;
     }
     // Each break needs a code of its own: in its condition, or in a condition, an arrow or a note in it, not in a break
     // nested in it.
-    const { blocks, messages, notes } = parseSequence(token.content, (token.map?.[0] ?? 0) + 1);
+    const { blocks, messages, notes, participants } = parseSequence(token.content, first);
     const breaks = blocks.filter((block) => block.kind === 'break');
-    // The innermost break of each arrow and note: a nested block comes after the block it is in.
-    const messageBreak = new Map<number, (typeof breaks)[number]>();
-    const noteBreak = new Map<number, (typeof breaks)[number]>();
+    const coded = new Set<SequenceBlock>();
+    const checkText = (source: CodeText, owner?: SequenceBlock): void => {
+      used?.push(source);
+      if (owner && codesIn(source.text, pattern).length > 0) {
+        coded.add(owner);
+      }
+    };
+    // Nested blocks follow their parents. Remember the innermost break for each condition, arrow and note.
+    const blockBreaks: (SequenceBlock | undefined)[] = [];
+    const messageBreak = new Map<number, SequenceBlock>();
+    const noteBreak = new Map<number, SequenceBlock>();
+    for (const block of blocks) {
+      const owner = block.kind === 'break' ? block : block.parent === undefined ? undefined : blockBreaks[block.parent];
+      blockBreaks.push(owner);
+      if (hasSequenceCondition(block.kind)) {
+        checkText({ line: block.line, text: block.condition }, owner);
+        for (const section of block.sections) {
+          checkText({ line: section.line, text: section.condition }, owner);
+        }
+      }
+    }
     for (const block of breaks) {
       for (let i = block.firstMessage; i < block.endMessage; i++) {
         messageBreak.set(i, block);
@@ -91,35 +115,22 @@ export function checkErrorCodes(
         noteBreak.set(i, block);
       }
     }
-    const coded = new Set(breaks.filter((block) => has(block.condition)));
-    // The conditions of the other blocks (and of their sections) in a break count for the innermost break around them.
-    for (const block of blocks.filter((block) => block.kind !== 'break')) {
-      let parent = block.parent;
-      while (parent !== undefined && blocks[parent].kind !== 'break') {
-        parent = blocks[parent].parent;
-      }
-      if (parent !== undefined && [block.condition, ...block.sections.map((section) => section.condition)].some(has)) {
-        coded.add(blocks[parent]);
+    messages.forEach((message, i) => checkText(message, messageBreak.get(i)));
+    notes.forEach((note, i) => checkText(note, noteBreak.get(i)));
+    if (used) {
+      for (const { line, id, display } of participants) {
+        used.push({ line, text: id });
+        if (display !== id) {
+          used.push({ line, text: display });
+        }
       }
     }
-    messages.forEach((message, i) => {
-      const block = messageBreak.get(i);
-      if (block && has(message.text)) {
-        coded.add(block);
-      }
-    });
-    notes.forEach((note, i) => {
-      const block = noteBreak.get(i);
-      if (block && has(note.text)) {
-        coded.add(block);
-      }
-    });
     for (const block of breaks.filter((block) => !coded.has(block))) {
       report(block.line, 'error-code.break', t('The break has no error code (matching {0}) in its condition, nor in a condition, an arrow or a note in it.', pattern.source));
     }
   }
 
-  if (!definitions || !rule.table) {
+  if (!used || !definitions || !rule.table) {
     return;
   }
   const { kind } = rule.table;

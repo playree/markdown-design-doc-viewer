@@ -615,6 +615,69 @@ describe('error code rules', () => {
     expect(check(source, codes)).toEqual([[11, 'error-code.undefined', 'The error code "E10003" is not in the tables of kind "エラーコード".']]);
   });
 
+  it('checks anchored patterns against the conditions, arrows and notes of sequence diagrams', () => {
+    const source = doc(
+      sequence(
+        '  participant A as E10005',
+        '  break E10001',
+        '    A-->>B: 失敗',
+        '  end',
+        '  break 失敗',
+        '    alt 一時的',
+        '      B-->>A: E10002',
+        '    else E10003',
+        '      Note over A: E10004',
+        '    end',
+        '  end',
+        '  A->>B: E19999',
+      ),
+      '',
+      ...table('| E10001 | a |', '| E10002 | b |', '| E10003 | c |', '| E10004 | d |', '| E10005 | e |'),
+    );
+    const anchored = { rules: { errorCodes: { ...codes.rules.errorCodes, pattern: '^E\\d{5}$' } } };
+    expect(check(source, anchored)).toEqual([[13, 'error-code.undefined', 'The error code "E19999" is not in the tables of kind "エラーコード".']]);
+  });
+
+  it('skips Mermaid comment lines while checking code blocks and other diagrams', () => {
+    const source = doc(
+      sequence('  A->>B: 確認', '  %% 旧コード E10001 E19999'),
+      '',
+      '```mermaid',
+      'flowchart TD',
+      '  %% 旧コード E19998',
+      '  A[E10002] --> B',
+      '```',
+      '',
+      '```text',
+      '%% E10003',
+      '```',
+      '',
+      ...table('| E10001 | a |', '| E10002 | b |', '| E10003 | c |'),
+    );
+    expect(check(source, codes)).toEqual([[19, 'error-code.unused', 'The error code "E10001" is not used in the document.']]);
+  });
+
+  it('excludes rect colors from code checks but counts the arrows inside a rect', () => {
+    const source = doc(
+      sequence(
+        '  break 残高不足; rect #E10001',
+        '    B-->>A: 失敗',
+        '  end; end',
+        '  break 中止',
+        '    rect #E19999',
+        '      B-->>A: E10002',
+        '    end',
+        '  end',
+      ),
+      '',
+      ...table('| E10001 | a |', '| E10002 | b |'),
+    );
+    expect(check(source, codes)).toEqual([
+      [2, 'error-code.break', expect.stringContaining('The break has no error code')],
+      [15, 'error-code.unused', 'The error code "E10001" is not used in the document.'],
+    ]);
+  });
+
   it('checks only the breaks of a document without a table of the kind', () => {
     const source = doc('E19999 を返す。', '', sequence('  break 失敗', '  end'));
     expect(rulesOf(source, codes)).toEqual(['error-code.break']);
