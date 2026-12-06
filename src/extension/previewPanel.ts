@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { resolveDocumentPath, WireframeWatcher, type DocumentAnalyzer } from './documentFiles';
+import { readComparedFile, resolveDocumentPath, WireframeWatcher, type DocumentAnalyzer } from './documentFiles';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type PreviewTheme, type ToWebview, type WebviewState } from '../shared/protocol';
 import { isExternalUrl, safeDecode, SCHEME_RE } from '../export/exportPage';
 import { renderDiff } from '../diff/diffRender';
@@ -251,14 +251,19 @@ export class PreviewManager implements vscode.Disposable {
   }
 }
 
-/** A revision the preview compares its document with. */
+/** A revision of the document, or another file, the preview compares its document with. */
 export interface Comparison {
   /** What it is compared with, for the preview (translated). */
   label: string;
-  /** What it is compared with, for the exported HTML (translated): its date, which tells more to its readers than its commit. */
+  /**
+   * What it is compared with, for the exported HTML (translated): the date of a revision, which tells more to its
+   * readers than its commit, or the name of a file.
+   */
   exportLabel: string;
-  /** The content of the document in the revision. */
+  /** The content of the document in the revision, or of the file. */
   source: string;
+  /** The file compared with, if not a revision: followed, its content (`source`) is read again when it changes. */
+  file?: vscode.Uri;
 }
 
 interface PreviewHost {
@@ -283,10 +288,14 @@ export class Preview {
     this.setClosed = reject;
   });
   private exportId = 0;
-  /** The revision whose differences are shown, if any. */
+  /** The revision or file whose differences are shown, if any. */
   private compared: Comparison | undefined;
+  /** The last reading of the file compared with, so that an earlier one that ends later does not replace it. */
+  private comparedReads = 0;
   /** Follows the files of the wireframes shown. */
   private readonly wireframeWatcher: WireframeWatcher;
+  /** Follows the file compared with (`Comparison.file`). */
+  private readonly comparedWatcher: WireframeWatcher;
   /** The last update, so that an earlier one that ends later (reading the wireframes) does not replace it. */
   private updates = 0;
   private readonly exports = new Map<number, { resolve: (body: string) => void; reject: (error: Error) => void }>();
@@ -303,6 +312,7 @@ export class Preview {
     private readonly host: PreviewHost,
   ) {
     this.wireframeWatcher = new WireframeWatcher(analyzer, () => this.scheduleUpdate());
+    this.comparedWatcher = new WireframeWatcher(analyzer, () => this.readCompared());
     const documentDir = vscode.Uri.joinPath(uri, '..');
     // A custom editor's tab is titled by VS Code after the document.
     if (kind === 'panel') {
@@ -337,6 +347,7 @@ export class Preview {
     clearTimeout(this.timer);
     this.listeners.dispose();
     this.wireframeWatcher.dispose();
+    this.comparedWatcher.dispose();
     const closed = new Error(vscode.l10n.t('The preview was closed.'));
     this.setClosed(closed);
     this.exports.forEach(({ reject }) => reject(closed));
@@ -348,7 +359,7 @@ export class Preview {
     return this.disposed;
   }
 
-  /** The revision whose differences are shown, if any (exported with the document). */
+  /** The revision or file whose differences are shown, if any (exported with the document). */
   get comparison(): Comparison | undefined {
     return this.compared;
   }
@@ -398,10 +409,33 @@ export class Preview {
     }
   }
 
-  /** Shows the differences of the document from a revision, or the document alone without. */
+  /** Shows the differences of the document from a revision or a file, or the document alone without. */
   compare(comparison: Comparison | undefined): Promise<void> {
     this.compared = comparison;
+    this.comparedReads++;
+    this.comparedWatcher.watch(new Set(comparison?.file ? [comparison.file.toString()] : []));
     return this.update();
+  }
+
+  /** Reads the file compared with again, after it changed, and shows the differences from it. */
+  private readCompared(): void {
+    const compared = this.compared;
+    if (!compared?.file) {
+      return;
+    }
+    const read = ++this.comparedReads;
+    readComparedFile(compared.file).then(
+      (source) => {
+        if (this.disposed || read !== this.comparedReads) {
+          return;
+        }
+        // Also for an export of the comparison (`comparison`).
+        compared.source = source;
+        this.scheduleUpdate();
+      },
+      // Deleted (or being written): compared with its last content.
+      () => undefined,
+    );
   }
 
   scheduleUpdate(): void {

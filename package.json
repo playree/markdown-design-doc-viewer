@@ -131,6 +131,12 @@
         "icon": "$(history)"
       },
       {
+        "command": "mdDesignDoc.compareWithFile",
+        "title": "%mdDesignDoc.compareWithFile.title%",
+        "category": "%category%",
+        "icon": "$(diff)"
+      },
+      {
         "command": "mdDesignDoc.showDesignDocs",
         "title": "%mdDesignDoc.showDesignDocs.title%",
         "category": "%category%",
@@ -211,6 +217,13 @@
         "priority": "option"
       }
     ],
+    "submenus": [
+      {
+        "id": "mdDesignDoc.compare",
+        "label": "%mdDesignDoc.compare.label%",
+        "icon": "$(history)"
+      }
+    ],
     "menus": {
       "editor/title": [
         {
@@ -244,9 +257,19 @@
           "group": "navigation"
         },
         {
-          "command": "mdDesignDoc.compareWithRevision",
+          "submenu": "mdDesignDoc.compare",
           "when": "activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'",
           "group": "navigation"
+        }
+      ],
+      "mdDesignDoc.compare": [
+        {
+          "command": "mdDesignDoc.compareWithRevision",
+          "group": "compare@1"
+        },
+        {
+          "command": "mdDesignDoc.compareWithFile",
+          "group": "compare@2"
         }
       ],
       "commandPalette": [
@@ -291,6 +314,10 @@
           "when": "editorLangId == markdown || activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'"
         },
         {
+          "command": "mdDesignDoc.compareWithFile",
+          "when": "editorLangId == markdown || activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'"
+        },
+        {
           "command": "mdDesignDoc.refreshDesignDocs",
           "when": "workspaceFolderCount > 0"
         },
@@ -322,6 +349,10 @@
         },
         {
           "command": "mdDesignDoc.compareWithRevision",
+          "when": "webviewId == 'mdDesignDoc.preview' || webviewId == 'mdDesignDoc.editor'"
+        },
+        {
+          "command": "mdDesignDoc.compareWithFile",
           "when": "webviewId == 'mdDesignDoc.preview' || webviewId == 'mdDesignDoc.editor'"
         }
       ],

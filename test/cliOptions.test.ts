@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, splitFill, UsageError } from '../src/cli/cliOptions';
+import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, splitFill, UsageError } from '../src/cli/cliOptions';
 
 const cwd = join(tmpdir(), 'work');
 
@@ -181,6 +181,12 @@ describe('parseCommandLine', () => {
     expect(parseCommandLine(['export', 'a.md'], cwd)).toMatchObject({ diffBase: undefined });
   });
 
+  it('reads the file to compare with', () => {
+    expect(parseCommandLine(['export', 'a.md', '--diff-with', 'old/a.md'], cwd)).toMatchObject({ diffWith: join(cwd, 'old', 'a.md') });
+    expect(parseCommandLine(['export', 'a.md', '--diff-with', 'b.md', '-o', 'out', '--index'], cwd)).toMatchObject({ diffWith: join(cwd, 'b.md'), index: true });
+    expect(parseCommandLine(['export', 'a.md'], cwd)).toMatchObject({ diffWith: undefined });
+  });
+
   it('leaves the details out with --no-details', () => {
     expect(parseCommandLine(['export', 'a.md', '--no-details'], cwd)).toMatchObject({ omitDetails: true, settings: { showDetails: false } });
   });
@@ -218,6 +224,10 @@ describe('parseCommandLine', () => {
     [['export', 'a.md', '--diff-base', ' ']],
     [['export', 'a.md', '--no-details', '--details']],
     [['export', 'a.md', '--no-details', '--diff-base', 'v1.0']],
+    [['export', 'a.md', '--diff-with', ' ']],
+    [['export', 'a.md', '--diff-with', 'b.md', '--diff-base', 'v1.0']],
+    [['export', 'a.md', '--diff-with', 'b.md', '--no-details']],
+    [['export', 'a.md', 'c.md', '--diff-with', 'b.md']],
     [['export', 'a.md', '--config', 'a.json', '--no-config']],
     [['export', 'a.md', '--config', ' ']],
   ])('rejects %j', (args) => {
@@ -258,6 +268,35 @@ describe('collectDocuments', () => {
 
   it('rejects a missing file', () => {
     expect(() => collectDocuments([join(dir, 'missing.md')])).toThrow(UsageError);
+  });
+});
+
+describe('readDiffWith', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'mdai-cli-diff-'));
+  afterAll(() => rmSync(dir, { recursive: true, force: true }));
+  const document = join(dir, 'a.md');
+  const other = join(dir, 'b.md');
+  writeFileSync(document, '# A\n');
+  writeFileSync(other, '\uFEFF# B\n');
+
+  it('reads the file without its BOM', () => {
+    expect(readDiffWith(other, [document], [document])).toBe('# B\n');
+  });
+
+  it('rejects a missing file and a folder', () => {
+    expect(() => readDiffWith(join(dir, 'missing.md'), [document], [document])).toThrow(UsageError);
+    expect(() => readDiffWith(dir, [document], [document])).toThrow(UsageError);
+  });
+
+  it('rejects a folder to export, even with one document', () => {
+    expect(() => readDiffWith(other, [dir], collectDocuments([dir]))).toThrow(UsageError);
+    const single = mkdtempSync(join(tmpdir(), 'mdai-cli-diff-single-'));
+    try {
+      writeFileSync(join(single, 'a.md'), '');
+      expect(() => readDiffWith(other, [single], collectDocuments([single]))).toThrow(UsageError);
+    } finally {
+      rmSync(single, { recursive: true, force: true });
+    }
   });
 });
 

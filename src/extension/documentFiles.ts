@@ -79,6 +79,16 @@ async function readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | u
   }
 }
 
+/**
+ * The text of a Markdown file a document is compared with: that of its editor when it is open (with the changes not
+ * saved yet), or else read in its encoding (`files.encoding`), without a BOM. Rejected when it cannot be read.
+ */
+export async function readComparedFile(uri: vscode.Uri): Promise<string> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  const text = open ? open.getText() : await vscode.workspace.decode(await vscode.workspace.fs.readFile(uri), { uri });
+  return text.replace(/^﻿/, '');
+}
+
 export interface DocumentWireframes {
   files: WireframeFiles;
   /** The files read (or that could not be read), by their URI: the wireframes change with them. */

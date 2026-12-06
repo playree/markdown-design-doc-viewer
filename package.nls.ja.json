@@ -12,6 +12,8 @@
   "mdDesignDoc.hideDetails.title": "詳細を隠す",
   "mdDesignDoc.toggleTheme.title": "プレビューのライト/ダークを切り替え",
   "mdDesignDoc.compareWithRevision.title": "設計書を Git の履歴と比較...",
+  "mdDesignDoc.compareWithFile.title": "設計書を別のファイルと比較...",
+  "mdDesignDoc.compare.label": "設計書を比較",
   "mdDesignDoc.showDesignDocs.title": "設計書一覧を開く",
   "mdDesignDoc.refreshDesignDocs.title": "設計書の一覧を最新の情報に更新",
   "mdDesignDoc.openDesignDocInEditor.title": "エディタで開く",
