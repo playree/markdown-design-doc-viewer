@@ -54,7 +54,8 @@ const unquote = (s: string): string => (/^(["']).*\1$/.test(s) ? s.slice(1, -1) 
 
 /** Drops a trailing ` # comment` from a value. A `#` inside quotes or without a space before it is part of the value. */
 function stripComment(s: string): string {
-  const quoted = /^(["'])(?:(?!\1).)*\1/.exec(s);
+  // With the escapes of its quotes: `''` in single quotes, `\"` in double quotes.
+  const quoted = /^(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*")/.exec(s);
   if (quoted) {
     return /^\s*(?:#.*)?$/.test(s.slice(quoted[0].length)) ? quoted[0] : s;
   }
@@ -62,15 +63,16 @@ function stripComment(s: string): string {
   return comment ? s.slice(0, comment.index).trimEnd() : s;
 }
 
-function flowListItemValue(item: string): string {
-  if (item.startsWith('"')) {
+/** A scalar value, with the escapes of its quotes decoded (`\"` in double quotes, `''` in single quotes). */
+function scalarValue(item: string): string {
+  if (/^".*"$/.test(item)) {
     try {
       return JSON.parse(item) as string;
     } catch {
       return unquote(item);
     }
   }
-  return item.startsWith("'") ? unquote(item).replace(/''/g, "'") : item;
+  return /^'.*'$/.test(item) ? item.slice(1, -1).replace(/''/g, "'") : item;
 }
 
 /** Reads a single-line list of scalar items, keeping delimiters and comment characters inside quotes. */
@@ -96,7 +98,7 @@ function flowListItems(source: string): string[] | undefined {
     } else if (i === start && (char === '"' || char === "'")) {
       quote = char;
     } else if (char === ',' || char === ']') {
-      const value = flowListItemValue(source.slice(start, i).trimEnd());
+      const value = scalarValue(source.slice(start, i).trimEnd());
       if (value !== '') {
         items.push(value);
       }
@@ -128,10 +130,10 @@ function readField({ rest: raw, lines: fieldLines }: FrontMatterField): { value:
     return { value: body.join(rest.startsWith('>') ? ' ' : '\n') };
   }
   if (rest === '' && body.length > 0 && body.every((l) => /^-(\s|$)/.test(l))) {
-    const items = body.map((l) => unquote(stripComment(l.slice(1).trim())));
+    const items = body.map((l) => scalarValue(stripComment(l.slice(1).trim())));
     return { value: items.join(', '), items };
   }
-  return { value: [unquote(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n') };
+  return { value: [scalarValue(rest), ...body].filter((l, i) => i > 0 || l !== '').join('\n') };
 }
 
 /**

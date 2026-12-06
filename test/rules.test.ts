@@ -157,6 +157,15 @@ describe('front matter rules', () => {
     expect(check(source, data)).toEqual([]);
     expect(matchedSchemaNames(config(data), md.parse(source, {}))).toEqual(['Review', 'Notes']);
   });
+
+  it('decodes the escapes of the quotes the same in a flow list, a block list and a single value', () => {
+    const rules = config({ schemas: [{ name: 'Ready', match: { status: "it's ready" } }, { name: 'Quoted', match: { status: 'say "go"' } }] });
+    const names = (frontMatter: string): string[] => matchedSchemaNames(rules, md.parse(`---\n${frontMatter}\n---\n# A`, {}));
+    expect(names("status: ['it''s ready']")).toEqual(['Ready']);
+    expect(names("status:\n  - 'it''s ready'\n  - \"say \\\"go\\\"\"")).toEqual(['Ready', 'Quoted']);
+    expect(names("status: 'it''s ready' # done")).toEqual(['Ready']);
+    expect(names('status: "say \\"go\\""')).toEqual(['Quoted']);
+  });
 });
 
 describe('chapter rules', () => {

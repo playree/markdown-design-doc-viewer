@@ -208,7 +208,7 @@
     },
     "tables": {
       "type": "object",
-      "description": "The columns of the tables of each kind (written before a table as <!-- table: kind=<name> -->): table.column, table.empty-cell. With tables in any rules that apply, a kind of none of them is warned of (table.kind).",
+      "description": "The columns of the tables of each kind (written before a table as <!-- table: kind=<name> -->): table.column, table.empty-cell. When the rules that apply give at least one kind, a kind of none of them is warned of (table.kind).",
       "additionalProperties": {
         "$ref": "#/$defs/table"
       }

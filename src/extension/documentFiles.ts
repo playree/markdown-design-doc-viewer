@@ -163,17 +163,29 @@ export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, sou
   return traceSources;
 }
 
+/** Whether two paths of local files are the same, without the case on Windows (a real path may differ in it). */
+function samePath(a: string, b: string): boolean {
+  return process.platform === 'win32' ? a.toLowerCase() === b.toLowerCase() : a === b;
+}
+
 /**
  * The candidates of the `.mdddrc.json` of `document`, the nearest first: from its folder up to its workspace folder
- * (only its folder outside the workspace, none when it is untitled). For a local file, whether it is in the workspace
- * folder is told by their real paths; the candidates keep the paths of the workspace, those of the editors of the files.
+ * (only its folder outside the workspace, none when it is untitled). For a local file, the folders are those of the
+ * real path of its folder (as the command line looks for them), under the path of the workspace folder, that of the
+ * editors of the files.
  */
 async function rulesConfigCandidates(document: vscode.Uri): Promise<vscode.Uri[]> {
-  const folder = vscode.Uri.joinPath(document, '..');
+  let folder = vscode.Uri.joinPath(document, '..');
   let workspace = vscode.workspace.getWorkspaceFolder(document)?.uri;
   if (workspace && document.scheme === 'file') {
     const [realFolder, realRoot] = await Promise.all([realUri(folder), realUri(workspace)]);
-    if (!realFolder || !realRoot || !isIn(realFolder, realRoot)) {
+    if (realFolder && realRoot && isIn(realFolder, realRoot)) {
+      // E.g. a link in the workspace folder to a folder of it: the folders above the one it leads to.
+      const real = posix.relative(realRoot.path, realFolder.path);
+      if (!samePath(real, posix.relative(workspace.path, folder.path))) {
+        folder = workspace.with({ path: posix.join(workspace.path, real) });
+      }
+    } else {
       workspace = undefined;
     }
   }
@@ -206,13 +218,16 @@ async function loadDocumentRules(
       // A symbolic link to another file is not read: its text could be shown in the messages.
       return { rules: unreadableRulesConfig(name, (t) => t('It cannot be read: {0}', t('Not a file named .mdddrc.json.'))), dependencies };
     }
-    const text = await read(uri);
+    // A link to the file of another folder: its changes and its editor are those of the file it leads to.
+    const file = real && !samePath(real.path, uri.path) ? real : uri;
+    dependencies.add(file.toString());
+    const text = await read(file);
     if (text !== undefined) {
       return { rules: parseRulesConfig(text, name), dependencies };
     }
     let reason: string | undefined;
     try {
-      await vscode.workspace.fs.readFile(uri);
+      await vscode.workspace.fs.readFile(file);
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
     }
@@ -271,8 +286,12 @@ export class DocumentAnalyzer implements vscode.Disposable {
         // Back to the file saved.
         this.changed(key);
       }),
-      // The files a wireframe may be read from (`embeddableFolders`) changed.
-      vscode.workspace.onDidChangeWorkspaceFolders(() => this.analyses.clear()),
+      // The files a wireframe may be read from (`embeddableFolders`) and the folders of the `.mdddrc.json` changed:
+      // the documents shown are analyzed again (their watchers follow at least one file, a candidate of the config).
+      vscode.workspace.onDidChangeWorkspaceFolders(() => {
+        this.analyses.clear();
+        this.texts.files().forEach((file) => this.fileChanged.fire(file));
+      }),
     );
   }
 

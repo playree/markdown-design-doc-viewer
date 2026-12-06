@@ -11,7 +11,7 @@ owner: loyalty-team
 
 # Point Redemption Basic Design
 
-The rules of the team in [.mdddrc.json](.mdddrc.json) check this document: its front matter, its numbered chapters in their order, the columns of its message tables (with the table option kind=message) and the code words outside the detailed design. Break one of them (e.g. remove the "Length" column) to see the warning in the preview and the Problems panel.
+The rules of the team in the file .mdddrc.json of this folder check this document: its front matter, its numbered chapters in their order, the columns of its message tables (with the table option kind=message) and the code words outside the detailed design. Break one of them (e.g. remove the "Length" column) to see the warning in the preview and the Problems panel.
 
 ## 1. Overview
 

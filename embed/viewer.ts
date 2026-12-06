@@ -399,6 +399,8 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
   let parsedRules: { config: object | string; rules: RulesConfig } | undefined;
   const rulesOf = (config: object | string | undefined): RulesConfig | undefined => {
     if (config === undefined) {
+      // Not kept: the same object given again may have been changed meanwhile.
+      parsedRules = undefined;
       return undefined;
     }
     if (parsedRules?.config !== config) {
