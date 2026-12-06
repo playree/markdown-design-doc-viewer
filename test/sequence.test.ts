@@ -511,6 +511,14 @@ describe('parseSequence blocks', () => {
     ]);
   });
 
+  it('leaves out of the conditions a hash comment, and reads an end before one', () => {
+    const src = ['sequenceDiagram', '  break 失敗 # E1', '    B-->>A: 1 #35; 2', '  else E2#x', '  end # 閉じる', '  rect rgb(0, 0, 0) #c'].join('\n');
+    expect(parseSequence(src, 0).blocks).toEqual([
+      { kind: 'break', condition: '失敗', line: 1, endLine: 4, sections: [{ keyword: 'else', condition: 'E2', line: 3 }], firstMessage: 0, endMessage: 1, firstNote: 0, endNote: 0 },
+      { kind: 'rect', condition: 'rgb(0, 0, 0)', line: 5, sections: [], firstMessage: 1, endMessage: 1, firstNote: 0, endNote: 0 },
+    ]);
+  });
+
   it('ends the blocks without an end at the end of the diagram, and ignores an end without a block', () => {
     const src = ['sequenceDiagram', '  end', '  par A', '    A->>B: 1', '  and B', '    loop', '      B->>A: 2'].join('\n');
     expect(parseSequence(src, 0).blocks).toEqual([

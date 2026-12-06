@@ -27,14 +27,9 @@ export interface DefinitionCell {
 
 type Report = (line: number, rule: string, message: string) => void;
 
-const WORD_CHAR = /[A-Za-z0-9_]/;
-
 /** The codes written in `text`: the matches of `pattern` not right after nor before a letter or digit of ASCII or `_`. */
 export function codesIn(text: string, pattern: RulePattern): string[] {
-  return pattern
-    .findAll(text)
-    .filter(({ index, text: code }) => !WORD_CHAR.test(text[index - 1] ?? '') && !WORD_CHAR.test(text[index + code.length] ?? ''))
-    .map(({ text: code }) => code);
+  return pattern.findDelimited(text).map(({ text: code }) => code);
 }
 
 /** The error codes of the applied rule sets: their pattern and their table, each of the last set that gives it. */

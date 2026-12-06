@@ -230,6 +230,8 @@ const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):(.*)$/i;
 const BLOCK_OPEN_RE = /^\s*(alt|opt|loop|par|par_over|critical|break|rect|box)(?:\s+(.*?))?\s*$/i;
 const BLOCK_SECTION_RE = /^\s*(else|and|option)(?:\s+(.*?))?\s*$/i;
 const BLOCK_END_RE = /^\s*end\s*$/i;
+/** The start of a line of a block, after whose keyword a hash starts a comment (Mermaid reads the rest up to `#`). */
+const BLOCK_LINE_RE = /^\s*(?:(?:alt|opt|loop|par|par_over|critical|break|rect|box|else|and|option)\b|end\s*$)/i;
 /** Blocks whose condition is not a text of a section (a color, a group of participants). */
 const UNLABELED_BLOCKS = new Set(['rect', 'box']);
 export const hasSequenceCondition = (keyword: string): boolean => !UNLABELED_BLOCKS.has(keyword.toLowerCase());
@@ -315,7 +317,8 @@ function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ t
         const beforeComment = line.slice(scanFrom, match.index);
         // A hash in a participant ID precedes the colon and stays part of the ID.
         const afterLabel = token === '#' && beforeComment.includes(':');
-        if (beforeComment.trim() === '' || afterLabel || (scanFrom === offset && AUTONUMBER_RE.test(beforeComment))) {
+        const afterKeyword = token === '#' && BLOCK_LINE_RE.test(beforeComment);
+        if (beforeComment.trim() === '' || afterLabel || (scanFrom === offset && (AUTONUMBER_RE.test(beforeComment) || afterKeyword))) {
           break;
         }
       }

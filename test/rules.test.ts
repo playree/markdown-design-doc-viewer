@@ -595,6 +595,21 @@ describe('error code rules', () => {
     expect(check(doc('(E10001)・「E10001」', '', ...table('| E10001 | 残高不足 |')), codes)).toEqual([]);
   });
 
+  it('finds a code in a match refused for what is around it', () => {
+    const prefixed = { rules: { errorCodes: { ...codes.rules.errorCodes, pattern: '(ERR-)?E\\d{5}' } } };
+    expect(check(doc('XERR-E10001', '', ...table('| E10001 | 残高不足 |')), prefixed)).toEqual([]);
+    expect(rulesOf(doc('XERR-E10001 E10002', '', ...table('| E10001 | 残高不足 |')), prefixed)).toEqual(['error-code.undefined']);
+    // A pattern that cannot be put in a group is matched as it is, its matches filtered.
+    const quoted = { rules: { errorCodes: { ...codes.rules.errorCodes, pattern: '\\QE10001' } } };
+    expect(rulesOf(doc('XE10001 E10001', '', ...table('| E10001 | 残高不足 |')), quoted)).toEqual([]);
+    expect(rulesOf(doc('XE10001', '', ...table('| E10001 | 残高不足 |')), quoted)).toEqual(['error-code.unused']);
+  });
+
+  it('does not count a code after a hash on the line of a block, a Mermaid comment', () => {
+    const source = sequence('  break 失敗 # E10001', '    B-->>A: エラー', '  end', '  break E10002 # 理由', '    B-->>A: エラー', '  end');
+    expect(check(source, breaks)).toEqual([[2, 'error-code.break', expect.stringContaining('The break has no error code')]]);
+  });
+
   it('counts the codes of the diagrams and of the code blocks', () => {
     const source = doc(
       '```mermaid',
