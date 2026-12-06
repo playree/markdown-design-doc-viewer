@@ -255,6 +255,13 @@ describe('generateTemplate', () => {
     ]);
   });
 
+  it('takes the last default of the rules that apply, in the order of the schemas', () => {
+    const schemas = (first: string, second: string) =>
+      [first, second].map((name) => ({ name, match: {}, frontMatter: { required: ['owner'], properties: { owner: { default: name.toLowerCase() } } } }));
+    expect(generate({ rules: { frontMatter: { properties: { owner: { default: 'r' } } } }, schemas: schemas('S', 'T') }, 'S').text).toContain('owner: t\n');
+    expect(generate({ rules: { frontMatter: { properties: { owner: { default: 'r' } } } }, schemas: schemas('T', 'S') }, 'S').text).toContain('owner: s\n');
+  });
+
   it('keeps the warnings of the whole document on the line of a placeholder heading', () => {
     const { text, warnings } = generate({ rules: { headings: { chapters: [{ level: 1, pattern: '^Title$' }, { level: 2, text: 'Overview', template: 'Summary' }] } } });
     expect(text).toBe('# ^Title$\n\n## Summary\n');
