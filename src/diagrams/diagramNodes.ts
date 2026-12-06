@@ -2,9 +2,9 @@
  * What the parsers of the diagrams whose nodes are linked to headings (flowcharts, ER diagrams, state diagrams)
  * have in common: the `%% @link-headings` marker, the `%% @ref <heading>` directives and the nodes of each statement line.
  */
-import { LEGACY_MARKER_RE, LINK_HEADINGS_RE, REF_RE, type SequenceMessage } from './sequence';
+import { LEGACY_MARKER_RE, LINK_HEADINGS_RE, REF_RE, type DiagramItem } from './sequence';
 
-export interface DiagramNode extends SequenceMessage {
+export interface DiagramNode extends DiagramItem {
   /** Node id, which mermaid puts into the element id (or `data-id`) of the node's SVG element. */
   nodeId: string;
   /** false for a node that has no label of its own and is not a step for it (a flowchart node that shows its id). */

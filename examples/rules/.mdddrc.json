@@ -8,6 +8,14 @@
         "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
       }
     },
+    "vocabulary": {
+      "terms": [
+        { "name": "Member", "aliases": ["Customer"] },
+        { "name": "Online Store", "aliases": ["Web shop", "EC site"] },
+        { "name": "Point Service", "aliases": ["Point server", "Points API"] }
+      ]
+    },
+    "trace": { "change": ["New", "Modified", "Removed"] },
     "patterns": [
       { "id": "todo", "pattern": "\\b(TODO|TBD)\\b", "message": "Resolve the TODO before the review.", "severity": "info" }
     ]

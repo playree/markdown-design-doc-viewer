@@ -1,17 +1,20 @@
 /**
  * Checks a document with the rules of its `.mdddrc.json` (src/rules/config.ts): its front matter, its chapters, the
- * columns of its tables by their kind (`kind=`), and patterns. Reads the tokens without changing them, with the
+ * columns of its tables by their kind (`kind=`), the names of its sequence diagrams and headings by the vocabulary, the
+ * values of the `change` of its traces, and patterns. Reads the tokens without changing them, with the
  * values of the source: the cells as written (`inline.content`, before `merge=` and `group` rewrite their children).
  */
 import type { Token } from 'markdown-it';
 import type { Issue } from '../authoring/issues';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { columnBoundaries, findDetailRanges, type DetailRange } from '../markdown/detail';
-import { headingText, linkDiagrams } from '../markdown/linker';
+import { diagramKind, headingText, linkDiagrams } from '../markdown/linker';
 import { frontMatterValues } from '../markdown/markdownExtras';
 import { groupsOf, isGroupHeadingCell, resolveTableOptions, rowsOf, tableColumnNames, tableOptionsOf, type Cell } from '../markdown/tables';
-import { stripStepNumber } from '../diagrams/sequence';
-import { CONFIG_RULE, frontMatterOf, matchedSchemas, type PatternRule, type PatternScope, type RulesConfig, type RuleSet, type Severity, type TableRule } from './config';
+import { traceabilityOf } from '../markdown/traceability';
+import { parseSequence, stripStepNumber } from '../diagrams/sequence';
+import { aliasOccurrences, vocabularyOf, type Vocabulary } from './vocabulary';
+import { appliedRuleSets, CONFIG_RULE, frontMatterOf, type PatternRule, type PatternScope, type RulesConfig, type RuleSet, type Severity, type TableRule } from './config';
 
 /** A text the patterns are matched with: a line of a paragraph, a cell of a table or a heading. */
 interface Unit {
@@ -43,7 +46,7 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
   if (config.errors.length > 0) {
     return config.errors.map((error) => ({ line: 0, severity: 'warning', rule: CONFIG_RULE, message: t('Rules config "{0}": {1}', config.name, error(t)) }));
   }
-  const sets: RuleSet[] = [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
+  const sets: RuleSet[] = appliedRuleSets(config, tokens);
   const patterns = new Map<string, PatternRule>();
   for (const set of sets) {
     for (const pattern of set.patterns) {
@@ -238,6 +241,18 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
   units.body = textUnits;
   units.basic = textUnits.filter((unit) => !unit.detail);
 
+  const vocabulary = vocabularyOf(sets);
+  if (vocabulary) {
+    checkVocabulary(tokens, headings, vocabulary, report, t);
+  }
+  // The values of `change`: in the list of each set that has one.
+  const changes = sets.flatMap((set) => (set.trace?.change ? [set.trace.change] : []));
+  for (const { line, change } of changes.length > 0 ? traceabilityOf(tokens).traces : []) {
+    for (const list of changes.filter((list) => change !== undefined && !list.includes(change))) {
+      report(line, 'trace.change', t('The change "{0}" is not one of {1}.', change!, list.join(', ')));
+    }
+  }
+
   for (const pattern of patterns.values()) {
     for (const unit of units[pattern.scope]) {
       const match = pattern.pattern.find(unit.text);
@@ -258,4 +273,33 @@ export function checkRules(tokens: Token[], config: RulesConfig | undefined, t: 
     }
   }
   return issues.sort((a, b) => a.line - b.line);
+}
+
+/**
+ * The names of the participants of the sequence diagrams that are not those of the vocabulary (only the names drawn:
+ * not the ids of `participant <id> as <name>`), and the aliases written in their arrows and in the headings.
+ */
+function checkVocabulary(tokens: Token[], headings: Heading[], vocabulary: Vocabulary, report: (line: number, rule: string, message: string) => void, t: Translate): void {
+  const aliases = (line: number, text: string): void => {
+    for (const { alias, name } of aliasOccurrences(text, vocabulary)) {
+      report(line, 'vocabulary.alias', t('"{0}" is an alias of "{1}": write "{1}".', alias, name));
+    }
+  };
+  for (const token of tokens.filter((token) => diagramKind(token) === 'sequence')) {
+    const { participants, messages } = parseSequence(token.content, (token.map?.[0] ?? 0) + 1);
+    for (const { display, line } of participants.filter((participant) => !vocabulary.names.has(participant.display))) {
+      const name = vocabulary.nameOf.get(display);
+      report(
+        line,
+        'vocabulary.participant',
+        name === undefined ? t('Participant "{0}" is not a name of the vocabulary.', display) : t('Participant "{0}" is an alias of "{1}": name it "{1}".', display, name),
+      );
+    }
+    for (const message of messages) {
+      aliases(message.line, message.text);
+    }
+  }
+  for (const heading of headings) {
+    aliases(heading.line, heading.text);
+  }
 }

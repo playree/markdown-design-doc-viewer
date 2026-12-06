@@ -58,7 +58,7 @@ export function activate(context: vscode.ExtensionContext): void {
     new DesignDocsView(designDocs),
     new TraceView(designDocs),
     new DiagnosticsManager(analyzer),
-    registerAuthoringProviders(),
+    registerAuthoringProviders(analyzer),
     registerSkillInstaller(context),
     vscode.commands.registerCommand('mdDesignDoc.openPreview', open(vscode.ViewColumn.Active)),
     vscode.commands.registerCommand('mdDesignDoc.openPreviewToSide', open(vscode.ViewColumn.Beside)),

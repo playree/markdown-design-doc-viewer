@@ -372,5 +372,14 @@
   "\"{0}\" matches the pattern \"{1}\".": "\"{0}\" がパターン \"{1}\" に一致します。",
   "It is not UTF-8 text.": "UTF-8 のテキストではありません。",
   "It cannot be read: {0}": "読み込めません: {0}",
-  "Not a file named .mdddrc.json.": ".mdddrc.json という名前のファイルではありません。"
+  "Not a file named .mdddrc.json.": ".mdddrc.json という名前のファイルではありません。",
+  "\"{0}\" must be a list of nonempty strings.": "\"{0}\" は空でない文字列の配列にしてください。",
+  "The alias \"{0}\" is the name of a term of the vocabulary.": "別名「{0}」が語彙の正式名と同じです。",
+  "The alias \"{0}\" is given to two terms of the vocabulary: \"{1}\" and \"{2}\".": "別名「{0}」が語彙の 2 つの語「{1}」と「{2}」にあります。",
+  "Participant \"{0}\" is not a name of the vocabulary.": "参加者「{0}」は語彙の正式名ではありません。",
+  "Participant \"{0}\" is an alias of \"{1}\": name it \"{1}\".": "参加者「{0}」は「{1}」の別名です。「{1}」と名付けてください。",
+  "\"{0}\" is an alias of \"{1}\": write \"{1}\".": "「{0}」は「{1}」の別名です。「{1}」と書いてください。",
+  "The change \"{0}\" is not one of {1}.": "change の「{0}」は {1} のいずれでもありません。",
+  "Replace \"{0}\" with \"{1}\"": "「{0}」を「{1}」に置き換える",
+  "\"{0}\" must not be empty.": "\"{0}\" は空にしないでください。"
 }

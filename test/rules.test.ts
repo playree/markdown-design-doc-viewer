@@ -66,7 +66,7 @@ describe('the rules config', () => {
       '"rules.patterns[0].scope" must be "body", "basic" or "headings".',
       '"rules.patterns[0].severity" must be "warning", "info" or "off".',
       '"rules.severity.config": the errors of the rules config are always warnings.',
-      expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, table\.empty-cell or "pattern:<id>"\.$/),
+      expect.stringMatching(/^"rules\.severity\.table\.kinds": unknown rule\. Write one of front-matter\.required, .*, trace\.change or "pattern:<id>"\.$/),
       '"rules.severity.pattern:a" must be "warning", "info" or "off".',
     ]);
     expect(messages({ $schema: './schemas/mdddrc.schema.json', rules: {}, schemas: [] })).toEqual([]);
@@ -88,6 +88,9 @@ describe('the rules config', () => {
     expect(keysOf(schema.$defs.format.properties)).toEqual([...CONFIG_KEYS.format].sort());
     expect(keysOf(schema.$defs.table.properties)).toEqual([...CONFIG_KEYS.table].sort());
     expect(keysOf(schema.$defs.pattern.properties)).toEqual([...CONFIG_KEYS.pattern].sort());
+    expect(keysOf(schema.$defs.vocabulary.properties)).toEqual([...CONFIG_KEYS.vocabulary].sort());
+    expect(keysOf(schema.$defs.term.properties)).toEqual([...CONFIG_KEYS.term].sort());
+    expect(keysOf(schema.$defs.trace.properties)).toEqual([...CONFIG_KEYS.trace].sort());
   });
 
   it('accepts the example of examples/rules', () => {
@@ -345,6 +348,114 @@ describe('pattern rules', () => {
       [0, 'pattern:code', '"`order`" matches the pattern "code".'],
       [2, 'pattern:code', '"`stock`" matches the pattern "code".'],
     ]);
+  });
+});
+
+describe('vocabulary rules', () => {
+  const vocabulary = {
+    rules: {
+      vocabulary: {
+        terms: [
+          { name: '利用者' },
+          { name: '注文API', aliases: ['注文サービス'] },
+          { name: '在庫システム', aliases: ['在庫サーバ', '在庫', '在庫サーバ群'] },
+        ],
+      },
+    },
+  };
+
+  it('checks the names drawn for the participants, not their ids', () => {
+    const source = doc(
+      '```mermaid',
+      'sequenceDiagram',
+      '  actor user as 利用者',
+      '  participant api as 注文API',
+      '  participant inv as 在庫サーバ',
+      '  participant 決済',
+      '  user->>api: 注文',
+      '  api->>Mail: 通知',
+      '```',
+    );
+    expect(check(source, vocabulary)).toEqual([
+      [4, 'vocabulary.participant', 'Participant "在庫サーバ" is an alias of "在庫システム": name it "在庫システム".'],
+      [5, 'vocabulary.participant', 'Participant "決済" is not a name of the vocabulary.'],
+      // Created by the arrow, named by its id.
+      [7, 'vocabulary.participant', 'Participant "Mail" is not a name of the vocabulary.'],
+    ]);
+  });
+
+  it('finds the aliases in the labels of the arrows of every sequence diagram and in every heading, not inside a name', () => {
+    const source = doc(
+      '```mermaid',
+      'sequenceDiagram',
+      '  participant A as 注文API',
+      '  participant B as 在庫システム',
+      '  A->>B: 在庫サーバに在庫を照会',
+      '  B-->>A: 在庫システムの応答',
+      '  A->>B: 在庫サーバ群へ通知',
+      '```',
+      '',
+      '## 注文サービスの処理',
+      '',
+      '- ### 在庫システムの照会',
+    );
+    expect(check(source, vocabulary)).toEqual([
+      [4, 'vocabulary.alias', '"在庫サーバ" is an alias of "在庫システム": write "在庫システム".'],
+      [4, 'vocabulary.alias', '"在庫" is an alias of "在庫システム": write "在庫システム".'],
+      // The longest alias, once.
+      [6, 'vocabulary.alias', '"在庫サーバ群" is an alias of "在庫システム": write "在庫システム".'],
+      [9, 'vocabulary.alias', '"注文サービス" is an alias of "注文API": write "注文API".'],
+    ]);
+  });
+
+  it('does not find an alias of English words inside another word', () => {
+    const terms = { rules: { vocabulary: { terms: [{ name: 'Member', aliases: ['User'] }] } } };
+    expect(check(doc('# Username of the User', '', '## 登録User', '', '## Users'), terms)).toEqual([
+      [0, 'vocabulary.alias', '"User" is an alias of "Member": write "Member".'],
+      [2, 'vocabulary.alias', '"User" is an alias of "Member": write "Member".'],
+    ]);
+  });
+
+  it('puts the terms of the schemas together, with their severities', () => {
+    const source = doc('---', 'type: design_doc', '---', '# 決済代行の処理');
+    const data = {
+      rules: { vocabulary: { terms: [{ name: '決済システム', aliases: ['決済代行'] }] } },
+      schemas: [{ name: 'A', match: { type: 'design_doc' }, vocabulary: { terms: [{ name: '決済システム', aliases: ['PSP'] }] }, severity: { 'vocabulary.alias': 'info' } }],
+    };
+    expect(checkRules(md.parse(`${source}\n## PSP`, {}), config(data)).map(({ line, severity, rule }) => [line, severity, rule])).toEqual([
+      [3, 'info', 'vocabulary.alias'],
+      [4, 'info', 'vocabulary.alias'],
+    ]);
+  });
+
+  it('reports the aliases that are names or of two terms as errors of the config', () => {
+    const messages = check('', {
+      rules: { vocabulary: { terms: [{ name: 'A', aliases: ['B', 'X'] }, { name: 'B', aliases: ['X', ''] }, { aliases: [] }] } },
+    }).map(([, , message]) => message.replace(/^Rules config "\.mdddrc\.json": /, ''));
+    expect(messages).toEqual([
+      '"rules.vocabulary.terms[1].aliases" must be a list of nonempty strings.',
+      '"rules.vocabulary.terms[2].name" is required.',
+      'The alias "B" is the name of a term of the vocabulary.',
+      'The alias "X" is given to two terms of the vocabulary: "A" and "B".',
+    ]);
+    // Schemas each with its own vocabulary, which may not apply to the same documents.
+    expect(check('', { schemas: [
+      { name: 'A', match: { phase: 'basic' }, vocabulary: { terms: [{ name: 'Inventory System', aliases: ['DB'] }] } },
+      { name: 'B', match: { phase: 'detail' }, vocabulary: { terms: [{ name: 'Order DB', aliases: ['DB'] }] } },
+    ] })).toEqual([]);
+  });
+});
+
+describe('trace rules', () => {
+  const source = doc('---', 'type: design_doc', '---', '## A', '<!-- trace: change=新規 -->', '', '## B', '<!-- trace: change=変更 -->', '', '## C', '<!-- trace: req=R-1 -->');
+
+  it('checks the values of change against each list given', () => {
+    expect(check(source, { rules: { trace: { change: ['新規', '改修', '削除'] } } })).toEqual([[7, 'trace.change', 'The change "変更" is not one of 新規, 改修, 削除.']]);
+    expect(check(source, { rules: { trace: { change: ['新規', '改修', '変更'] } }, schemas: [{ name: 'A', match: { type: 'design_doc' }, trace: { change: ['新規', '改修'] } }] })).toEqual([
+      [7, 'trace.change', 'The change "変更" is not one of 新規, 改修.'],
+    ]);
+    expect(check(source, { rules: { trace: {} } })).toEqual([]);
+    expect(check(source, { rules: { trace: { change: [] } } })).toEqual([[0, 'config', 'Rules config ".mdddrc.json": "rules.trace.change" must not be empty.']]);
   });
 });
 

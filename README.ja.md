@@ -502,7 +502,7 @@ SELECT user_id, password_hash FROM users WHERE login_id = $1;
 
 ## チームの規則（.mdddrc.json）
 
-チームの決まりを `.mdddrc.json` に書くと、自作のスクリプトを使わずに設計書を検査できます。検査するのは、front matter のキーと値、章とその順序、種類ごとの表の列、避ける語です。規則への違反は、ほかの警告と同じく、プレビューの上部、問題パネル（規則をその問題のコードとして表示）、[コマンドライン](#コマンドラインci)（`--strict` で失敗）に出ます。例は [examples/rules](examples/rules) にあります。
+チームの決まりを `.mdddrc.json` に書くと、自作のスクリプトを使わずに設計書を検査できます。検査するのは、front matter のキーと値、章とその順序、種類ごとの表の列、シーケンス図と見出しのシステムの名前、trace の `change` の値、避ける語です。規則への違反は、ほかの警告と同じく、プレビューの上部、問題パネル（規則をその問題のコードとして表示）、[コマンドライン](#コマンドラインci)（`--strict` で失敗）に出ます。例は [examples/rules](examples/rules) にあります。
 
 ```json
 {
@@ -513,7 +513,14 @@ SELECT user_id, password_hash FROM users WHERE login_id = $1;
         "status": { "enum": ["作成中", "レビュー中", "承認済み"] },
         "updated": { "pattern": "^\\d{4}-\\d{2}-\\d{2}$" }
       }
-    }
+    },
+    "vocabulary": {
+      "terms": [
+        { "name": "注文API", "aliases": ["注文サービス"] },
+        { "name": "在庫システム", "aliases": ["在庫サーバ", "在庫DB"] }
+      ]
+    },
+    "trace": { "change": ["新規", "改修", "削除"] }
   },
   "schemas": [
     {
@@ -542,9 +549,12 @@ SELECT user_id, password_hash FROM users WHERE login_id = $1;
 - `frontMatter`: `required` のキーには値が要ります（`front-matter.required`）。`properties` で、キーの値を `enum` か `pattern` で決めます（`front-matter.value`。配列は要素ごと）。
 - `headings`: `chapters` の章を、見出しのレベルと名前（`text`、または `pattern`）で探します。名前は手書きの番号（`3.`・`(3)`・`①` など）を外して比べます（`heading.chapter`）。`order: true` で章の順序を検査します（`heading.order`）。`format` で、そのレベルの見出しの形を、番号を含む書いたままの見出しで検査します（`heading.pattern`）。リストや引用の中の見出しは章としません。
 - `tables`: 表のオプション `kind=`（`<!-- table: kind=電文 -->`）で書いた種類ごとに、必須の列（`requiredColumns`、`table.column`）と、空にできない列（`nonEmpty`、`table.empty-cell`）を決めます。列はヘッダのセルの文字列で指定します。セルは `merge=`・`group` で表示を変える前の値で検査し、グループの見出しの行は検査しません。適用する規則の `tables` に種類が 1 つ以上あれば、どれにもない種類を警告します（`table.kind`。`"tables": {}` だけなら警告しません）。
+- `vocabulary`: 書く名前を `terms` に、正式名 `name` と、正式名に置き換える別名 `aliases` で定義します。シーケンス図の参加者は、正式名で名付けます（`vocabulary.participant`）。検査するのは表示される名前で、`as` があればその後ろ（`participant api as 注文API` の `api` は図の中の識別子なので検査しません）、なければ識別子です。矢印で暗黙に作られた参加者も検査します。シーケンス図（`%% @link-headings` の有無を問いません）の矢印のラベルと見出しに書いた別名を警告します（`vocabulary.alias`）。別名は文字列の中のどこにあっても見つけますが、正式名の一部になっている箇所（両方を定義したときの `在庫システム` の中の `在庫`）は除き、長い別名から照合します。適用する規則の `terms` はすべて合わせます。別名を、いずれかの正式名や、ほかの語の別名と同じにはできません（`config`）。
+- VS Code では、クイックフィックスで別名を正式名に置き換えられます。矢印と見出しは文字列の一致で紐付くので、同じ文字列で紐付いている箇所も一緒に置き換えます。対象は、ラベルで紐付いた矢印の見出し、その見出しにラベルで紐付いたほかの矢印、その見出しへの `%% @ref` の値、その見出しへの文書の中の `#フラグメント` のリンク（[見出しの番号を外す](#書き方)ときと同じ）です。`%% @ref` で紐付いた矢印は、ラベルだけを置き換えます。紐付けが変わる場合は、クイックフィックスを提示しません。たとえば、置き換えた見出しがほかの見出しと同じ文字列になる場合、フローチャートのノードが同じ文字列でその見出しに紐付いている場合、見出しの中で別名が普通の文字列でない（太字など）場合です。
+- `trace`: `change` で、`<!-- trace: … -->` の `change` に書ける値を決めます（[トレーサビリティ](#トレーサビリティ)、`trace.change`）。適用する複数の規則に書いた場合、値はそれぞれのリストに含まれている必要があります。
 - `patterns`: 正規表現に一致したら警告します（`pattern:<id>`。文言は `message`）。`scope` は `body`（段落・リスト・引用の各行と表の各セル。コードブロック・図・HTML は除く）、`basic`（`body` から [詳細設計](#詳細設計の折りたたみ) の範囲と `detail=` の列のセルを除いたもの）、`headings`（番号を含む書いたままの見出し。リストや引用の中の見出しも含む）のいずれかです。
 - 正規表現は RE2 の構文で（先読み・後読み・後方参照は使えません）、`^`・`$` で固定しなければ文字列のどこかに一致すれば当てはまります。どんなパターンでも線形時間で照合します。
-- **重要度**: 規則は warning ですが、`severity` で規則 ID ごとに `warning`・`info`（問題パネルだけに出す）・`off` に変えられます。`rules` と各スキーマに書け（後から適用したものが勝ちます）、パターンには自分の `severity` も書けます。設定ファイルの誤り（`config`）は常に warning です。規則 ID は `front-matter.required`・`front-matter.value`・`heading.chapter`・`heading.order`・`heading.pattern`・`table.kind`・`table.column`・`table.empty-cell`・`pattern:<id>`・`config` です。
+- **重要度**: 規則は warning ですが、`severity` で規則 ID ごとに `warning`・`info`（問題パネルだけに出す）・`off` に変えられます。`rules` と各スキーマに書け（後から適用したものが勝ちます）、パターンには自分の `severity` も書けます。設定ファイルの誤り（`config`）は常に warning です。規則 ID は `front-matter.required`・`front-matter.value`・`heading.chapter`・`heading.order`・`heading.pattern`・`table.kind`・`table.column`・`table.empty-cell`・`vocabulary.participant`・`vocabulary.alias`・`trace.change`・`pattern:<id>`・`config` です。
 - コマンドラインでは `--config <ファイル>` で設定ファイルを指定でき、`--no-config` で規則を使わずに実行できます。埋め込みのビューアには、`config` オプションで規則を渡します。
 
 ## AI で設計書を書く

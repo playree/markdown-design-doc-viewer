@@ -361,8 +361,8 @@ function siteEdit(site: FragmentSite, text: string): TextEdit {
   return { start: { line: site.line, character: site.start }, end: { line: site.line, character: site.end }, text };
 }
 
-/** Applies edits that do not overlap, several on a line too. */
-function applyEdits(lines: string[], edits: TextEdit[]): string {
+/** Applies edits that do not overlap, several on a line too, each of them within a line. */
+export function applyEdits(lines: string[], edits: TextEdit[]): string {
   const changed = [...lines];
   const sorted = [...edits].sort((a, b) => b.start.line - a.start.line || b.start.character - a.start.character);
   for (const edit of sorted) {
@@ -375,10 +375,15 @@ function applyEdits(lines: string[], edits: TextEdit[]): string {
 /** Predicts id changes for plain ATX headings without reparsing links or other blocks. */
 function plainHeadingTargets(lines: string[], document: FragmentDocument, edits: TextEdit[]): Targets | undefined {
   const newBases = new Map<number, string>();
+  const byLine = new Map<number, TextEdit[]>();
   for (const edit of edits) {
-    const { line, character } = edit.start;
+    byLine.set(edit.start.line, [...(byLine.get(edit.start.line) ?? []), edit]);
+  }
+  for (const [line, lineEdits] of byLine) {
     const original = lines[line];
-    const heading = PLAIN_HEADING_RE.exec(original.slice(0, character) + original.slice(edit.end.character));
+    // All the edits of the line, with the text they put in.
+    const edited = applyEdits([original], lineEdits.map((edit) => ({ ...edit, start: { ...edit.start, line: 0 }, end: { ...edit.end, line: 0 } })));
+    const heading = PLAIN_HEADING_RE.exec(edited);
     if (!heading || !PLAIN_HEADING_RE.test(original) || !document.targets.headingIds.has(line)) {
       return undefined;
     }

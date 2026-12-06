@@ -23,6 +23,9 @@ export const RULE_IDS = [
   'table.kind',
   'table.column',
   'table.empty-cell',
+  'vocabulary.participant',
+  'vocabulary.alias',
+  'trace.change',
   'config',
 ] as const;
 
@@ -65,11 +68,20 @@ export interface PatternRule {
   severity?: Severity;
 }
 
+/** A term of the vocabulary: the name to write, and the other names of the same thing, to be replaced by it. */
+export interface Term {
+  name: string;
+  aliases: string[];
+}
+
 /** The rules of `rules` or of a schema. */
 export interface RuleSet {
   frontMatter?: { required: string[]; properties: [string, PropertyRule][] };
   headings?: { chapters: ChapterRule[]; order: boolean; format: HeadingFormatRule[] };
   tables?: Map<string, TableRule>;
+  vocabulary?: { terms: Term[] };
+  /** The values `change` of `<!-- trace: … -->` can have. */
+  trace?: { change?: string[] };
   patterns: PatternRule[];
   severity: Map<string, Severity>;
 }
@@ -95,14 +107,17 @@ const SCOPES: readonly string[] = ['body', 'basic', 'headings'];
 /** The keys of each object of the config, as in schemas/mdddrc.schema.json (checked by a test). */
 export const CONFIG_KEYS = {
   root: ['$schema', 'rules', 'schemas'],
-  ruleSet: ['frontMatter', 'headings', 'tables', 'patterns', 'severity'],
-  schema: ['name', 'match', 'frontMatter', 'headings', 'tables', 'patterns', 'severity'],
+  ruleSet: ['frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'patterns', 'severity'],
+  schema: ['name', 'match', 'frontMatter', 'headings', 'tables', 'vocabulary', 'trace', 'patterns', 'severity'],
   frontMatter: ['required', 'properties'],
   property: ['enum', 'pattern'],
   headings: ['chapters', 'order', 'format'],
   chapter: ['level', 'text', 'pattern'],
   format: ['level', 'pattern', 'message'],
   table: ['requiredColumns', 'nonEmpty'],
+  vocabulary: ['terms'],
+  term: ['name', 'aliases'],
+  trace: ['change'],
   pattern: ['id', 'pattern', 'scope', 'message', 'severity'],
 } as const;
 
@@ -292,6 +307,47 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
       }
     }
 
+    if (value.vocabulary !== undefined) {
+      const vocabulary = object(value.vocabulary, at('vocabulary'));
+      if (vocabulary) {
+        keys(vocabulary, CONFIG_KEYS.vocabulary, at('vocabulary'));
+        const terms: Term[] = [];
+        if (vocabulary.terms !== undefined && !Array.isArray(vocabulary.terms)) {
+          error((t) => t('"{0}" must be a list.', at('vocabulary.terms')));
+        } else {
+          (vocabulary.terms ?? []).forEach((item: unknown, i: number) => {
+            const termPath = at(`vocabulary.terms[${i}]`);
+            const term = object(item, termPath);
+            if (!term) {
+              return;
+            }
+            keys(term, CONFIG_KEYS.term, termPath);
+            const name = string(term.name, `${termPath}.name`, true);
+            const aliases = stringList(term.aliases, `${termPath}.aliases`);
+            if (aliases.some((alias) => alias === '')) {
+              error((t) => t('"{0}" must be a list of nonempty strings.', `${termPath}.aliases`));
+            }
+            if (name !== undefined) {
+              terms.push({ name, aliases: aliases.filter((alias) => alias !== '') });
+            }
+          });
+        }
+        set.vocabulary = { terms };
+      }
+    }
+
+    if (value.trace !== undefined) {
+      const trace = object(value.trace, at('trace'));
+      if (trace) {
+        keys(trace, CONFIG_KEYS.trace, at('trace'));
+        const change = trace.change === undefined ? undefined : stringList(trace.change, at('trace.change'));
+        if (Array.isArray(trace.change) && trace.change.length === 0) {
+          error((t) => t('"{0}" must not be empty.', at('trace.change')));
+        }
+        set.trace = change === undefined ? {} : { change };
+      }
+    }
+
     if (value.patterns !== undefined) {
       if (!Array.isArray(value.patterns)) {
         error((t) => t('"{0}" must be a list.', at('patterns')));
@@ -381,7 +437,41 @@ export function parseRulesConfig(source: string | object, name: string): RulesCo
       });
     }
   }
+  checkVocabulary(config, error);
   return config;
+}
+
+/**
+ * Reports the aliases that cannot be replaced: those that are the name of a term, and those given to different terms.
+ * Checked in the vocabulary of `rules` with that of each schema, as the terms of the sets applied to a document are put
+ * together (two schemas that apply to the same documents keep the first term of an alias).
+ */
+function checkVocabulary(config: RulesConfig, error: (message: ConfigMessage) => void): void {
+  const reported = new Set<string>();
+  const report = (key: string, message: ConfigMessage): void => {
+    if (!reported.has(key)) {
+      reported.add(key);
+      error(message);
+    }
+  };
+  const base = config.rules?.vocabulary?.terms ?? [];
+  const groups = config.schemas.length > 0 ? config.schemas.map((schema) => [...base, ...(schema.vocabulary?.terms ?? [])]) : [base];
+  for (const terms of groups) {
+    const names = new Set(terms.map((term) => term.name));
+    const owners = new Map<string, string>();
+    for (const { name, aliases } of terms) {
+      for (const alias of aliases) {
+        const owner = owners.get(alias);
+        if (names.has(alias)) {
+          report(`name\n${alias}`, (t) => t('The alias "{0}" is the name of a term of the vocabulary.', alias));
+        } else if (owner === undefined) {
+          owners.set(alias, name);
+        } else if (owner !== name) {
+          report(`owner\n${alias}\n${owner}\n${name}`, (t) => t('The alias "{0}" is given to two terms of the vocabulary: "{1}" and "{2}".', alias, owner, name));
+        }
+      }
+    }
+  }
 }
 
 /** The fields of the front matter of a document (with their 0-based lines in it), if it has one. */
@@ -402,6 +492,14 @@ export function matchedSchemas(config: RulesConfig, tokens: Token[]): RuleSchema
   const fields = frontMatterOf(tokens)?.fields ?? [];
   const valuesOf = (key: string): string[] => fields.filter((field) => field.key === key).flatMap(frontMatterValues);
   return config.schemas.filter((schema) => [...schema.match].every(([key, values]) => valuesOf(key).some((value) => values.includes(value))));
+}
+
+/** The sets of rules applied to the document: `rules`, then the schemas it matches; none when the config has errors. */
+export function appliedRuleSets(config: RulesConfig, tokens: Token[]): RuleSet[] {
+  if (config.errors.length > 0) {
+    return [];
+  }
+  return [...(config.rules ? [config.rules] : []), ...matchedSchemas(config, tokens)];
 }
 
 /** The names of the schemas applied to the document (`matchedSchemas`). */

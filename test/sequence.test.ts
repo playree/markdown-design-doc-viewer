@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { autonumberStartRange, isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber } from '../src/diagrams/sequence';
+import { autonumberStartRange, isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber, type SequenceMessage } from '../src/diagrams/sequence';
+
+/** The messages without their participants and the places of their labels, tested on their own. */
+const items = (messages: SequenceMessage[]): Omit<SequenceMessage, 'from' | 'to' | 'textFromLineEnd'>[] =>
+  messages.map(({ from: _from, to: _to, textFromLineEnd: _end, ...item }) => item);
 
 describe('isSequenceDiagram', () => {
   it('detects sequenceDiagram after comments and blank lines', () => {
@@ -17,7 +21,7 @@ describe('isSequenceDiagram', () => {
 describe('parseSequence', () => {
   it('extracts messages with document line numbers', () => {
     const src = ['sequenceDiagram', '  actor U as User', '  U->>FE: 入力', '  FE-->>U: 結果'].join('\n');
-    expect(parseSequence(src, 10).messages).toEqual([
+    expect(items(parseSequence(src, 10).messages)).toEqual([
       { index: 0, line: 12, text: '入力' },
       { index: 1, line: 13, text: '結果' },
     ]);
@@ -60,7 +64,7 @@ describe('parseSequence', () => {
       '  B-->>C: unrelated', '  B -->>- A: response', '  B-->>A: another response',
     ].join('\n');
     const { messages, unpairedRefs } = parseSequence(src, 5);
-    expect(messages).toEqual([
+    expect(items(messages)).toEqual([
       { index: 0, line: 7, text: 'request', ref: '手順 2', refLine: 6 },
       { index: 1, line: 8, text: 'unrelated' },
       { index: 2, line: 9, text: 'response', ref: '手順 2', refLine: 6, pairOf: 0 },
@@ -95,7 +99,7 @@ describe('parseSequence', () => {
       `%% ${directive} Return`, 'B-->>A: return', 'A->>B: follow-up', 'B-->>A: later return',
     ].join('\n');
     const { messages, unpairedRefs } = parseSequence(src, 0);
-    expect(messages[1]).toEqual({ index: 1, line: 4, text: 'return', ref: 'Return', refLine: 3 });
+    expect(items(messages)[1]).toEqual({ index: 1, line: 4, text: 'return', ref: 'Return', refLine: 3 });
     expect(messages[2].pairOf).toBe(directive === '@ref-pair' ? 1 : undefined);
     expect(messages[3].ref).toBeUndefined();
     expect(unpairedRefs).toBeUndefined();
@@ -108,7 +112,7 @@ describe('parseSequence', () => {
 
   it('reads messages from participants named like keywords', () => {
     const src = ['sequenceDiagram', '  %% @ref 送信処理', '  Link->>API: 送信', '  End-->>Box: 完了', '  end'].join('\n');
-    expect(parseSequence(src, 0).messages).toEqual([
+    expect(items(parseSequence(src, 0).messages)).toEqual([
       { index: 0, line: 2, text: '送信', ref: '送信処理', refLine: 1 },
       { index: 1, line: 3, text: '完了' },
     ]);
@@ -124,7 +128,7 @@ describe('parseSequence', () => {
 
   it('ignores frontmatter lines and keeps document line numbers', () => {
     const src = ['---', 'title: A->>B: not a message', '---', 'sequenceDiagram', 'A->>B: x'].join('\n');
-    expect(parseSequence(src, 10).messages).toEqual([{ index: 0, line: 14, text: 'x' }]);
+    expect(items(parseSequence(src, 10).messages)).toEqual([{ index: 0, line: 14, text: 'x' }]);
   });
 
   it('keeps colons inside the label', () => {
@@ -134,7 +138,7 @@ describe('parseSequence', () => {
   it('finds the %% @link-headings marker before or after the diagram type', () => {
     expect(parseSequence('%% @link-headings\nsequenceDiagram\nA->>B: x', 3).markerLine).toBe(3);
     const after = parseSequence('sequenceDiagram\n  %%  @link-headings \nA->>B: x', 3);
-    expect(after).toEqual({ messages: [{ index: 0, line: 5, text: 'x' }], notes: [], anchors: [], strayDirectives: [], markerLine: 4 });
+    expect({ ...after, messages: items(after.messages) }).toEqual({ messages: [{ index: 0, line: 5, text: 'x' }], participants: [{ id: 'A', display: 'A', line: 5, declared: false }, { id: 'B', display: 'B', line: 5, declared: false }], notes: [], anchors: [], strayDirectives: [], markerLine: 4 });
     expect(parseSequence('sequenceDiagram\n%% @link-headings-x\nA->>B: x', 0).markerLine).toBeUndefined();
   });
 
@@ -209,7 +213,7 @@ describe('parseSequence', () => {
       'B->>A: Last',
     ].join('\n'), 10);
     expect(parsed.startNumber).toEqual({ line: 11, fromLineEnd: ' autonumber 3 2 ;'.length, value: 3 });
-    expect(parsed.messages).toEqual([
+    expect(items(parsed.messages)).toEqual([
       { index: 0, line: 13, text: '100% done #59; OK', number: 3, ref: 'Latency; result', refLine: 12 },
       { index: 1, line: 13, text: 'Back', number: 5, refable: false },
       { index: 2, line: 17, text: 'Last', number: 7 },
@@ -376,6 +380,48 @@ describe('parseSequence notes', () => {
   it('does not count notes as messages nor give them @ref', () => {
     const src = ['sequenceDiagram', '%% @ref 見出し', 'Note over A: Ⓐ', 'A->>B: 一'].join('\n');
     const parsed = parseSequence(src, 0);
-    expect(parsed.messages).toEqual([{ index: 0, line: 3, text: '一', ref: '見出し', refLine: 1 }]);
+    expect(items(parsed.messages)).toEqual([{ index: 0, line: 3, text: '一', ref: '見出し', refLine: 1 }]);
+  });
+});
+
+describe('parseSequence participants and arrows', () => {
+  it('reads the declared participants with their display names, and those the arrows create', () => {
+    const { participants } = parseSequence([
+      'sequenceDiagram',
+      '  actor U as 利用者',
+      '  participant api as 注文<br/>API',
+      '  participant DB',
+      '  create participant Mail as メール送信',
+      '  participant S@{ "type": "database", "description": "x, alias: 旧名", "alias": "在庫\\"DB\\"" }',
+      '  participant M@{',
+      '    type: queue',
+      '    alias: 通知キュー',
+      '  }',
+      '  U->>api: 注文',
+      '  api->>Stock: 照会',
+      '  participant Stock as 在庫システム',
+    ].join('\n'), 10);
+    expect(participants).toEqual([
+      { id: 'U', display: '利用者', line: 11, declared: true },
+      { id: 'api', display: '注文 API', line: 12, declared: true },
+      { id: 'DB', display: 'DB', line: 13, declared: true },
+      { id: 'Mail', display: 'メール送信', line: 14, declared: true },
+      { id: 'S', display: '在庫"DB"', line: 15, declared: true },
+      { id: 'M', display: '通知キュー', line: 16, declared: true },
+      // Declared after the arrow that created it: named by the declaration.
+      { id: 'Stock', display: '在庫システム', line: 22, declared: true },
+    ]);
+  });
+
+  it('gives each arrow its participants and the place of its label in the source line', () => {
+    const lines = ['sequenceDiagram', '  A ->>+ B :  注文を登録  ', '  B-->>-A: OK; A->>C: 通知'];
+    const { messages } = parseSequence(lines.join('\n'), 0);
+    expect(messages.map(({ from, to, text }) => [from, to, text])).toEqual([['A', 'B', '注文を登録'], ['B', 'A', 'OK'], ['A', 'C', '通知']]);
+    // Found from the end of the line, also when the document line has more before it (a quote, an indent).
+    for (const message of messages) {
+      const line = `> ${lines[message.line]}`;
+      const start = line.length - message.textFromLineEnd;
+      expect(line.slice(start, start + message.text.length)).toBe(message.text);
+    }
   });
 });
