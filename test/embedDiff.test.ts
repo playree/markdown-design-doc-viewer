@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { viewerContent } from '../embed/viewer';
 import { formatMessage } from '../src/shared/l10n';
+import { markChanges } from '../webview/diff';
 
 const env = { t: formatMessage };
 
@@ -51,5 +52,37 @@ describe('viewerContent', () => {
     const { html, diff } = viewerContent(after, env, after);
     expect(diff?.stats).toEqual({ added: 0, changed: 0, deleted: 0 });
     expect(html).not.toContain('data-seqnotes-diff=');
+  });
+
+  it('places the previous wireframe under a changed wireframe in folded details', () => {
+    const markdown = '![Checkout](checkout-new.html)';
+    const compareWith = '![Checkout](checkout-old.html)';
+    const wireframes = {
+      'checkout-new.html': { html: '<button>Current action</button>', stylesheets: {} },
+      'checkout-old.html': { html: '<button>Previous action</button>', stylesheets: {} },
+    };
+    const { html, diff } = viewerContent(markdown, { ...env, wireframes }, compareWith);
+    expect(diff?.stats).toEqual({ added: 0, changed: 1, deleted: 0 });
+    expect(html).toContain('Current action');
+
+    const previousWireframe = { matches: (selector: string) => selector === '.seqnotes-wireframe' };
+    const block = { dataset: { seqnotesDiffOld: '0' }, matches: (selector: string) => selector.includes('.seqnotes-wireframe'), after: vi.fn() };
+    const content = { querySelectorAll: () => [block] } as unknown as HTMLElement;
+    const before = { append: vi.fn(), querySelector: () => previousWireframe };
+    const details = { className: '', append: vi.fn() };
+    const summary = { textContent: '' };
+    const elements: Record<string, object> = { div: before, details, summary };
+    const sanitize = vi.fn(() => ({}) as DocumentFragment);
+    vi.stubGlobal('document', { createElement: (tag: string) => elements[tag] });
+    try {
+      markChanges(content, diff!, sanitize, { seqnotesDiffOldWireframe: 'Wireframe before the change' });
+      expect(sanitize).toHaveBeenCalledWith(expect.stringContaining('Previous action'));
+      expect(summary.textContent).toBe('Wireframe before the change');
+      expect(details.className).toBe('seqnotes-diff-old-diagram');
+      expect(details.append).toHaveBeenCalledWith(summary, previousWireframe);
+      expect(block.after).toHaveBeenCalledWith(details);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

@@ -307,7 +307,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     const content = document.createElement('div');
     content.append(sanitizeContent(html));
     if (diff) {
-      markChanges(content, diff, sanitizeContent, titles.seqnotesDiffOldDiagram ?? '');
+      markChanges(content, diff, sanitizeContent, titles);
       markDetailChanges(content, titles);
       markTabChanges(content);
     }

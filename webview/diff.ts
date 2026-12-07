@@ -12,8 +12,9 @@ import { format } from './diffBar';
 /** Splits the texts into words, made on first use: not when the module is imported (on a server, without a document). */
 let segmenter: ReturnType<typeof wordSegmenter> | undefined;
 
-/** The texts not compared word by word: those of the diagrams and wireframes, compared as a whole. */
-const SKIPPED = '.seqnotes-mermaid, .seqnotes-wireframe, .seqnotes-table-group-count, script, style';
+/** The diagrams and wireframes are compared as a whole. */
+const DIAGRAMS = '.seqnotes-mermaid, .seqnotes-wireframe';
+const SKIPPED = `${DIAGRAMS}, .seqnotes-table-group-count, script, style`;
 /**
  * The cells hidden by the table options (src/markdown/tables.ts), shown in a plain table, and their text merged into another
  * cell, shown otherwise. Only one of them is compared at a time, so that the words are not changed twice.
@@ -25,10 +26,9 @@ const DETAIL_CELL = `.${DETAIL_CELL_CLASS}`;
 const MAX_WORDS = 20_000;
 
 /**
- * Marks the changes in `content` (the sanitized HTML of `renderDiff`), before its diagrams are rendered. `oldDiagramTitle`
- * is the translated title of the diagram of the revision.
+ * Marks the changes in `content` (the sanitized HTML of `renderDiff`), before its diagrams and wireframes are rendered.
  */
-export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (html: string) => DocumentFragment, oldDiagramTitle: string): void {
+export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (html: string) => DocumentFragment, titles: DOMStringMap): void {
   for (const block of Array.from(content.querySelectorAll<HTMLElement>('[data-seqnotes-diff="changed"][data-seqnotes-diff-old]'))) {
     const html = diff.old[Number(block.dataset.seqnotesDiffOld)];
     if (html === undefined) {
@@ -37,8 +37,8 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
     const before = document.createElement('div');
     // A row is parsed in a table: outside of it, its cells would be dropped, with the classes of the hidden ones.
     before.append(sanitize(block.matches('tr') ? `<table>${html}</table>` : html));
-    if (block.matches('.seqnotes-mermaid')) {
-      addOldDiagram(block, before, oldDiagramTitle);
+    if (block.matches(DIAGRAMS)) {
+      addOldDiagram(block, before, titles);
     } else {
       const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
       const beforeCells = Array.from(before.querySelector('tr')?.cells ?? []);
@@ -57,16 +57,16 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
   }
 }
 
-/** Puts the diagram of the revision under the changed one, folded. Rendered with the others. */
-function addOldDiagram(block: HTMLElement, before: HTMLElement, title: string): void {
-  const diagram = before.querySelector('.seqnotes-mermaid');
+/** Puts the diagram or wireframe of the revision under the changed one, folded. Rendered with the others. */
+function addOldDiagram(block: HTMLElement, before: HTMLElement, titles: DOMStringMap): void {
+  const diagram = before.querySelector(DIAGRAMS);
   if (!diagram) {
     return;
   }
   const details = document.createElement('details');
   details.className = 'seqnotes-diff-old-diagram';
   const summary = document.createElement('summary');
-  summary.textContent = title;
+  summary.textContent = (diagram.matches('.seqnotes-wireframe') ? titles.seqnotesDiffOldWireframe : titles.seqnotesDiffOldDiagram) ?? '';
   details.append(summary, diagram);
   block.after(details);
 }

@@ -11,26 +11,43 @@
  */
 import { DesignDocViewer, type DesignDocViewerHandle } from 'markdown-design-doc-viewer-embed/react';
 import 'markdown-design-doc-viewer-embed/viewer.css';
-import { StrictMode, useEffect, useMemo, useRef, useState } from 'react';
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './demo.css';
 
-const DOCUMENTS = ['login.md', 'password-reset.md', 'flowchart.md', 'wireframe.md', 'er-diagram.md', 'state-diagram.md', 'tables.md', 'message-definition.ja.md', 'front-matter.md', 'link-checks.md', 'screenshot.md'];
-const baseUrl = new URL('examples/', location.href).href;
+const RULES_EXAMPLE = 'rules/basic-design.md';
+const DOCUMENTS = [
+  'login.md', 'password-reset.md', 'flowchart.md', 'wireframe.md', 'er-diagram.md', 'state-diagram.md',
+  'diagram-tabs.md', 'split-sequence.md', 'tables.md', 'message-definition.ja.md', 'front-matter.md',
+  'traceability.md', RULES_EXAMPLE, 'link-checks.md', 'screenshot.md',
+];
+const examplesUrl = new URL('examples/', location.href);
+
+interface Example {
+  name: string;
+  text: string;
+  baseUrl: string;
+  config?: string;
+}
+
+async function fetchText(url: URL): Promise<string> {
+  const response = await fetch(url);
+  if (!response.ok) {
+    throw new Error(`${url.pathname}: ${response.status} ${response.statusText}`);
+  }
+  return response.text();
+}
 
 /** An example, read from the folder copied next to the page: the last one read while another one is read. */
-function useExample(name: string): { name: string; text: string } | undefined {
-  const [example, setExample] = useState<{ name: string; text: string }>();
+function useExample(name: string): Example | undefined {
+  const [example, setExample] = useState<Example>();
   useEffect(() => {
     let cancelled = false;
-    fetch(new URL(name, baseUrl))
-      .then(async (response) => {
-        if (!response.ok) {
-          throw new Error(`${name}: ${response.status} ${response.statusText}`);
-        }
-        const text = await response.text();
+    const url = new URL(name, examplesUrl);
+    Promise.all([fetchText(url), name === RULES_EXAMPLE ? fetchText(new URL('.mdddrc.json', url)) : undefined])
+      .then(([text, config]) => {
         if (!cancelled) {
-          setExample({ name, text });
+          setExample({ name, text, baseUrl: new URL('.', url).href, config });
         }
       })
       .catch((error: unknown) => console.error(error));
@@ -82,8 +99,16 @@ function Pane({ initial, revealLine, closeDiff }: { initial: string; revealLine?
   const [lang, setLang] = useState<'en' | 'ja'>('en');
   const [line, setLine] = useState<number>();
   const [compare, setCompare] = useState(false);
+  const [checkRules, setCheckRules] = useState(true);
+  const [omitDetails, setOmitDetails] = useState(false);
   const viewer = useRef<DesignDocViewerHandle>(null);
   const example = useExample(name);
+  const baseUrl = example?.baseUrl ?? examplesUrl.href;
+  const readFile = useCallback((path: string) => {
+    const encoded = path.split('/').map(encodeURIComponent).join('/');
+    return fetchText(new URL(encoded, baseUrl)).catch(() => undefined);
+  }, [baseUrl]);
+  const exampleReader = example?.name === 'traceability.md' ? readFile : undefined;
   const compareWith = useMemo(() => (compare && example ? olderVersion(example.text) : undefined), [compare, example]);
   return (
     <section className="demo-pane">
@@ -108,7 +133,15 @@ function Pane({ initial, revealLine, closeDiff }: { initial: string; revealLine?
         <label>
           <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> Compare
         </label>
-        <button type="button" disabled={!example} onClick={() => example && download(example, lang, compareWith).catch((error: unknown) => console.error(error))}>
+        {example?.config !== undefined && (
+          <label>
+            <input type="checkbox" checked={checkRules} onChange={(e) => setCheckRules(e.target.checked)} /> Check team rules
+          </label>
+        )}
+        <label>
+          <input type="checkbox" checked={!compare && omitDetails} disabled={compare} onChange={(e) => setOmitDetails(e.target.checked)} /> Omit details on export
+        </label>
+        <button type="button" disabled={example?.name !== name} onClick={() => example && download(example, lang, exampleReader, compareWith, !compare && omitDetails).catch((error: unknown) => console.error(error))}>
           Export HTML
         </button>
         {revealLine && <span className="demo-line">{line === undefined ? 'Double-click the document' : `Line ${line}`}</span>}
@@ -120,6 +153,8 @@ function Pane({ initial, revealLine, closeDiff }: { initial: string; revealLine?
           markdown={example.text}
           documentId={example.name}
           baseUrl={baseUrl}
+          readFile={exampleReader}
+          config={checkRules ? example.config : undefined}
           theme={theme}
           lang={lang}
           onRevealLine={revealLine ? setLine : undefined}
@@ -133,12 +168,12 @@ function Pane({ initial, revealLine, closeDiff }: { initial: string; revealLine?
 }
 
 /** Exports `example` (with its differences from `compareWith`, if any) to an HTML file, which the browser downloads. */
-async function download(example: { name: string; text: string }, lang: 'en' | 'ja', compareWith: string | undefined): Promise<void> {
+async function download(example: Example, lang: 'en' | 'ja', readFile: ((path: string) => Promise<string | undefined>) | undefined, compareWith: string | undefined, omitDetails: boolean): Promise<void> {
   const { exportHtml } = await import('markdown-design-doc-viewer-embed/export');
-  const html = await exportHtml({ markdown: example.text, lang, baseUrl, title: example.name, compareWith, compareLabel: compareWith === undefined ? undefined : 'Compared with an older version' });
+  const html = await exportHtml({ markdown: example.text, lang, baseUrl: example.baseUrl, readFile, title: example.name, compareWith, compareLabel: compareWith === undefined ? undefined : 'Compared with an older version', omitDetails });
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
-  link.download = example.name.replace(/\.md$/, '.html');
+  link.download = example.name.split('/').at(-1)!.replace(/\.md$/, '.html');
   link.click();
   setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }

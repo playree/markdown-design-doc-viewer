@@ -65,8 +65,8 @@ viewer.destroy();
 | --- | --- | --- |
 | `markdown` | (required) | The Markdown of the design document. |
 | `documentId` | | Tells the documents apart: when it changes, the viewer shows another document, from its top. While it stays the same, an update keeps the scrolling, as when the document is edited. |
-| `baseUrl` | | The URL of the folder of the document, from which the paths of its images and wireframes are resolved (and the wireframes read with `fetch`, without `readFile`). |
-| `readFile` | `fetch` from `baseUrl` for wireframes | `(path) => Promise<string \| undefined>` reads wireframes (HTML and stylesheets) and source ledgers. Wireframe paths are decoded and relative to the document (or to the root with a leading `/`). Ledger paths are literal and relative to the document. Return undefined for disallowed or unreadable paths. Wireframes are cached while `readFile`, `baseUrl` and `documentId` stay the same, with failed reads retried. Source ledgers are read again each time the document renders and always require `readFile`. |
+| `baseUrl` | | The URL of the document folder. Image paths are resolved from it. When `readFile` is omitted, wireframes are fetched from it, along with source ledgers in the document folder or its subfolders. Ledger requests disallow redirects. |
+| `readFile` | `fetch` from `baseUrl` | `(path) => Promise<string \| undefined>` reads wireframes (HTML and stylesheets) and source ledgers. Wireframe paths are decoded and relative to the document (or to the root with a leading `/`). Ledger paths are literal and relative to the document. Return undefined for disallowed or unreadable paths. A supplied callback handles all reads, including when it returns undefined. Wireframes are cached while `readFile`, `baseUrl` and `documentId` stay the same, with failed reads retried. Source ledgers are read again each time the document renders. |
 | `config` | | The [rules of the team](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) the document is checked with: the contents of a `.mdddrc.json`, as an object or as its JSON text. The viewer does not look for the file. What breaks the rules is shown with the other warnings above the document (not the rules whose severity is `info`), and the errors of the rules themselves on its first line (rule `config`). Parsed again when it changes (an object by its identity). `exportHtml` does not take it: exported pages show no warnings. |
 | `resolveResource` | resolved from `baseUrl` | `(src) => string`: the URL of an image `src` of the document. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the viewer. Only read when the viewer is created. |
@@ -100,11 +100,11 @@ viewer.destroy();
 />
 ```
 
-With `compareWith`, the Markdown of another version of the document, the viewer shows `markdown` with its differences from that version, the same as the comparison with a Git revision of the extension: the blocks added, changed and deleted are marked, with the words changed in a changed block, the diagram before the change under a changed diagram (folded), and a bar at the bottom with what it is compared with (`compareLabel`), the number of blocks changed, and buttons to go from one change to the next. To see the changes of a newer version from an older one, give the newer one as `markdown` and the older one as `compareWith`.
+With `compareWith`, the Markdown of another version of the document, the viewer shows `markdown` with its differences from that version, the same as the comparison with a Git revision of the extension: the blocks added, changed and deleted are marked, with the words changed in a changed block, the previous diagram or wireframe folded below the changed one, and a bar at the bottom with what it is compared with (`compareLabel`), the number of blocks changed, and buttons to go from one change to the next. To see the changes of a newer version from an older one, give the newer one as `markdown` and the older one as `compareWith`.
 
 - Without `compareWith` (or with `undefined`), the document is shown alone again.
 - The × button of the bar calls `onCloseDiff`, with which the app removes `compareWith`. Without `onCloseDiff`, the viewer shows the document alone by itself, until `compareWith` changes.
-- The files of the wireframes are those of the document: they are not compared.
+- Both versions load their wireframes and stylesheets using the current document's `readFile` or `baseUrl`, including wireframes referenced only by `compareWith`. The comparison shows changes to the Markdown.
 - `exportHtml` takes `compareWith` and `compareLabel` too: the exported file shows the differences, with a bar that hides and shows them.
 
 ## Listing design documents
@@ -167,8 +167,8 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `markdown` | (required) | The Markdown of the design document. |
 | `title` | | The title of the page when the document has none (neither `title` in its front matter nor a `#` heading). |
 | `resolveImage` | resolved from `baseUrl` | `(path) => string \| Promise<string>`: what an image of the document (a path, not a URL) becomes in the file: a data URI that embeds it, or a URL that links it. It is given the `src` of the image without its query and fragment (`icons.svg` of `icons.svg#save`), which are added back to a URL. When it fails, the `src` is kept. |
-| `baseUrl` | | The document folder URL. It is used to fetch wireframe files when `readFile` is omitted and to resolve image URLs when `resolveImage` is omitted. |
-| `readFile` | `fetch` from `baseUrl` for wireframes | Reads wireframe files and source ledgers, as for the viewer. Source ledgers require this callback. |
+| `baseUrl` | | The document folder URL. When `readFile` is omitted, files are fetched within the same scope as in the viewer. When `resolveImage` is omitted, image URLs are resolved from this folder. |
+| `readFile` | `fetch` from `baseUrl` | Reads wireframes and source ledgers, as for the viewer. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the file. |
 | `restrictHtml` | `false` | As for the viewer: the raw HTML of the document is restricted in the exported file too. |
 | `compareWith`, `compareLabel` | | As for the viewer: the exported file shows the differences from `compareWith`, with a bar that hides and shows them. |

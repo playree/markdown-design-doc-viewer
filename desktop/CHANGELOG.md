@@ -4,6 +4,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## 0.5.0
 
+- When a comparison includes a changed wireframe and both files are available, the wireframe before the change is shown folded below the current one, also in exported HTML.
 - Updated the bundled DOMPurify (3.5.1), which sanitizes the raw HTML and the wireframes of the documents, for its security fixes: bypasses of its option `SAFE_FOR_TEMPLATES` (not used by the viewer).
 - Team rules check the error codes with `errorCodes` in the `.mdddrc.json`: a `break` of a sequence diagram without a code, and a code used in the document that its error code tables do not have, warned of at the top of the preview. The checks skip Mermaid comments and match sequence conditions, arrow labels and notes individually. See [Team rules](../README.md#team-rules-mdddrcjson).
 - Team rules check the names of the systems with a vocabulary in the `.mdddrc.json` (`vocabulary.terms`): the names drawn for the participants of the sequence diagrams and the aliases written in the labels of the arrows and in the headings, warned of at the top of the preview. `trace.change` gives the values `change` of `<!-- trace: … -->` can have. See [Team rules](../README.md#team-rules-mdddrcjson).

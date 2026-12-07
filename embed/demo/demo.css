@@ -44,11 +44,12 @@ body,
 
 .demo-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   /* The same with Tailwind's preflight, so that the viewers can be compared. */
   box-sizing: border-box;
-  height: 36px;
+  min-height: 36px;
   padding: 6px 8px;
   border-bottom: 1px solid #c8c8c8;
 }

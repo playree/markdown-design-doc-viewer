@@ -6,6 +6,7 @@ version: 1.0
 status: Draft
 updated: 2026-12-04
 requirements: [R-02, R-14]
+trace-sources: [order-processes.tsv]
 ---
 
 # Order processing traceability

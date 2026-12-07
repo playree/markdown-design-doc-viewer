@@ -41,13 +41,13 @@ export interface ViewerOptions {
    */
   documentId?: string;
   /**
-   * The URL of the folder of the document, from which the paths of its images and wireframes are resolved (and the
-   * wireframes read with `fetch`, without `readFile`).
+   * The URL of the folder of the document, from which image paths are resolved and, without `readFile`, wireframes
+   * and source ledgers are fetched. Automatic ledger reads stay within this folder and its subfolders.
    */
   baseUrl?: string;
   /**
    * Reads wireframes (decoded paths) or source ledgers (literal paths relative to the document). Return undefined
-   * for files the document cannot read. Source ledgers always use this callback, even when `baseUrl` is set.
+   * for files the document cannot read. When supplied, this callback takes precedence over `baseUrl` for both.
    */
   readFile?: (path: string) => Promise<string | undefined>;
   /**
@@ -161,15 +161,16 @@ function resolveUrl(path: string, baseUrl: string): string | undefined {
 }
 
 /** Reads a file with `fetch`, from `baseUrl`. */
-function fetchFrom(baseUrl: string): (path: string) => Promise<string | undefined> {
+function fetchFrom(baseUrl: string, withinFolder: boolean): (path: string) => Promise<string | undefined> {
+  const folder = withinFolder ? resolveUrl('.', baseUrl) : undefined;
   return async (path) => {
-    // Decoded from the document (`%23` is `#` in the name of the file): encoded again for the URL.
+    // Wireframe paths are already decoded. Ledger paths are literal. Encode both as file names for the URL.
     const url = resolveUrl(path.split('/').map(encodeURIComponent).join('/'), baseUrl);
-    if (url === undefined) {
+    if (url === undefined || (withinFolder && (folder === undefined || !url.startsWith(folder)))) {
       return undefined;
     }
     try {
-      const response = await fetch(url);
+      const response = withinFolder ? await fetch(url, { redirect: 'error' }) : await fetch(url);
       return response.ok ? await response.text() : undefined;
     } catch {
       return undefined;
@@ -177,21 +178,23 @@ function fetchFrom(baseUrl: string): (path: string) => Promise<string | undefine
   };
 }
 
+function fileReader({ readFile, baseUrl }: Pick<ViewerOptions, 'readFile' | 'baseUrl'>, withinFolder = false): ViewerOptions['readFile'] {
+  return readFile ?? (baseUrl === undefined ? undefined : fetchFrom(baseUrl, withinFolder));
+}
+
 /** The text of the files of the wireframes read by a viewer, by their path (`readWireframes`). */
 type FileCache = Map<string, Promise<string | undefined>>;
 
-function readTraceSources(paths: string[], readFile: ViewerOptions['readFile']): Promise<TraceSourceFiles> {
+function readTraceSources(paths: string[], options: Pick<ViewerOptions, 'readFile' | 'baseUrl'>): Promise<TraceSourceFiles> {
+  const readFile = fileReader(options, true);
   return readFile ? loadTraceSources(paths, readFile) : Promise.resolve(new Map());
 }
 
 /**
- * Reads the files of the wireframes `srcs` (`wireframeSources`) with `readFile`, or with `fetch` from `baseUrl`;
- * undefined without either. A file that cannot be read is shown as such, without the document failing. With `cache`,
- * a file read before is not read again (nor one being read), unless it could not be read; the cache keeps the files of
- * these wireframes only.
+ * Reads the wireframes and their stylesheets. With `cache`, shares pending and successful reads across renders.
+ * Only the current render can add files to the cache or prune it to the files it used.
  */
-async function readWireframes(srcs: string[], { readFile, baseUrl }: Pick<ViewerOptions, 'readFile' | 'baseUrl'>, cache?: FileCache): Promise<WireframeFiles | undefined> {
-  const read = readFile ?? (baseUrl === undefined ? undefined : fetchFrom(baseUrl));
+async function readWireframes(srcs: string[], read: ViewerOptions['readFile'], cache?: { files: FileCache; isCurrent: () => boolean }): Promise<WireframeFiles | undefined> {
   if (!read) {
     return undefined;
   }
@@ -202,19 +205,23 @@ async function readWireframes(srcs: string[], { readFile, baseUrl }: Pick<Viewer
   const used = new Set<string>();
   const files = await loadWireframes(md, srcs, (path) => {
     used.add(path);
-    let text = cache.get(path);
-    if (!text) {
-      const reading = readNow(path);
-      cache.set(path, reading);
-      // Read again next time.
-      void reading.then((value) => value === undefined && cache.get(path) === reading && cache.delete(path));
-      text = reading;
+    const cached = cache.files.get(path);
+    if (cached) {
+      return cached;
     }
-    return text;
+    const reading = readNow(path);
+    if (cache.isCurrent()) {
+      cache.files.set(path, reading);
+      // Read again next time.
+      void reading.then((value) => value === undefined && cache.files.get(path) === reading && cache.files.delete(path));
+    }
+    return reading;
   });
-  for (const path of cache.keys()) {
-    if (!used.has(path)) {
-      cache.delete(path);
+  if (cache.isCurrent()) {
+    for (const path of cache.files.keys()) {
+      if (!used.has(path)) {
+        cache.files.delete(path);
+      }
     }
   }
   return files;
@@ -338,7 +345,7 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
   /** The HTML rendered last, and its differences from `compareWith`, if any. */
   let html: string | undefined;
   let diff: DiffView | undefined;
-  /** The files of the wireframes read by the last render, for one without the differences only. */
+  /** The wireframes of the last render, available when closing the comparison. */
   let wireframesRead: { files: WireframeFiles | undefined } | undefined;
   /**
    * The files of the wireframes, kept until `readFile`, `baseUrl` or `documentId` changes: not read again when the
@@ -363,10 +370,8 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
       current.onCloseDiff();
     } else if (!destroyed && current.compareWith !== undefined && current.compareWith !== dismissed) {
       dismissed = current.compareWith;
-      // A render under way takes it; else the document again, with its wireframes as they were read.
-      if (!pending) {
-        rendering = render(true);
-      }
+      // Supersede a pending comparison so its assets do not delay showing the document alone.
+      rendering = render(!pending);
     }
   };
   const { preview, applyTheme, destroy: unmount } = mountViewer(container, lang, t, () => ({ ...current, onCloseDiff: closeDiff }));
@@ -414,22 +419,25 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
     const seq = ++renders;
     pending = true;
     const { markdown, baseUrl } = current;
+    const compareWith = current.compareWith === dismissed ? undefined : current.compareWith;
     const resolveResource = current.resolveResource ?? (baseUrl === undefined ? undefined : (src: string) => resolveUrl(src, baseUrl) ?? src);
     const rules = rulesOf(current.config);
     const env = (): RenderEnv => ({ t, frontMatter: current.frontMatter, headingNumbers: current.headingNumbers, messageWrapWidth: current.messageWrapWidth, resolveResource, rules });
     // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
     const parsedEnv = env();
     const tokens = md.parse(markdown, parsedEnv);
+    const isCurrent = (): boolean => !destroyed && seq === renders;
     const [wireframes, traceSources] = await Promise.all([
-      sameWireframes && wireframesRead ? wireframesRead.files : readWireframes(wireframeSources(tokens), current, files),
-      readTraceSources(traceSourcePaths(tokens), current.readFile),
+      sameWireframes && wireframesRead
+        ? wireframesRead.files
+        : readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(current), { files, isCurrent }),
+      readTraceSources(traceSourcePaths(tokens), current),
     ]);
-    if (destroyed || seq !== renders) {
+    if (!isCurrent()) {
       return;
     }
     pending = false;
     wireframesRead = { files: wireframes };
-    const compareWith = current.compareWith === dismissed ? undefined : current.compareWith;
     if (compareWith === undefined) {
       attachWireframes(md, tokens, wireframes ?? {});
       attachTraceSources(tokens, traceSources, t);
@@ -727,11 +735,11 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
   }
   const lang = langOf(options.lang);
   const t = translator(lang);
-  const { markdown, baseUrl } = options;
+  const { markdown, baseUrl, compareWith } = options;
   const tokens = md.parse(markdown, {});
   const [wireframes, traceSources] = await Promise.all([
-    readWireframes(wireframeSources(tokens), options),
-    readTraceSources(traceSourcePaths(tokens), options.readFile),
+    readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(options)),
+    readTraceSources(traceSourcePaths(tokens), options),
   ]);
   const resolveImage = options.resolveImage ?? ((path: string) => (baseUrl === undefined ? path : (resolveUrl(path, baseUrl) ?? path)));
   // Without its query and fragment, which renderForExport adds back to a URL.
@@ -749,8 +757,8 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
   let html: string;
   let title: string;
   let diff: DiffView | undefined;
-  if (options.compareWith !== undefined) {
-    const result = await renderDiffForExport(md, options.compareWith, markdown, env, image);
+  if (compareWith !== undefined) {
+    const result = await renderDiffForExport(md, compareWith, markdown, env, image);
     html = result.html;
     title = documentTitle(md, markdown, '');
     diff = diffView(result, options.compareLabel);
