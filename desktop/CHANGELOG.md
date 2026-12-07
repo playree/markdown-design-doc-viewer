@@ -2,15 +2,12 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
-## Unreleased
+## 0.5.0
 
 - Updated Mermaid to 12.4.1 for grid layout and fixes for rendering hangs with certain nested containers.
 - Updated the viewer's js-yaml dependency to 4.3.3 to limit the work of parsing large YAML array keys when reading diagram titles and sequence message settings.
 - Updated the WebView's Rust dependency `cookie` to 0.18.3 for a security fix.
 - Updated `notify` to 8.2.2 to fix a possible deadlock when stopping a file watch on Windows.
-
-## 0.5.0
-
 - When a comparison includes a changed wireframe and both files are available, the wireframe before the change is shown folded below the current one, also in exported HTML.
 - Updated the bundled DOMPurify (3.5.1), which sanitizes the raw HTML and the wireframes of the documents, for its security fixes: bypasses of its option `SAFE_FOR_TEMPLATES` (not used by the viewer).
 - Team rules check the error codes with `errorCodes` in the `.mdddrc.json`: a `break` of a sequence diagram without a code, and a code used in the document that its error code tables do not have, warned of at the top of the preview. The checks skip Mermaid comments and match sequence conditions, arrow labels and notes individually. See [Team rules](../README.md#team-rules-mdddrcjson).
