@@ -3,7 +3,6 @@
  * rendering the mermaid diagrams of an exported file (cli.ts) and the README screenshots (scripts/screenshots.ts).
  */
 import { existsSync, globSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 import { formatMessage, type Translate } from '../shared/l10n';
@@ -13,20 +12,37 @@ import { escapeHtml } from '../markdown/render';
 /** An exported document is given up after this long. */
 const EXPORT_TIMEOUT_MS = 60_000;
 
-/** A Chromium (or its headless shell) of the Playwright browser cache, newest first. */
+/** Prefers Playwright's current Chromium, then searches its cache for other revisions. */
 function cachedChromium(): string | undefined {
-  const candidates: string[] = [];
+  let executable: string;
   try {
-    candidates.push(chromium.executablePath());
+    executable = chromium.executablePath();
   } catch {
-    // Not a platform Playwright has browsers for.
+    return undefined;
   }
-  // Other revisions in the Playwright cache (Linux only).
-  const cache = process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(homedir(), '.cache/ms-playwright');
+  if (existsSync(executable)) {
+    return executable;
+  }
+  // Playwright has already resolved both the cache directory and the platform-specific layout.
+  const cachedPath = /^(.*[/\\])chromium-\d+[/\\](chrome-([^/\\]+)[/\\].+)$/.exec(executable);
+  if (!cachedPath) {
+    return undefined;
+  }
+  const [, cache, pathInRevision, platform] = cachedPath;
+  const chrome = [pathInRevision, ...(platform.startsWith('linux') ? [join('chrome-linux', 'chrome')] : [])];
+  const shellName = platform.startsWith('win') ? 'chrome-headless-shell.exe' : 'chrome-headless-shell';
+  const shell = [join(`chrome-headless-shell-${platform}`, shellName)];
+  // Search the revision names so the executable check also works in symlinked cache entries.
+  const candidates = globSync(['chromium-*', 'chromium_headless_shell-*'], { cwd: cache });
   const revision = (p: string): number => Number(/^chromium(?:_headless_shell)?-(\d+)/.exec(p)?.[1] ?? 0);
-  const cached = globSync(['chromium-*/chrome-linux*/chrome', 'chromium_headless_shell-*/chrome-headless-shell-linux*/chrome-headless-shell'], { cwd: cache });
-  candidates.push(...cached.sort((a, b) => revision(b) - revision(a)).map((p) => join(cache, p)));
-  return candidates.find((p) => existsSync(p));
+  for (const candidate of candidates.sort((a, b) => revision(b) - revision(a))) {
+    const layouts = candidate.startsWith('chromium_headless_shell-') ? shell : chrome;
+    const found = layouts.map((layout) => join(cache, candidate, layout)).find(existsSync);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 /**

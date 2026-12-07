@@ -2210,6 +2210,8 @@ TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
 THIS SOFTWARE.
 
 ================================================================================
+js-yaml 4.3.2 (MIT): https://github.com/nodeca/js-yaml
+  in the extension, the command line and the desktop app (via Mermaid 12.4.1)
 js-yaml 4.3.3 (MIT): https://github.com/nodeca/js-yaml
   in the extension, the command line, the desktop app and the embeddable viewer
 ================================================================================

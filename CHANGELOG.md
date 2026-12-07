@@ -6,7 +6,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 - Updated Mermaid to 12.4.1. It adds grid layout and fixes hangs when rendering diagrams with certain nested containers. The embeddable viewer now requires Mermaid `^12.4.1`.
 - Updated the viewer's js-yaml dependency to 4.3.3 to limit the work of parsing large YAML array keys when reading diagram titles and sequence message settings.
-- Updated the CLI's Playwright dependency to 1.65.2, which uses Chromium 159 when installed through Playwright. This affects HTML export and wireframe capture.
+- Updated the CLI's Playwright dependency to 1.65.2, which uses Chromium 159 when installed through Playwright. HTML export and wireframe capture can also find older Chromium revisions in the Playwright cache on macOS and Windows.
 
 ## 1.6.0
 
