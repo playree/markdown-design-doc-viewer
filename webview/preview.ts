@@ -307,7 +307,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     const content = document.createElement('div');
     content.append(sanitizeContent(html));
     if (diff) {
-      markChanges(content, diff, sanitizeContent, titles.seqnotesDiffOldDiagram ?? '');
+      markChanges(content, diff, sanitizeContent, titles);
       markDetailChanges(content, titles);
       markTabChanges(content);
     }
@@ -775,10 +775,11 @@ export function createPreview(ctx: ViewerContext): Preview {
     const { content } = await buildContent(html, `${ctx.idPrefix}-export-${id}`, false, look, diff);
     content.querySelectorAll('.seqnotes-pair').forEach(wrapSections);
     // The selectors of the parts of the wireframes that match nothing: reported, not exported, like the other warnings.
-    const warnings = Array.from(content.querySelectorAll<HTMLElement>('.seqnotes-wireframe-note'), (note) => {
+    const warnings = Array.from(content.querySelectorAll<HTMLElement>('.seqnotes-wireframe-note')).flatMap((note) => {
       const line = note.parentElement?.dataset.seqnotesItemLine;
+      const previous = note.closest('.seqnotes-diff-old-diagram, [data-seqnotes-diff="deleted"]');
       note.remove();
-      return { ...(line === undefined ? {} : { line: Number(line) }), message: note.textContent ?? '' };
+      return previous ? [] : [{ ...(line === undefined ? {} : { line: Number(line) }), message: note.textContent ?? '' }];
     });
     for (const attr of ['data-seqnotes-meta', 'data-seqnotes-line', 'data-seqnotes-diff-old', 'data-seqnotes-item-line']) {
       content.querySelectorAll(`[${attr}]`).forEach((el) => el.removeAttribute(attr));
