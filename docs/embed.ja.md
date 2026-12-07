@@ -5,7 +5,7 @@
 
 [English](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/embed.md) | 日本語
 
-[Markdown 設計書ビューア](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md)のビューアを、Web アプリの部品にしたものです。Markdown で書いた設計書を、VS Code 拡張のプレビューと同じようにページの要素の中に表示します。**mermaid のシーケンス図・フローチャート・ER 図・状態遷移図と処理概要を横並びにして**、矢印（ノード）と見出しを紐付け、画面のワイヤーフレームと項目の表も紐付けます。目次、front matter の設計書のヘッダ、ライト・ダークのテーマもあります。拡張と同じく、設計書を 1 つの HTML ファイルに書き出すこともできます（[HTML ファイルに書き出す](#html-ファイルに書き出す)）。
+[Markdown 設計書ビューア](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md)のビューアを、Web アプリの部品にしたものです。Markdown で書いた設計書を、VS Code 拡張のプレビューと同じようにページの要素の中に表示します。**mermaid のシーケンス図・フローチャート・ER 図・状態遷移図と処理概要を横並びにして**、矢印（ノード）と見出しを紐付け、同じ処理の図をタブで切り替え、画面のワイヤーフレームと項目の表も紐付けます。トレーサビリティのバッジ、チームの規則による検査、目次、front matter の設計書のヘッダ、ライト・ダークのテーマもあります。拡張と同じく、設計書を 1 つの HTML ファイルに書き出すこともできます（[HTML ファイルに書き出す](#html-ファイルに書き出す)）。
 
 ![シーケンス図の矢印にマウスを載せると右の処理概要がハイライトされ、クリックするとそこまでスクロールし、見出しにマウスを載せると矢印がハイライトされる](https://raw.githubusercontent.com/playree/markdown-design-doc-viewer/main/images/demo.ja.gif)
 
@@ -67,7 +67,7 @@ viewer.destroy();
 | `documentId` | | 文書を見分けます。変わると別の文書として先頭から表示し、同じ間は（編集したときのように）スクロール位置を保って更新します。 |
 | `baseUrl` | | 設計書のフォルダの URL。画像とワイヤーフレームのパスをここから解決します（`readFile` がなければワイヤーフレームを `fetch` で読みます）。 |
 | `readFile` | ワイヤーフレームは `baseUrl` から `fetch` | `(path) => Promise<string \| undefined>`。ワイヤーフレーム（HTML とスタイルシート）と出典台帳を読みます。ワイヤーフレームのパスはデコードした相対パスで、先頭が `/` ならルートからのパスです。台帳のパスは文書からの相対パスをそのまま渡します。許可していないパスや読めないパスには undefined を返します。ワイヤーフレームは `readFile`・`baseUrl`・`documentId` が同じあいだ再利用し、読み取りに失敗したものは次の描画で再試行します。出典台帳は文書の描画ごとに読み込み、常に `readFile` が必要です。 |
-| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)。`.mdddrc.json` の内容を、オブジェクトか JSON の文字列で渡します。ビューアはファイルを探しません。規則への違反は（重要度が `info` の規則を除き）ほかの警告と一緒に設計書の上に出し、規則自体の誤りは 1 行目に規則 `config` の警告として出します。変わると解析し直します（オブジェクトは同一性で判定します）。 |
+| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)。`.mdddrc.json` の内容を、オブジェクトか JSON の文字列で渡します。ビューアはファイルを探しません。規則への違反は（重要度が `info` の規則を除き）ほかの警告と一緒に設計書の上に出し、規則自体の誤りは 1 行目に規則 `config` の警告として出します。変わると解析し直します（オブジェクトは同一性で判定します）。`exportHtml` には渡せません（書き出したページは警告を出さないため）。 |
 | `resolveResource` | `baseUrl` から解決 | `(src) => string`: 設計書の画像の `src` の URL。 |
 | `lang` | ブラウザの言語 | `'en'` か `'ja'`: ビューアの文言の言語。ビューアを作るときだけ読みます。 |
 | `theme` | `'auto'` | `'light'`、`'dark'`、またはシステムに合わせる `'auto'`。 |
@@ -81,7 +81,7 @@ viewer.destroy();
 | `frontMatter` | `true` | front matter を（設計書のヘッダ、または表として）表示します。 |
 | `headingNumbers` | `true` | 紐付いた見出しに `autonumber` の番号を表示します。 |
 | `messageWrapWidth` | `40` | シーケンス図の矢印のラベルをこの文字数（全角は 2 文字と数える）で改行します。`0` にすると改行しません。 |
-| `restrictHtml` | `false` | 設計書の生 HTML を、ビューアの外（埋め込み先のページ）に影響しないものに制限します。アプリの利用者以外が書いた設計書を表示するときに使います。`<style>`・`<link>`・`<meta>`・`<base>`、フォーム（`<form>`・`<textarea>`・`<select>` と、タスクリストのチェックボックスと表のボタン以外の `<input>`・`<button>`）、イメージマップ（`<map>`・`<area>`）、`<dialog>` と、属性 `popover`・`autofocus`・`tabindex`・`for`・`usemap`・`form`・`name` を除きます。`style` 属性は表のセルの揃えだけを、`class` 属性はビューアのクラスだけを残します（ビューアの中のクラスには、Tailwind CSS の `fixed` など、ページのスタイルが効くため）。ほかの `id` は、ページの id と重なりにくいよう、見出しと同じく `sn-` で始めます（ページに `sn-` で始まる id があれば重なることがあります。`#id` のリンクはそのまま使えます）。その id を参照する属性（`aria-labelledby` や SVG の `url(#id)` など）も合わせて書き換えます。ワイヤーフレームの `@font-face`・`@property` はページに追加せず（そのフォントは読み込まれません）、`:host` の規則と `@import` も除きます。 |
+| `restrictHtml` | `false` | 設計書の生 HTML を、ビューアの外（埋め込み先のページ）に影響しないものに制限します。アプリの利用者以外が書いた設計書を表示するときに使います。`<style>`・`<link>`・`<meta>`・`<base>`、フォーム（`<form>`・`<textarea>`・`<select>` と、タスクリストのチェックボックス・表のボタン・図のタブ以外の `<input>`・`<button>`）、イメージマップ（`<map>`・`<area>`）、`<dialog>` と、属性 `popover`・`autofocus`・`tabindex`・`for`・`usemap`・`form`・`name` を除きます。`style` 属性は表のセルの揃えだけを、`class` 属性はビューアのクラスだけを残します（ビューアの中のクラスには、Tailwind CSS の `fixed` など、ページのスタイルが効くため）。ほかの `id` は、ページの id と重なりにくいよう、見出しと同じく `sn-` で始めます（ページに `sn-` で始まる id があれば重なることがあります。`#id` のリンクはそのまま使えます）。その id を参照する属性（`aria-labelledby` や SVG の `url(#id)` など）も合わせて書き換えます。ワイヤーフレームの `@font-face`・`@property` はページに追加せず（そのフォントは読み込まれません）、`:host` の規則と `@import` も除きます。 |
 | `onOpenLink` | `openLinkInNewTab` | `(href) => void`: 設計書のリンク（ビューアがスクロールする `#見出し` 以外）を開きます。既定では http(s) と mailto のリンクを新しいタブで開き、ほかは何もしません。 |
 | `onRevealLine` | | `(line) => void`: ビューアでダブルクリックした Markdown の行（0 始まり）で呼ばれます（エディタでその行を表示するなど）。ないときはダブルクリックしても何もしません。 |
 | `compareWith` | | 設計書の別の版（古い版など）の Markdown。指定すると、`markdown` をその版からの差分付きで表示します（[版との差分を表示する](#版との差分を表示する)）。ないときは設計書だけを表示します。 |
@@ -167,7 +167,8 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `markdown` | （必須） | 設計書の Markdown。 |
 | `title` | | 設計書にタイトル（front matter の `title` も `#` の見出しも）がないときの、ページのタイトル。 |
 | `resolveImage` | `baseUrl` から解決 | `(path) => string \| Promise<string>`: 設計書の画像（URL ではなくパス）を、ファイルの中で何にするか。埋め込むなら data URI、リンクにするなら URL を返します。画像の `src` からクエリとフラグメントを除いたもの（`icons.svg#save` なら `icons.svg`）を受け取り、返した URL にはそれを付け直します。失敗したときは `src` のままにします。 |
-| `baseUrl`, `readFile` | | ビューアと同じです。ワイヤーフレーム、出典台帳、`resolveImage` がないときの画像に使います。 |
+| `baseUrl` | | 設計書のフォルダの URL。`readFile` を省略した場合はここからワイヤーフレームを取得し、`resolveImage` を省略した場合はここから画像の URL を解決します。 |
+| `readFile` | ワイヤーフレームは `baseUrl` から `fetch` | ビューアと同じく、ワイヤーフレームと出典台帳を読みます。出典台帳の読み取りにはこのコールバックが必要です。 |
 | `lang` | ブラウザの言語 | `'en'` または `'ja'`: ファイルの文言の言語。 |
 | `restrictHtml` | `false` | ビューアと同じです。書き出したファイルでも設計書の生 HTML を制限します。 |
 | `compareWith`, `compareLabel` | | ビューアと同じです。書き出したファイルは `compareWith` からの差分を表示し、差分バーで隠したり表示したりできます。 |

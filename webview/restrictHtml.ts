@@ -137,11 +137,13 @@ export function allowedControl(tag: string, { type, className, disabled = false 
 
 /** Sanitizes `html` as the preview does (`sanitize` in preview.ts), with the restrictions above. */
 export function sanitizeRestricted(html: string): DocumentFragment {
-  const fragment = DOMPurify.sanitize(html, {
-    RETURN_DOM_FRAGMENT: true,
-    FORBID_TAGS: RESTRICTED_FORBID_TAGS,
-    FORBID_ATTR: RESTRICTED_FORBID_ATTR,
-  });
+  // DOMPurify returns null only for XHTML it cannot parse, which the HTML parser does not use: nothing is shown then.
+  const fragment =
+    DOMPurify.sanitize(html, {
+      RETURN_DOM_FRAGMENT: true,
+      FORBID_TAGS: RESTRICTED_FORBID_TAGS,
+      FORBID_ATTR: RESTRICTED_FORBID_ATTR,
+    }) ?? document.createDocumentFragment();
   for (const control of Array.from(fragment.querySelectorAll('input, button'))) {
     const allowed = allowedControl(control.localName, {
       type: control.getAttribute('type'),

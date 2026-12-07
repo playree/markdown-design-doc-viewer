@@ -253,7 +253,9 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   /** Raw HTML in Markdown is allowed, so sanitize like the built-in preview does (restricted further by `sanitizeRestricted`). */
-  const sanitize = (html: string): DocumentFragment => DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true });
+  // DOMPurify returns null only for XHTML it cannot parse, which the HTML parser does not use: nothing is shown then.
+  const sanitize = (html: string): DocumentFragment =>
+    DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment();
 
   /** Whether the raw HTML is restricted now (`ctx.restrictHtml`). */
   const isRestricted = (): boolean => ctx.restrictHtml?.() === true;

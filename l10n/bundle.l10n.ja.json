@@ -208,6 +208,7 @@
   "Open a Markdown file to compare it with another file.": "別のファイルと比較する Markdown ファイルを開いてください。",
   "Select a file to compare the document with": "設計書と比較するファイルを選んでください",
   "Compare": "比較",
+  "Markdown": "Markdown",
   "Select a file other than the document to compare it with.": "設計書とは別のファイルを選んでください。",
   "Could not read {0}: {1}": "{0} を読み込めませんでした: {1}",
   "Compared with {0}": "{0} との差分",
