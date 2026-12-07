@@ -2,6 +2,12 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- Updated Mermaid to 12.4.1. It adds grid layout and fixes hangs when rendering diagrams with certain nested containers. The embeddable viewer now requires Mermaid `^12.4.1`.
+- Updated js-yaml to 4.3.3 to limit the work of parsing YAML with large array keys in diagram settings.
+- Updated the CLI's Playwright dependency to 1.65.2, which uses Chromium 159 when installed through Playwright. This affects HTML export and wireframe capture.
+
 ## 1.6.0
 
 - The embeddable viewer and its HTML export fetch source ledgers within the `baseUrl` folder when `readFile` is omitted. When comparing versions, they also load wireframes that only `compareWith` references. See [Embedded viewer options](docs/embed.md#options).
