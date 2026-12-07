@@ -4,7 +4,8 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
-- Updated Mermaid to 12.4.1 for grid layout and fixes for rendering hangs with certain nested containers, and js-yaml to 4.3.3 to limit the work of parsing YAML with large array keys in diagram settings.
+- Updated Mermaid to 12.4.1 for grid layout and fixes for rendering hangs with certain nested containers.
+- Updated the viewer's js-yaml dependency to 4.3.3 to limit the work of parsing large YAML array keys when reading diagram titles and sequence message settings.
 - Updated the WebView's Rust dependency `cookie` to 0.18.3 for a security fix.
 - Updated `notify` to 8.2.2 to fix a possible deadlock when stopping a file watch on Windows.
 
