@@ -37,7 +37,7 @@ function view(options: Omit<ViewerOptions, 'lang'>): ReturnType<typeof createVie
 }
 
 beforeEach(() => {
-  vi.stubGlobal('document', { createElement: element, body: element() });
+  vi.stubGlobal('document', { createElement: element, body: element(), baseURI: 'https://docs.example.test/demo/index.html' });
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
 });
@@ -95,10 +95,10 @@ describe('createViewer', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
-  it('fetches the ledger by its encoded path from baseUrl', async () => {
+  it.each([baseUrl, '/example/', 'https://docs.example.test/example'])('fetches the ledger by its encoded path from %s', async (baseUrlOption) => {
     const fetch = vi.fn(async () => new Response('A\tCollect payment'));
     vi.stubGlobal('fetch', fetch);
-    await view({ markdown: traced, baseUrl }).ready;
+    await view({ markdown: traced, baseUrl: baseUrlOption }).ready;
     expect(fetch).toHaveBeenCalledExactlyOnceWith(`${baseUrl}steps/Order%20%231%2520.tsv`, { redirect: 'error' });
     expect(updates.at(-1)?.html).toContain('title="Source A (steps/Order #1%20.tsv): Collect payment"');
   });
@@ -107,7 +107,7 @@ describe('createViewer', () => {
     const markdown = traced.replace('steps/', '../');
     const fetch = vi.fn();
     vi.stubGlobal('fetch', fetch);
-    const viewer = view({ markdown, baseUrl });
+    const viewer = view({ markdown, baseUrl: '/example' });
     await viewer.ready;
     expect(fetch).not.toHaveBeenCalled();
     expect(updates.at(-1)?.html).toContain('Could not read source ledger');

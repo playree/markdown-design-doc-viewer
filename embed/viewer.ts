@@ -160,13 +160,27 @@ function resolveUrl(path: string, baseUrl: string): string | undefined {
   }
 }
 
+/** Resolves a document folder against the embedding page, with a trailing slash for relative paths. */
+function documentFolder(baseUrl: string | undefined): string | undefined {
+  const resolved = baseUrl === undefined ? undefined : resolveUrl(baseUrl, document.baseURI);
+  if (resolved === undefined) {
+    return undefined;
+  }
+  const folder = new URL(resolved);
+  if (!folder.pathname.endsWith('/')) {
+    folder.pathname += '/';
+  }
+  folder.search = '';
+  folder.hash = '';
+  return folder.href;
+}
+
 /** Reads a file with `fetch`, from `baseUrl`. */
 function fetchFrom(baseUrl: string, withinFolder: boolean): (path: string) => Promise<string | undefined> {
-  const folder = withinFolder ? resolveUrl('.', baseUrl) : undefined;
   return async (path) => {
     // Wireframe paths are already decoded. Ledger paths are literal. Encode both as file names for the URL.
     const url = resolveUrl(path.split('/').map(encodeURIComponent).join('/'), baseUrl);
-    if (url === undefined || (withinFolder && (folder === undefined || !url.startsWith(folder)))) {
+    if (url === undefined || (withinFolder && !url.startsWith(baseUrl))) {
       return undefined;
     }
     try {
@@ -178,16 +192,16 @@ function fetchFrom(baseUrl: string, withinFolder: boolean): (path: string) => Pr
   };
 }
 
-function fileReader({ readFile, baseUrl }: Pick<ViewerOptions, 'readFile' | 'baseUrl'>, withinFolder = false): ViewerOptions['readFile'] {
+function fileReader(readFile: ViewerOptions['readFile'], baseUrl: string | undefined, withinFolder = false): ViewerOptions['readFile'] {
   return readFile ?? (baseUrl === undefined ? undefined : fetchFrom(baseUrl, withinFolder));
 }
 
 /** The text of the files of the wireframes read by a viewer, by their path (`readWireframes`). */
 type FileCache = Map<string, Promise<string | undefined>>;
 
-function readTraceSources(paths: string[], options: Pick<ViewerOptions, 'readFile' | 'baseUrl'>): Promise<TraceSourceFiles> {
-  const readFile = fileReader(options, true);
-  return readFile ? loadTraceSources(paths, readFile) : Promise.resolve(new Map());
+function readTraceSources(paths: string[], readFile: ViewerOptions['readFile'], baseUrl: string | undefined): Promise<TraceSourceFiles> {
+  const read = fileReader(readFile, baseUrl, true);
+  return read ? loadTraceSources(paths, read) : Promise.resolve(new Map());
 }
 
 /**
@@ -418,7 +432,8 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
   async function render(sameWireframes = false): Promise<void> {
     const seq = ++renders;
     pending = true;
-    const { markdown, baseUrl } = current;
+    const { markdown, readFile } = current;
+    const baseUrl = documentFolder(current.baseUrl);
     const compareWith = current.compareWith === dismissed ? undefined : current.compareWith;
     const resolveResource = current.resolveResource ?? (baseUrl === undefined ? undefined : (src: string) => resolveUrl(src, baseUrl) ?? src);
     const rules = rulesOf(current.config);
@@ -430,8 +445,8 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
     const [wireframes, traceSources] = await Promise.all([
       sameWireframes && wireframesRead
         ? wireframesRead.files
-        : readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(current), { files, isCurrent }),
-      readTraceSources(traceSourcePaths(tokens), current),
+        : readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(readFile, baseUrl), { files, isCurrent }),
+      readTraceSources(traceSourcePaths(tokens), readFile, baseUrl),
     ]);
     if (!isCurrent()) {
       return;
@@ -735,11 +750,12 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
   }
   const lang = langOf(options.lang);
   const t = translator(lang);
-  const { markdown, baseUrl, compareWith } = options;
+  const { markdown, compareWith, readFile } = options;
+  const baseUrl = documentFolder(options.baseUrl);
   const tokens = md.parse(markdown, {});
   const [wireframes, traceSources] = await Promise.all([
-    readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(options)),
-    readTraceSources(traceSourcePaths(tokens), options),
+    readWireframes(wireframeSources(tokens, compareWith === undefined ? [] : md.parse(compareWith, {})), fileReader(readFile, baseUrl)),
+    readTraceSources(traceSourcePaths(tokens), readFile, baseUrl),
   ]);
   const resolveImage = options.resolveImage ?? ((path: string) => (baseUrl === undefined ? path : (resolveUrl(path, baseUrl) ?? path)));
   // Without its query and fragment, which renderForExport adds back to a URL.

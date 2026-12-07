@@ -13,7 +13,9 @@ import { format } from './diffBar';
 let segmenter: ReturnType<typeof wordSegmenter> | undefined;
 
 /** The diagrams and wireframes are compared as a whole. */
-const DIAGRAMS = '.seqnotes-mermaid, .seqnotes-wireframe';
+const WIREFRAME = '.seqnotes-wireframe';
+const AVAILABLE_WIREFRAME = `${WIREFRAME}:not(.seqnotes-wireframe-missing)`;
+const DIAGRAMS = `.seqnotes-mermaid, ${WIREFRAME}`;
 const SKIPPED = `${DIAGRAMS}, .seqnotes-table-group-count, script, style`;
 /**
  * The cells hidden by the table options (src/markdown/tables.ts), shown in a plain table, and their text merged into another
@@ -38,7 +40,10 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
     // A row is parsed in a table: outside of it, its cells would be dropped, with the classes of the hidden ones.
     before.append(sanitize(block.matches('tr') ? `<table>${html}</table>` : html));
     if (block.matches(DIAGRAMS)) {
-      addOldDiagram(block, before, titles);
+      const previous = before.querySelector(`.seqnotes-mermaid, ${AVAILABLE_WIREFRAME}`);
+      if (previous) {
+        block.after(oldDiagram(previous, titles));
+      }
     } else {
       const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
       const beforeCells = Array.from(before.querySelector('tr')?.cells ?? []);
@@ -53,22 +58,48 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
         markWords(block, before, `${skipped}, ${FORMATTED_COPY}`, HIDDEN);
       }
       markWords(block, before, `${skipped}, ${HIDDEN}`);
+      addOldWireframes(block, before, titles);
     }
   }
 }
 
-/** Puts the diagram or wireframe of the revision under the changed one, folded. Rendered with the others. */
-function addOldDiagram(block: HTMLElement, before: HTMLElement, titles: DOMStringMap): void {
-  const diagram = before.querySelector(DIAGRAMS);
-  if (!diagram) {
-    return;
-  }
+/** Folds a diagram or wireframe of the revision, which is rendered with the others. */
+function oldDiagram(diagram: Element, titles: DOMStringMap): HTMLDetailsElement {
   const details = document.createElement('details');
   details.className = 'seqnotes-diff-old-diagram';
   const summary = document.createElement('summary');
-  summary.textContent = (diagram.matches('.seqnotes-wireframe') ? titles.seqnotesDiffOldWireframe : titles.seqnotesDiffOldDiagram) ?? '';
+  summary.textContent = (diagram.matches(WIREFRAME) ? titles.seqnotesDiffOldWireframe : titles.seqnotesDiffOldDiagram) ?? '';
   details.append(summary, diagram);
-  block.after(details);
+  return details;
+}
+
+/** Changes marked on a containing block, such as a list item, can have their own wireframes. */
+function addOldWireframes(block: HTMLElement, before: HTMLElement, titles: DOMStringMap): void {
+  const previous = Array.from(before.querySelectorAll(AVAILABLE_WIREFRAME));
+  if (previous.length === 0) {
+    return;
+  }
+  const label = (wireframe: Element): string | null => wireframe.getAttribute('aria-label');
+  const source = (wireframe: Element): string | null | undefined => wireframe.querySelector('.seqnotes-wireframe-src')?.textContent;
+  // Match exact copies first so that additions or moves do not shift the other wireframes.
+  const changed = Array.from(block.querySelectorAll(WIREFRAME)).filter((wireframe) => {
+    const same = previous.findIndex((old) => label(old) === label(wireframe) && source(old) === source(wireframe));
+    if (same === -1) {
+      return true;
+    }
+    previous.splice(same, 1);
+    return false;
+  });
+  for (const wireframe of changed) {
+    const sameLabel = previous.findIndex((old) => label(old) === label(wireframe));
+    if (sameLabel !== -1) {
+      const [old] = previous.splice(sameLabel, 1);
+      wireframe.after(oldDiagram(old, titles));
+    }
+  }
+  for (const old of previous) {
+    block.append(oldDiagram(old, titles));
+  }
 }
 
 function textNodes(root: Node, skipped: string): Text[] {
