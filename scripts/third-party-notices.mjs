@@ -5,7 +5,8 @@
  *   pnpm notices
  *
  * The packages are those of the bundles (scripts/build-options.mjs, built here without writing them, in production as
- * released), taken from esbuild's metafile: only the files that end up in a bundle count. The license texts are the
+ * released), taken from esbuild's metafile: only the files that end up in a bundle count. The js-yaml copy already
+ * bundled by Mermaid is recorded separately. The license texts are the
  * LICENSE, NOTICE and such files of each package. The material not from npm (scripts/third-party-notices.extra.txt) is
  * written as is. CI fails when the file is out of date: run this after changing the dependencies or the bundles.
  */
@@ -142,8 +143,19 @@ const packages = [...outputsOf]
       url: repositoryUrl(pkg),
       artifacts: ARTIFACTS.filter((artifact) => artifact.outputs.some((output) => outputs.has(output))).map((artifact) => artifact.name),
     };
-  })
-  .sort((a, b) => compareStrings(a.name, b.name) || compareVersions(a.version, b.version));
+  });
+
+// Mermaid's published JavaScript already includes js-yaml, so esbuild attributes it to Mermaid.
+// js-yaml 4.3.2 and 4.3.3 publish the same LICENSE text.
+const mermaid = packages.find((pkg) => pkg.name === 'mermaid' && pkg.version === '12.4.1');
+if (mermaid) {
+  const yaml = packages.find((pkg) => pkg.name === 'js-yaml');
+  if (!yaml) {
+    throw new Error('No js-yaml license source for the copy bundled in Mermaid 12.4.1.');
+  }
+  packages.push({ ...yaml, version: '4.3.2', artifacts: mermaid.artifacts, bundledBy: 'Mermaid 12.4.1' });
+}
+packages.sort((a, b) => compareStrings(a.name, b.name) || compareVersions(a.version, b.version));
 
 /** The license texts of a package, each file with its name if there are several. */
 function licenseText(pkg) {
@@ -194,7 +206,7 @@ const parts = [header, normalize(readFileSync(EXTRA, 'utf8'))];
 for (const [text, pkgs] of sections) {
   const names = pkgs.flatMap((pkg) => [
     `${pkg.name} ${pkg.version}${pkg.license ? ` (${pkg.license})` : ''}${pkg.url ? `: ${pkg.url}` : ''}`,
-    `  in ${list(pkg.artifacts)}`,
+    `  in ${list(pkg.artifacts)}${pkg.bundledBy ? ` (via ${pkg.bundledBy})` : ''}`,
   ]);
   parts.push(`${LINE}\n${names.join('\n')}\n${LINE}\n\n${text}`);
 }
