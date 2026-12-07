@@ -85,8 +85,8 @@ export interface IndexEntry extends Omit<DocumentInfo, 'designDoc'> {
   /** File name of the document. */
   file: string;
   /**
-   * Its differences from the revision the documents were compared with (`md-design-doc export --diff-base`): the
-   * blocks changed, or whether the revision did not have it.
+   * Its differences from the revision the documents were compared with (`md-design-doc export --diff-base`) or from
+   * the file of `--diff-with`: the blocks changed, or whether the revision did not have it.
    */
   changes?: { stats: DiffStats; isNew: boolean };
   /** Its open questions and changes (`[!TODO]` with text, and the `change` of `trace` comments), in the list of VS Code. */

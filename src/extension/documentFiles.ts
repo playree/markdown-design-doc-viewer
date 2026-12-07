@@ -79,6 +79,16 @@ async function readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | u
   }
 }
 
+/**
+ * The text of a Markdown file a document is compared with: that of its editor when it is open (with the changes not
+ * saved yet), or else read in its encoding (`files.encoding`), without a BOM. Rejected when it cannot be read.
+ */
+export async function readComparedFile(uri: vscode.Uri): Promise<string> {
+  const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  const text = open ? open.getText() : await vscode.workspace.decode(await vscode.workspace.fs.readFile(uri), { uri });
+  return text.replace(/^﻿/, '');
+}
+
 export interface DocumentWireframes {
   files: WireframeFiles;
   /** The files read (or that could not be read), by their URI: the wireframes change with them. */
@@ -109,9 +119,9 @@ async function loadDocumentWireframes(
   return { files, dependencies };
 }
 
-/** Reads the wireframes of `document` (`source`) and their style sheets, from the folders of `embeddableFolders`. */
-export function readWireframes(md: MarkdownIt, document: vscode.Uri, source: string): Promise<DocumentWireframes> {
-  return loadDocumentWireframes(md, document, wireframeSources(md.parse(source, {})), readText);
+/** Reads the wireframes in `sources` and their style sheets, relative to `document` and within `embeddableFolders`. */
+export function readWireframes(md: MarkdownIt, document: vscode.Uri, ...sources: string[]): Promise<DocumentWireframes> {
+  return loadDocumentWireframes(md, document, wireframeSources(...sources.map((source) => md.parse(source, {}))), readText);
 }
 
 /** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
@@ -325,6 +335,21 @@ export class DocumentAnalyzer implements vscode.Disposable {
     return analysis;
   }
 
+  /** Reads wireframes used only by a compared file, relative to the current document. */
+  async readAdditionalWireframes(document: vscode.Uri, source: string, loaded: WireframeFiles): Promise<DocumentWireframes> {
+    const srcs = wireframeSources(this.md.parse(source, {})).filter((src) => !Object.hasOwn(loaded, src));
+    // Read again when its files change meanwhile, as they may not be followed yet (like `analyze`).
+    const { value, stale } = await this.computations.run(
+      () => loadDocumentWireframes(this.md, document, srcs, (uri) => this.readText(uri)),
+      (result) => result.dependencies,
+    );
+    if (stale.length > 0) {
+      // Its files kept changing: its callers told once they follow them (after their `await`).
+      setTimeout(() => stale.forEach((file) => this.fileChanged.fire(file)));
+    }
+    return value;
+  }
+
   /** Follows the changes of `files` (`onDidChangeFile`), and keeps their text meanwhile, for one more holder. */
   retain(files: Iterable<string>): void {
     for (const file of this.texts.retain(files)) {
@@ -430,15 +455,17 @@ export class WireframeWatcher implements vscode.Disposable {
     });
   }
 
-  /** Follows `files` (their URIs) instead of those before. */
-  watch(files: Set<string>): void {
+  /** Follows `files` (their URIs) instead of those before. Returns those it did not follow before. */
+  watch(files: Set<string>): string[] {
     if (files.size === this.files.size && [...files].every((file) => this.files.has(file))) {
-      return;
+      return [];
     }
+    const added = [...files].filter((file) => !this.files.has(file));
     // Before releasing the others, so that the text of the files still used is kept.
     this.analyzer.retain(files);
     this.analyzer.release(this.files);
     this.files = files;
+    return added;
   }
 
   dispose(): void {

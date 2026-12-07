@@ -12,6 +12,8 @@
   "mdDesignDoc.hideDetails.title": "Hide Details",
   "mdDesignDoc.toggleTheme.title": "Toggle Light/Dark Theme of Preview",
   "mdDesignDoc.compareWithRevision.title": "Compare Design Doc with Git Revision...",
+  "mdDesignDoc.compareWithFile.title": "Compare Design Doc with Another File...",
+  "mdDesignDoc.compare.label": "Compare Design Doc",
   "mdDesignDoc.showDesignDocs.title": "Show Design Docs",
   "mdDesignDoc.refreshDesignDocs.title": "Refresh Design Docs",
   "mdDesignDoc.openDesignDocInEditor.title": "Open in Editor",

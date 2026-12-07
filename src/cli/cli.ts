@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { capture } from './capture';
-import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
+import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
@@ -134,6 +134,8 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
   if (documents.length === 0) {
     throw new UsageError('No Markdown file found.');
   }
+  // Before opening the browser, like the other mistakes of the command line.
+  const diffWith = options.diffWith === undefined ? undefined : { name: basename(options.diffWith), source: readDiffWith(options.diffWith, options.inputs, documents) };
   const targets = documents.map((document) => outputPath(document, options.outDir, options.root));
   const twice = targets.find((target, i) => targets.indexOf(target) !== i);
   if (twice !== undefined) {
@@ -193,13 +195,24 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     const { html, old, stats } = await renderDiffForExport(md, before, source.replace(/^\uFEFF/, ''), env, image);
     return { html, view: { label, old, stats }, isNew: content === undefined };
   };
+  /** Renders the document with its differences from the file of `--diff-with`. */
+  const renderWithFileDiff = async (
+    file: { name: string; source: string },
+    source: string,
+    env: Omit<RenderEnv, 'forExport' | 'resolveResource'>,
+    image: (src: string) => Promise<string>,
+  ): Promise<DocumentDiff> => {
+    const { html, old, stats } = await renderDiffForExport(md, file.source, source.replace(/^\uFEFF/, ''), env, image);
+    return { html, view: { label: t('Compared with {0}', file.name), old, stats }, isNew: false };
+  };
   try {
     for (const [i, document] of documents.entries()) {
       const target = targets[i];
       try {
         const source = readFileSync(document, 'utf8');
         const tokens = md.parse(source, { t });
-        const wireframes = await loadWireframes(md, wireframeSources(tokens), async (path) => readWireframeFile(path, document, options.root));
+        const beforeTokens = diffWith ? md.parse(diffWith.source, { t }) : [];
+        const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => readWireframeFile(path, document, options.root));
         const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
         attachWireframes(md, tokens, wireframes);
         attachTraceSources(tokens, traceSources, t);
@@ -213,7 +226,9 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);
         const info = documentInfo(md, source, file, options.frontMatter);
-        const diff = options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
+        const diff = diffWith
+          ? await renderWithFileDiff(diffWith, source, env, image)
+          : options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
         const { html, title: renderedTitle, omittedWireframes } = diff
           ? { html: diff.html, title: info.title, omittedWireframes: '' }
           : await renderForExport(md, source, { ...env, omitDetails: options.omitDetails }, image, { checkOmittedWireframes: true });

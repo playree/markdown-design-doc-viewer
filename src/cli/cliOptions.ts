@@ -2,7 +2,7 @@
  * Command line (cli.ts): the arguments of the HTML export, the files to export and where to write them, and the
  * arguments of the capture of a screen as a wireframe (capture.ts).
  */
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -38,7 +38,7 @@ Options:
       --no-toc                 Do not show the table of contents at the right edge of the page.
       --details                Open the ranges of the detailed design (<!-- detail -->), else folded.
       --no-details             Leave the ranges of the detailed design out, with the links to their headings
-                               (not with --details or --diff-base).
+                               (not with --details, --diff-base or --diff-with).
       --chrome <path>          Chrome or Chromium to render the diagrams with. Default: $CHROME_PATH, a Chromium of
                                the Playwright cache, or the Google Chrome installed on the system.
       --strict                 Fail when a document has a warning (a broken @ref, a misplaced marker, a note
@@ -49,6 +49,9 @@ Options:
       --no-config              Do not check the documents with the rules of a .mdddrc.json.
       --diff-base <rev>        Show the changes of each document since the git revision <rev> (a tag, a commit or a
                                branch), as the preview compares a document with a revision. Requires git.
+      --diff-with <file>       Show the changes of the document since the Markdown file <file>, as the preview
+                               compares a document with another file. Only with one file to export, and not with
+                               --diff-base.
       --index                  Also write index.html, a list of the exported documents, in --out-dir.
       --index-title <title>    Title of index.html. Default: "Design Docs" in --lang.
       --index-design-docs      List only the design docs (type: design_doc in their front matter) in index.html.
@@ -134,6 +137,8 @@ export interface ExportOptions {
   config?: string | false;
   /** The git revision whose content each document is compared with (`--diff-base`). */
   diffBase?: string;
+  /** The Markdown file the document is compared with (`--diff-with`), as an absolute path. */
+  diffWith?: string;
   /** Write a list of the documents (`indexPath`). */
   index: boolean;
   indexTitle?: string;
@@ -225,6 +230,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
         config: { type: 'string' },
         'no-config': { type: 'boolean' },
         'diff-base': { type: 'string' },
+        'diff-with': { type: 'string' },
         index: { type: 'boolean' },
         'index-title': { type: 'string' },
         'index-design-docs': { type: 'boolean' },
@@ -275,6 +281,20 @@ export function parseCommandLine(args: string[], cwd: string): Command {
   if (values['no-details'] && values['diff-base'] !== undefined) {
     throw new UsageError('--no-details cannot be used with --diff-base.');
   }
+  if (values['diff-with'] !== undefined) {
+    if (values['diff-with'].trim() === '') {
+      throw new UsageError('--diff-with must be a Markdown file.');
+    }
+    if (values['diff-base'] !== undefined) {
+      throw new UsageError('--diff-with cannot be used with --diff-base.');
+    }
+    if (values['no-details']) {
+      throw new UsageError('--no-details cannot be used with --diff-with.');
+    }
+    if (inputs.length !== 1) {
+      throw new UsageError('--diff-with requires one file to export.');
+    }
+  }
   if (values.config !== undefined && values['no-config']) {
     throw new UsageError('--config cannot be used with --no-config.');
   }
@@ -313,6 +333,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
     strict: values.strict ?? false,
     config: values['no-config'] ? false : values.config === undefined ? undefined : resolve(cwd, values.config),
     diffBase: values['diff-base'],
+    diffWith: values['diff-with'] === undefined ? undefined : resolve(cwd, values['diff-with']),
     index: values.index ?? false,
     indexTitle: values['index-title'],
     indexDesignDocs: values['index-design-docs'] ?? false,
@@ -573,6 +594,29 @@ export function collectDocuments(inputs: string[]): string[] {
     }
   }
   return [...documents];
+}
+
+/**
+ * The content of the file of `--diff-with` (without a BOM, like the document), checking that `documents` (from
+ * `collectDocuments`) is the one file given in `inputs`, not a folder.
+ */
+export function readDiffWith(file: string, inputs: string[], documents: string[]): string {
+  if (inputs.length !== 1 || documents.length !== 1 || documents[0] !== inputs[0]) {
+    throw new UsageError('--diff-with requires one file to export.');
+  }
+  let stats;
+  try {
+    stats = statSync(file);
+  } catch {
+    throw new UsageError(`No such file: ${file}`);
+  }
+  if (stats.isDirectory()) {
+    throw new UsageError(`--diff-with must be a Markdown file, not a folder: ${file}`);
+  }
+  if (realpathSync(file) === realpathSync(documents[0])) {
+    throw new UsageError(`--diff-with must be another file than the one exported: ${file}`);
+  }
+  return readFileSync(file, 'utf8').replace(/^\uFEFF/, '');
 }
 
 /** A link to a local file from a directory, relative when both are on the same drive. */

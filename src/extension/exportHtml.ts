@@ -15,8 +15,7 @@ function linkFrom(target: vscode.Uri, image: vscode.Uri): string {
 }
 
 /**
- * Renders the document for the exported file, with its local images embedded as data URIs; with its differences from
- * the revision of `comparison`, if any.
+ * Renders the document for the exported file, with its local images embedded as data URIs and its differences, if any.
  */
 async function renderWithImages(
   md: ReturnType<typeof createMarkdown>,
@@ -27,8 +26,10 @@ async function renderWithImages(
   comparison: Comparison | undefined,
   omitDetails: boolean,
 ): Promise<{ html: string; title: string; diff?: DiffView }> {
+  const before = comparison?.source;
+  const sources = comparison?.file && before !== undefined ? [source, before] : [source];
   const folders = await realEmbeddableFolders(uri);
-  const [{ files: wireframes }, traceSources] = await Promise.all([readWireframes(md, uri, source), readTraceSources(md, uri, source)]);
+  const [{ files: wireframes }, traceSources] = await Promise.all([readWireframes(md, uri, ...sources), readTraceSources(md, uri, source)]);
   const env = { t: vscode.l10n.t, frontMatter: settings.frontMatter, headingNumbers: settings.headingNumbers, messageWrapWidth: settings.messageWrapWidth, wireframes, traceSources };
   const resolveImage = async (src: string): Promise<string> => {
     const image = resolveDocumentPath(uri, imagePath(src));
@@ -46,10 +47,10 @@ async function renderWithImages(
     // which works as long as the files stay where they are.
     return linkFrom(target, image);
   };
-  if (!comparison) {
+  if (!comparison || before === undefined) {
     return renderForExport(md, source, { ...env, omitDetails }, resolveImage);
   }
-  const { html, old, stats } = await renderDiffForExport(md, comparison.source, source, env, resolveImage);
+  const { html, old, stats } = await renderDiffForExport(md, before, source, env, resolveImage);
   return { html, title: documentTitle(md, source, ''), diff: { label: comparison.exportLabel, old, stats } };
 }
 
@@ -70,8 +71,8 @@ function defaultTarget(uri: vscode.Uri): vscode.Uri | undefined {
 /**
  * Exports the document to a single HTML file: the diagrams as rendered by the preview (light theme),
  * the images embedded, and a small script for the side-by-side layout and the arrow ⇔ step highlighting.
- * While the preview compares the document with a revision, its differences are exported with it, unless the ranges of
- * the detailed design are left out (`omitDetails`), which is done without them.
+ * While the preview compares the document with a revision or another file, its differences are exported with it.
+ * Leaving out the detailed design (`omitDetails`) also leaves out the differences.
  */
 export async function exportHtml(manager: PreviewManager, extensionUri: vscode.Uri, uri: vscode.Uri, { omitDetails = false } = {}): Promise<void> {
   // The preview it was run from, rather than another one of the same document.

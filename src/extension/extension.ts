@@ -6,7 +6,7 @@ import { DesignDocsView, nodeUri } from './designDocsView';
 import { DiagnosticsManager } from './diagnostics';
 import { DocumentAnalyzer } from './documentFiles';
 import { exportHtml } from './exportHtml';
-import { compareWithRevision } from './history';
+import { compareWithFile, compareWithRevision } from './history';
 import { PreviewManager, readSettings } from './previewPanel';
 import { registerSkillInstaller } from './skillInstall';
 import { traceItemTarget, TraceView } from './traceView';
@@ -72,6 +72,14 @@ export function activate(context: vscode.ExtensionContext): void {
         return;
       }
       return compareWithRevision(manager, uri);
+    }),
+    vscode.commands.registerCommand('mdDesignDoc.compareWithFile', (arg: unknown) => {
+      const uri = arg instanceof vscode.Uri ? arg : (manager.activeUri() ?? targetUri(undefined));
+      if (!uri) {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Open a Markdown file to compare it with another file.'));
+        return;
+      }
+      return compareWithFile(manager, uri);
     }),
     vscode.commands.registerCommand('mdDesignDoc.showDesignDocs', () => designDocsPanel.show()),
     vscode.commands.registerCommand('mdDesignDoc.refreshDesignDocs', () => designDocs.refresh()),
