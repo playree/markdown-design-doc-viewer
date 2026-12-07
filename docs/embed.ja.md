@@ -167,7 +167,8 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `markdown` | （必須） | 設計書の Markdown。 |
 | `title` | | 設計書にタイトル（front matter の `title` も `#` の見出しも）がないときの、ページのタイトル。 |
 | `resolveImage` | `baseUrl` から解決 | `(path) => string \| Promise<string>`: 設計書の画像（URL ではなくパス）を、ファイルの中で何にするか。埋め込むなら data URI、リンクにするなら URL を返します。画像の `src` からクエリとフラグメントを除いたもの（`icons.svg#save` なら `icons.svg`）を受け取り、返した URL にはそれを付け直します。失敗したときは `src` のままにします。 |
-| `baseUrl`, `readFile` | | ビューアと同じです。ワイヤーフレームと、`resolveImage` がないときの画像に使います。`readFile` は出典台帳も読みます（`baseUrl` からは読みません）。 |
+| `baseUrl` | | 設計書のフォルダの URL。`readFile` を省略した場合はここからワイヤーフレームを取得し、`resolveImage` を省略した場合はここから画像の URL を解決します。 |
+| `readFile` | ワイヤーフレームは `baseUrl` から `fetch` | ビューアと同じく、ワイヤーフレームと出典台帳を読みます。出典台帳の読み取りにはこのコールバックが必要です。 |
 | `lang` | ブラウザの言語 | `'en'` または `'ja'`: ファイルの文言の言語。 |
 | `restrictHtml` | `false` | ビューアと同じです。書き出したファイルでも設計書の生 HTML を制限します。 |
 | `compareWith`, `compareLabel` | | ビューアと同じです。書き出したファイルは `compareWith` からの差分を表示し、差分バーで隠したり表示したりできます。 |

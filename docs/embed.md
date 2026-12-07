@@ -167,7 +167,8 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `markdown` | (required) | The Markdown of the design document. |
 | `title` | | The title of the page when the document has none (neither `title` in its front matter nor a `#` heading). |
 | `resolveImage` | resolved from `baseUrl` | `(path) => string \| Promise<string>`: what an image of the document (a path, not a URL) becomes in the file: a data URI that embeds it, or a URL that links it. It is given the `src` of the image without its query and fragment (`icons.svg` of `icons.svg#save`), which are added back to a URL. When it fails, the `src` is kept. |
-| `baseUrl`, `readFile` | | As for the viewer. Applies to wireframe files and images without `resolveImage`; `readFile` also reads source ledgers (they are not read from `baseUrl`). |
+| `baseUrl` | | The document folder URL. It is used to fetch wireframe files when `readFile` is omitted and to resolve image URLs when `resolveImage` is omitted. |
+| `readFile` | `fetch` from `baseUrl` for wireframes | Reads wireframe files and source ledgers, as for the viewer. Source ledgers require this callback. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the file. |
 | `restrictHtml` | `false` | As for the viewer: the raw HTML of the document is restricted in the exported file too. |
 | `compareWith`, `compareLabel` | | As for the viewer: the exported file shows the differences from `compareWith`, with a bar that hides and shows them. |
