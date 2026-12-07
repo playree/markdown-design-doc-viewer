@@ -455,15 +455,17 @@ export class WireframeWatcher implements vscode.Disposable {
     });
   }
 
-  /** Follows `files` (their URIs) instead of those before. */
-  watch(files: Set<string>): void {
+  /** Follows `files` (their URIs) instead of those before. Returns those it did not follow before. */
+  watch(files: Set<string>): string[] {
     if (files.size === this.files.size && [...files].every((file) => this.files.has(file))) {
-      return;
+      return [];
     }
+    const added = [...files].filter((file) => !this.files.has(file));
     // Before releasing the others, so that the text of the files still used is kept.
     this.analyzer.retain(files);
     this.analyzer.release(this.files);
     this.files = files;
+    return added;
   }
 
   dispose(): void {

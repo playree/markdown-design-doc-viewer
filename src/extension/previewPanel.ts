@@ -488,7 +488,18 @@ export class Preview {
     if (this.disposed || update !== this.updates || comparison !== this.compared || before !== comparison?.source) {
       return;
     }
-    this.wireframeWatcher.watch(additional ? new Set([...analysis.dependencies, ...additional.dependencies]) : analysis.dependencies);
+    const followed = this.wireframeWatcher.watch(additional ? new Set([...analysis.dependencies, ...additional.dependencies]) : analysis.dependencies);
+    if (additional && before !== undefined && followed.some((file) => additional.dependencies.has(file))) {
+      // Read before they were followed: a change on the disk meanwhile was not seen (`retain`), so read again.
+      void this.analyzer.readAdditionalWireframes(this.uri, before, analysis.files).then(
+        (again) => {
+          if (!this.disposed && update === this.updates && JSON.stringify(again.files) !== JSON.stringify(additional.files)) {
+            this.scheduleUpdate();
+          }
+        },
+        () => undefined,
+      );
+    }
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
       wireframes: additional ? { ...analysis.files, ...additional.files } : analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
