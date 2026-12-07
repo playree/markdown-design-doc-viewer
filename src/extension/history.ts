@@ -113,9 +113,10 @@ export async function compareWithFile(manager: PreviewManager, uri: vscode.Uri):
   });
 }
 
-/** Shows the differences in `active` when it is a preview of `uri`, or else in a preview of it. */
+/** Shows the differences in `active` when it is a preview of `uri` still open, or else in a preview of it. */
 async function showComparison(manager: PreviewManager, active: Preview | undefined, uri: vscode.Uri, comparison: Comparison): Promise<void> {
-  let preview = active?.uri.toString() === uri.toString() ? active : undefined;
+  // It may have been closed while the revision or the file was chosen and read.
+  let preview = active && !active.closed && active.uri.toString() === uri.toString() ? active : undefined;
   if (!preview) {
     preview = await manager.readyPreview(uri);
     // Run from the editor, the preview may be in a tab behind.
