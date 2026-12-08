@@ -78,6 +78,8 @@ interface Names {
   wireframe: string;
   /** The section of the sequence diagram with a note that jumps to a label. */
   noteJumps: string;
+  /** The section with the traces (badges, a TODO and an OMIT), shown with the table of contents opened. */
+  traceability: string;
   /** The steps of the sequence diagram the animation points at: an arrow hovered, an arrow clicked and a heading hovered. */
   demo: { hover: string; click: string; heading: string };
 }
@@ -114,6 +116,7 @@ const LOCALES: Locale[] = [
       tables: 'Request body of POST /orders',
       wireframe: 'Order confirmation screen',
       noteJumps: 'Order cancellation',
+      traceability: 'Order status',
       demo: { hover: 'Place order', click: 'Authorize payment', heading: 'Reserve stock' },
     },
   },
@@ -133,6 +136,7 @@ const LOCALES: Locale[] = [
       tables: 'POST /orders のリクエスト本文',
       wireframe: '注文完了画面',
       noteJumps: '注文キャンセル',
+      traceability: '注文のステータス',
       demo: { hover: '注文を確定', click: 'オーソリ', heading: '在庫を引き当て' },
     },
   },
@@ -243,6 +247,14 @@ const SCENES: Scene[] = [
     },
   },
   {
+    // The badges of the traces, a TODO and an OMIT, beside the table of contents opened with their marks.
+    name: 'traceability',
+    file: 'images/screenshot-traceability',
+    // The horizontal diagram above its steps, and the steps.
+    height: 1150,
+    prepare: (page, names) => tocClip(page, names.traceability),
+  },
+  {
     // The header of `type: design_doc`, with the other metadata opened.
     name: 'header',
     file: 'images/screenshot-header',
@@ -346,6 +358,50 @@ async function scrollToH2(page: Page, title: string): Promise<void> {
       throw new Error(`No h2 "${title}"`);
     }
     window.scrollTo(0, h2.getBoundingClientRect().top + window.scrollY - 24);
+  }, title);
+}
+
+/**
+ * Scrolls to the h2 `title`, opens the table of contents by hovering it, and returns the area from the h2 to the end
+ * of its section (or the bottom of the table of contents, if lower), so that both are in it.
+ */
+async function tocClip(page: Page, title: string): Promise<Clip> {
+  await scrollToH2(page, title);
+  const toc = await page.evaluate(() => {
+    const toc = document.querySelector('.seqnotes-toc');
+    const rect = toc?.getBoundingClientRect();
+    if (!rect || rect.width === 0 || rect.height === 0) {
+      throw new Error('No table of contents shown');
+    }
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  // A real pointer, for the :hover that opens it and the pointerenter that brings the current heading into its list.
+  await page.mouse.move(toc.x, toc.y);
+  // Onto its title, still in it, so that no item is highlighted as hovered.
+  const titleAt = await page.evaluate(() => {
+    const rect = document.querySelector('.seqnotes-toc-title')!.getBoundingClientRect();
+    return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+  });
+  await page.mouse.move(titleAt.x, titleAt.y);
+  return page.evaluate((title) => {
+    const h2 = [...document.querySelectorAll('h2')].find((h) => h.textContent?.trim() === title)!;
+    let last: Element = h2;
+    for (let el = h2.nextElementSibling; el && el.tagName !== 'H2' && !el.matches('.footnotes-sep, .footnotes'); el = el.nextElementSibling) {
+      last = el;
+    }
+    // The current item at the middle of the list, among the marked ones around it.
+    const list = document.querySelector<HTMLElement>('.seqnotes-toc ol')!;
+    const current = list.querySelector<HTMLElement>('.seqnotes-toc-current');
+    if (current) {
+      list.scrollTop = current.offsetTop - (list.clientHeight - current.offsetHeight) / 2;
+    }
+    const toc = document.querySelector('.seqnotes-toc')!.getBoundingClientRect();
+    const top = Math.max(0, Math.min(h2.getBoundingClientRect().top, toc.top) - 24);
+    const bottom = Math.max(last.getBoundingClientRect().bottom, toc.bottom) + 24;
+    if (bottom > window.innerHeight) {
+      throw new Error(`The section "${title}" is taller than the window. Increase the height of the scene to ${Math.ceil(bottom - top)} or more.`);
+    }
+    return { x: 0, y: top, width: window.innerWidth, height: bottom - top };
   }, title);
 }
 
