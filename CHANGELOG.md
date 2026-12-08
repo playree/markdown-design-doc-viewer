@@ -2,7 +2,7 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
-## Unreleased
+## 1.6.1
 
 - The **Traceability** view in VS Code can switch between the workspace and the active Markdown tab, including previews and unsaved edits. The choice is saved in `mdDesignDoc.traceabilityScope`. See [Finding open questions and omissions](README.md#finding-open-questions-and-omissions).
 
