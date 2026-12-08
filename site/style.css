@@ -376,6 +376,13 @@ section.alt {
   color: var(--muted);
 }
 
+/* Quick start with AI */
+
+.quick-start {
+  max-width: 760px;
+  margin: 48px auto 0;
+}
+
 /* Features */
 
 .feature {

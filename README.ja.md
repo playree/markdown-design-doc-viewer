@@ -14,6 +14,14 @@
 
 **[サンプル](https://playree.github.io/markdown-design-doc-viewer/ja/sample/)**: 設計書（[examples/screenshot.ja.md](examples/screenshot.ja.md)）を HTML にエクスポートしたものです。矢印や見出しにマウスを載せて、ブラウザでハイライトを試せます。
 
+## AI で設計書を作る（最短手順）
+
+1. [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer) から拡張機能をインストールします。
+2. コマンドパレットから「**Markdown 設計書ビューア: AI 向けの Agent Skill をインストール...**」を実行し、`~/.claude/skills`（Claude Code の場合）を選びます。VS Code の GitHub Copilot では不要です（拡張機能に Skill が入っています）。
+3. AI に「ログイン機能の設計書を作って」のように依頼します。できた設計書をプレビューで開くと、図と処理概要が横並びで表示されます。
+
+ほかの AI アシスタントや、VS Code を使わない場合は [AI で設計書を書く](#ai-で設計書を書く) を参照してください。
+
 ## 機能
 
 - **横並び表示**: プレビューの幅が十分にあるとき、左に図（スクロールしても固定）、右に処理概要を表示します（紐付いた項目の間には区切り線が入ります）。幅が狭いときは通常の縦並びになります。
