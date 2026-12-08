@@ -63,7 +63,7 @@ export function designDocOf(
   const relative = vscode.workspace.asRelativePath(uri, false);
   const path = folder && roots.size > 1 ? `${roots.get(folder.uri.toString()) ?? folder.name}/${relative}` : relative;
   const slash = path.lastIndexOf('/');
-  const file = path.slice(slash + 1);
+  const file = uri.path.slice(uri.path.lastIndexOf('/') + 1);
   // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`).
   const tokens = md.parse(source, {});
   const { designDoc, ...info } = documentInfoOf(tokens, file);
