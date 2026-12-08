@@ -14,6 +14,14 @@ Each arrow (or flowchart node) in the diagram is linked to a heading in the desc
 
 **[Live sample](https://playree.github.io/markdown-design-doc-viewer/sample/)**: a design document exported to HTML ([examples/screenshot.md](examples/screenshot.md)). Hover the arrows and headings to try the highlighting in your browser.
 
+## Quick start with AI
+
+1. Install the extension from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer).
+2. Run **Markdown Design Doc Viewer: Install Agent Skill for AI...** from the Command Palette, and choose `~/.claude/skills` (for Claude Code). GitHub Copilot in VS Code needs no setup: the extension comes with the skill.
+3. Ask the AI assistant to write a design document, for example "Write a design document of the login feature". Open it in the preview to see its diagrams beside their steps.
+
+For other assistants, or without VS Code, see [Writing with AI](#writing-with-ai).
+
 ## Features
 
 - **Side-by-side layout** — when the preview is wide enough, the diagram stays on the left (sticky) while the descriptions scroll on the right, with a line between linked steps. On narrow panes it falls back to the normal vertical layout.
