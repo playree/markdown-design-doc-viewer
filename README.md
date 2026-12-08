@@ -396,6 +396,8 @@ The documents with `type: design_doc` can be listed with their metadata:
 
 Place a `trace:` comment on its own after a top-level heading. Only blank lines may intervene. The preview and exported HTML show badges below the heading for the requirements (`req`), source process IDs (`src`) and kind of change (`change`).
 
+![The badges of the requirements, source processes and changes below the headings of the states, a TODO and an OMIT, and the table of contents opened with the marks Change, To verify and Omitted beside their headings](images/screenshot-traceability.png)
+
 ```markdown
 ---
 type: design_doc

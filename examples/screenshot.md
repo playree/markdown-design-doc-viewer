@@ -270,27 +270,42 @@ Sends an email asking the customer to update their payment method.
 graph LR
     Created[Created] --> Paid[Paid] --> Shipped[Shipped] --> Delivered[Delivered]
     Created --> Cancelled[Cancelled]
+    Delivered --> Returned[Returned]
 ```
 
 ### Created
+<!-- trace: req=R-01 src=A-3-1 -->
 
 The order is saved and waits for payment.
 
 ### Paid
+<!-- trace: req=R-04 src=A-3-2 change="Modified" -->
 
 The payment was authorized.
 
 ### Shipped
+<!-- trace: req=R-04,R-05 src=A-3-3 -->
 
 The carrier has the parcel. The payment is captured at this point.
 
+> [!TODO]
+> Confirm with the carrier whether an order can be shipped in several parcels.
+
 ### Delivered
+<!-- trace: req=R-05 src=A-3-4 change="New" -->
 
 The carrier reported the delivery.
 
 ### Cancelled
+<!-- trace: req=R-06 src=A-3-5,A-3-6 -->
 
 The order was cancelled before shipping. The authorization is voided.
+
+### Returned
+<!-- trace: src=A-3-7 -->
+
+> [!OMIT]
+> Returns are described in the design document of the returns.
 
 <!-- link-headings:end -->
 

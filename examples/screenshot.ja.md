@@ -270,27 +270,42 @@ flowchart TD
 graph LR
     Created[作成済み] --> Paid[支払済み] --> Shipped[出荷済み] --> Delivered[配達済み]
     Created --> Cancelled[キャンセル済み]
+    Delivered --> Returned[返品済み]
 ```
 
 ### 作成済み
+<!-- trace: req=R-01 src=A-3-1 -->
 
 注文を保存し、支払いを待っている。
 
 ### 支払済み
+<!-- trace: req=R-04 src=A-3-2 change="変更" -->
 
 オーソリが承認された。
 
 ### 出荷済み
+<!-- trace: req=R-04,R-05 src=A-3-3 -->
 
 配送業者に荷物を渡した。この時点で売上を確定する。
 
+> [!TODO]
+> 1 つの注文を複数の荷物に分けて出荷できるかを配送業者に確認する。
+
 ### 配達済み
+<!-- trace: req=R-05 src=A-3-4 change="新規" -->
 
 配送業者から配達完了の連絡があった。
 
 ### キャンセル済み
+<!-- trace: req=R-06 src=A-3-5,A-3-6 -->
 
 出荷前に注文がキャンセルされた。オーソリは取り消す。
+
+### 返品済み
+<!-- trace: src=A-3-7 -->
+
+> [!OMIT]
+> 返品は返品の設計書で扱う。
 
 <!-- link-headings:end -->
 
