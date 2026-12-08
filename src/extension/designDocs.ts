@@ -41,10 +41,36 @@ function isSkipped(path: string): boolean {
 }
 
 /** The names of the workspace folders in the paths, by their URI: numbered when two have the same name. */
-function rootNames(): Map<string, string> {
+export function rootNames(): Map<string, string> {
   const folders = vscode.workspace.workspaceFolders ?? [];
   const twice = (name: string) => folders.filter((folder) => folder.name === name).length > 1;
   return new Map(folders.map((folder) => [folder.uri.toString(), twice(folder.name) ? `${folder.name} (${folder.index + 1})` : folder.name]));
+}
+
+/** Parses the same document information and trace items for both the index and the current file. */
+export function designDocOf(
+  md: ReturnType<typeof createMarkdown>,
+  uri: vscode.Uri,
+  source: string,
+  roots: Map<string, string>,
+  { requireDesignDoc }: { requireDesignDoc: boolean },
+): DesignDoc | undefined {
+  // Without parsing the whole of the other documents, which may be many.
+  if (requireDesignDoc && !isDesignDocSource(md, source)) {
+    return undefined;
+  }
+  const folder = vscode.workspace.getWorkspaceFolder(uri);
+  const relative = vscode.workspace.asRelativePath(uri, false);
+  const path = folder && roots.size > 1 ? `${roots.get(folder.uri.toString()) ?? folder.name}/${relative}` : relative;
+  const slash = path.lastIndexOf('/');
+  const file = path.slice(slash + 1);
+  // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`).
+  const tokens = md.parse(source, {});
+  const { designDoc, ...info } = documentInfoOf(tokens, file);
+  if (requireDesignDoc && !designDoc) {
+    return undefined;
+  }
+  return { ...info, uri, path, folder: slash < 0 ? '' : path.slice(0, slash), file, trace: traceSummary(tokens) };
 }
 
 export class DesignDocIndex implements vscode.Disposable {
@@ -171,20 +197,7 @@ export class DesignDocIndex implements vscode.Disposable {
       // Deleted meanwhile, or not readable.
       return undefined;
     }
-    // Without parsing the whole of the other documents, which may be many.
-    if (!isDesignDocSource(this.md, source)) {
-      return undefined;
-    }
-    const folder = vscode.workspace.getWorkspaceFolder(uri);
-    const relative = vscode.workspace.asRelativePath(uri, false);
-    const path = folder && roots.size > 1 ? `${roots.get(folder.uri.toString()) ?? folder.name}/${relative}` : relative;
-    const slash = path.lastIndexOf('/');
-    const file = path.slice(slash + 1);
-    // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`): they are
-    // what the list is for.
-    const tokens = this.md.parse(source, {});
-    const { designDoc, ...info } = documentInfoOf(tokens, file);
-    return designDoc ? { ...info, uri, path, folder: slash < 0 ? '' : path.slice(0, slash), file, trace: traceSummary(tokens) } : undefined;
+    return designDocOf(this.md, uri, source, roots, { requireDesignDoc: true });
   }
 
   dispose(): void {

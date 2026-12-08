@@ -149,6 +149,18 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "mdDesignDoc.showTraceOfCurrentFile",
+        "title": "%mdDesignDoc.showTraceOfCurrentFile.title%",
+        "category": "%category%",
+        "icon": "$(file)"
+      },
+      {
+        "command": "mdDesignDoc.showTraceOfWorkspace",
+        "title": "%mdDesignDoc.showTraceOfWorkspace.title%",
+        "category": "%category%",
+        "icon": "$(files)"
+      },
+      {
         "command": "mdDesignDoc.openDesignDocInEditor",
         "title": "%mdDesignDoc.openDesignDocInEditor.title%",
         "category": "%category%",
@@ -187,7 +199,6 @@
         {
           "id": "mdDesignDoc.traceability",
           "name": "%mdDesignDoc.traceability.name%",
-          "when": "workspaceFolderCount > 0",
           "icon": "$(checklist)"
         }
       ]
@@ -199,7 +210,13 @@
       },
       {
         "view": "mdDesignDoc.traceability",
-        "contents": "%mdDesignDoc.traceability.welcome%"
+        "contents": "%mdDesignDoc.traceability.welcome%",
+        "when": "config.mdDesignDoc.traceabilityScope != currentFile"
+      },
+      {
+        "view": "mdDesignDoc.traceability",
+        "contents": "%mdDesignDoc.traceability.welcomeCurrentFile%",
+        "when": "config.mdDesignDoc.traceabilityScope == currentFile"
       }
     ],
     "customEditors": [
@@ -322,6 +339,14 @@
           "when": "workspaceFolderCount > 0"
         },
         {
+          "command": "mdDesignDoc.showTraceOfCurrentFile",
+          "when": "false"
+        },
+        {
+          "command": "mdDesignDoc.showTraceOfWorkspace",
+          "when": "false"
+        },
+        {
           "command": "mdDesignDoc.openDesignDocInEditor",
           "when": "false"
         },
@@ -368,8 +393,18 @@
           "group": "navigation@2"
         },
         {
+          "command": "mdDesignDoc.showTraceOfCurrentFile",
+          "when": "view == mdDesignDoc.traceability && config.mdDesignDoc.traceabilityScope != currentFile",
+          "group": "navigation@0"
+        },
+        {
+          "command": "mdDesignDoc.showTraceOfWorkspace",
+          "when": "view == mdDesignDoc.traceability && config.mdDesignDoc.traceabilityScope == currentFile",
+          "group": "navigation@0"
+        },
+        {
           "command": "mdDesignDoc.refreshDesignDocs",
-          "when": "view == mdDesignDoc.traceability",
+          "when": "view == mdDesignDoc.traceability && workspaceFolderCount > 0 && config.mdDesignDoc.traceabilityScope != currentFile",
           "group": "navigation@1"
         }
       ],
@@ -434,6 +469,16 @@
           "type": "boolean",
           "default": false,
           "description": "%mdDesignDoc.showDetails.description%"
+        },
+        "mdDesignDoc.traceabilityScope": {
+          "type": "string",
+          "default": "workspace",
+          "enum": ["workspace", "currentFile"],
+          "enumDescriptions": [
+            "%mdDesignDoc.traceabilityScope.workspace%",
+            "%mdDesignDoc.traceabilityScope.currentFile%"
+          ],
+          "description": "%mdDesignDoc.traceabilityScope.description%"
         },
         "mdDesignDoc.stickyTableHeader": {
           "type": "boolean",

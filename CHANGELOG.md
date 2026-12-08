@@ -2,6 +2,10 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- The **Traceability** view in VS Code can switch between the workspace and the active Markdown tab, including previews and unsaved edits. The choice is saved in `mdDesignDoc.traceabilityScope`. See [Finding open questions and omissions](README.md#finding-open-questions-and-omissions).
+
 ## 1.6.0
 
 - Updated Mermaid to 12.4.1. It adds grid layout and fixes hangs when rendering diagrams with certain nested containers. The embeddable viewer now requires Mermaid `^12.4.1`.
