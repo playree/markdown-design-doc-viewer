@@ -1,14 +1,17 @@
 /**
- * The tree of the traceability of the workspace in the Explorer: the open questions (`[!TODO]`), the omissions with
- * their reasons (`[!OMIT]`), the changes (`change` of `trace` comments) and the requirements (`req`, and those declared
- * in `requirements` that no heading references) of the design documents (designDocs.ts), as `md-design-doc trace`
- * reports them. Choosing an item opens its line in the Markdown; its inline action opens the preview at its heading.
+ * The traceability tree in the Explorer shows the open questions, omissions, changes and requirements of the
+ * workspace's design documents or of the Markdown in the active tab. Choosing an item opens its line in the
+ * Markdown; its inline action opens the preview at its heading.
  */
 import * as vscode from 'vscode';
-import type { DesignDoc, DesignDocIndex } from './designDocs';
+import { designDocOf, rootNames, type DesignDoc, type DesignDocIndex } from './designDocs';
+import { EDITOR_VIEW_TYPE, PREVIEW_VIEW_TYPE, type PreviewManager } from './previewPanel';
+import { createMarkdown } from '../markdown/render';
 import type { TraceHeading } from '../markdown/traceability';
 
 export const TRACE_VIEW_ID = 'mdDesignDoc.traceability';
+const SCOPE_SETTING = 'mdDesignDoc.traceabilityScope';
+const EDIT_DELAY_MS = 300;
 
 type Group = 'todo' | 'omit' | 'change' | 'requirement';
 
@@ -56,6 +59,32 @@ function headingLabel(heading: TraceHeading | undefined): string {
   return heading?.text || vscode.l10n.t('(Whole document)');
 }
 
+/** The active editor tab keeps its identity when focus moves into the sidebar. */
+function activeMarkdownUri(previews: PreviewManager): vscode.Uri | undefined {
+  const group = vscode.window.tabGroups.activeTabGroup;
+  const input = group.activeTab?.input;
+  if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputTextDiff) {
+    // The modified side is the current file, regardless of focus within the diff editor.
+    const uri = input instanceof vscode.TabInputText ? input.uri : input.modified;
+    const key = uri.toString();
+    const document = vscode.workspace.textDocuments.find((doc) => doc.uri.toString() === key);
+    const markdown = document ? document.languageId === 'markdown' : /\.(md|markdown)$/i.test(uri.path);
+    return markdown ? uri : undefined;
+  }
+  if (input instanceof vscode.TabInputCustom && input.viewType === EDITOR_VIEW_TYPE) {
+    return input.uri;
+  }
+  // VS Code can expose the internal, prefixed view type of a webview panel on its tab.
+  if (input instanceof vscode.TabInputWebview &&
+    (input.viewType === PREVIEW_VIEW_TYPE || input.viewType === `mainThreadWebview-${PREVIEW_VIEW_TYPE}`)) {
+    const preview = previews.activePreview();
+    if (preview?.kind === 'panel' && preview.panel.viewColumn === group.viewColumn) {
+      return preview.uri;
+    }
+  }
+  return undefined;
+}
+
 /** The items of a group by document, the documents in the order of the list (by path). */
 function docNodes(group: Exclude<Group, 'requirement'>, docs: DesignDoc[]): Extract<Node, { kind: 'doc' }>[] {
   return docs.flatMap((doc) => {
@@ -94,27 +123,92 @@ function requirementNodes(docs: DesignDoc[]): Extract<Node, { kind: 'requirement
 }
 
 export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposable {
+  private readonly md = createMarkdown();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private readonly disposables: vscode.Disposable[] = [this.changed];
+  private readonly view: vscode.TreeView<Node>;
+  private currentFileOnly = false;
+  private currentUri: vscode.Uri | undefined;
+  private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly index: DesignDocIndex) {
+  constructor(private readonly index: DesignDocIndex, previews: PreviewManager) {
+    this.view = vscode.window.createTreeView(TRACE_VIEW_ID, { treeDataProvider: this, showCollapseAll: true });
+    const updateTarget = (scopeChanged = false) => {
+      const uri = this.currentFileOnly ? activeMarkdownUri(previews) : undefined;
+      if (!scopeChanged && uri?.toString() === this.currentUri?.toString()) {
+        return;
+      }
+      clearTimeout(this.timer);
+      this.currentUri = uri;
+      this.view.description = uri?.path.split('/').pop();
+      this.changed.fire();
+    };
+    const updateScope = () => {
+      const currentFileOnly = vscode.workspace.getConfiguration().get(SCOPE_SETTING) === 'currentFile';
+      if (currentFileOnly !== this.currentFileOnly) {
+        this.currentFileOnly = currentFileOnly;
+        updateTarget(true);
+      }
+    };
     this.disposables.push(
-      vscode.window.createTreeView(TRACE_VIEW_ID, { treeDataProvider: this, showCollapseAll: true }),
-      index.onDidChange(() => this.changed.fire()),
+      this.view,
+      index.onDidChange(() => {
+        if (!this.currentFileOnly) {
+          this.changed.fire();
+        }
+      }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration(SCOPE_SETTING)) {
+          updateScope();
+        }
+      }),
+      vscode.window.tabGroups.onDidChangeTabs(() => updateTarget()),
+      vscode.window.tabGroups.onDidChangeTabGroups(() => updateTarget()),
+      vscode.window.onDidChangeActiveTextEditor(() => updateTarget()),
+      previews.onDidChangeActivePreview(() => updateTarget()),
+      // Opening a text document (including a language mode change) may identify it as Markdown.
+      vscode.workspace.onDidOpenTextDocument(() => updateTarget()),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        if (e.contentChanges.length > 0 && this.currentUri?.toString() === e.document.uri.toString()) {
+          clearTimeout(this.timer);
+          this.timer = setTimeout(() => this.changed.fire(), EDIT_DELAY_MS);
+        }
+      }),
     );
+    updateScope();
+  }
+
+  private async currentFileDocs(): Promise<DesignDoc[]> {
+    const uri = this.currentUri;
+    if (!uri) {
+      return [];
+    }
+    // Uses the same source as the preview, including unsaved changes and VS Code's file encoding.
+    let document: vscode.TextDocument;
+    try {
+      document = await vscode.workspace.openTextDocument(uri);
+    } catch {
+      return [];
+    }
+    const doc = designDocOf(this.md, uri, document.getText(), rootNames(), { requireDesignDoc: false });
+    return doc ? [doc] : [];
   }
 
   async getChildren(node?: Node): Promise<Node[]> {
     if (!node) {
-      const docs = await this.index.designDocs();
+      const currentFileOnly = this.currentFileOnly;
+      const docs = currentFileOnly ? await this.currentFileDocs() : await this.index.designDocs();
       const groups = (['todo', 'omit', 'change'] as const).map((group): Node => {
-        const children = docNodes(group, docs);
-        return { kind: 'group', group, count: children.reduce((sum, child) => sum + child.items.length, 0), children };
+        const documents = docNodes(group, docs);
+        const children = currentFileOnly
+          ? documents.flatMap((doc) => doc.items.map((item): Node => ({ kind: 'item', group, item })))
+          : documents;
+        return { kind: 'group', group, count: documents.reduce((sum, doc) => sum + doc.items.length, 0), children };
       });
       const requirements = requirementNodes(docs);
       groups.push({ kind: 'group', group: 'requirement', count: requirements.length, children: requirements });
-      // Nothing but the welcome text in a workspace without any.
+      // Show the welcome text when the selected scope has no trace items.
       return groups.some((group) => group.kind === 'group' && group.count > 0) ? groups : [];
     }
     switch (node.kind) {
@@ -131,7 +225,9 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
             ...place,
             requirement: node.id,
             label: node.references.length > 0 ? headingLabel(place.heading) : place.doc.title,
-            description: node.references.length > 0 ? place.doc.title : vscode.l10n.t('Declared'),
+            description: node.references.length > 0
+              ? (this.currentFileOnly ? undefined : place.doc.title)
+              : vscode.l10n.t('Declared'),
           },
         }));
       case 'item':
@@ -193,6 +289,7 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
   }
 
   dispose(): void {
+    clearTimeout(this.timer);
     this.disposables.forEach((d) => d.dispose());
   }
 }

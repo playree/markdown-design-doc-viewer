@@ -6,9 +6,9 @@ import { renderDiff } from '../diff/diffRender';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWrap';
 import { createMarkdown, escapeHtml, renderDocument, type RenderEnv } from '../markdown/render';
 
-const VIEW_TYPE = 'mdDesignDoc.preview';
+export const PREVIEW_VIEW_TYPE = 'mdDesignDoc.preview';
 /** Custom editor shown in "Reopen Editor With..." for Markdown files. */
-const EDITOR_VIEW_TYPE = 'mdDesignDoc.editor';
+export const EDITOR_VIEW_TYPE = 'mdDesignDoc.editor';
 const UPDATE_DELAY_MS = 300;
 /** Editor scroll events caused by our own reveal are ignored for this long. */
 const SCROLL_SUPPRESS_MS = 500;
@@ -104,8 +104,10 @@ type PreviewKind = 'panel' | 'editor';
 export class PreviewManager implements vscode.Disposable {
   /** A document can have both a panel preview and a custom editor open at once. */
   private readonly previews = new Map<string, Set<Preview>>();
+  private readonly activePreviewChanged = new vscode.EventEmitter<void>();
+  readonly onDidChangeActivePreview = this.activePreviewChanged.event;
   private readonly md = createMarkdown();
-  private readonly disposables: vscode.Disposable[] = [];
+  private readonly disposables: vscode.Disposable[] = [this.activePreviewChanged];
   private suppressScrollUntil = 0;
   /** Cached because it is read on every editor scroll / selection event. */
   private settings = readSettings();
@@ -115,7 +117,7 @@ export class PreviewManager implements vscode.Disposable {
     private readonly analyzer: DocumentAnalyzer,
   ) {
     this.disposables.push(
-      vscode.window.registerWebviewPanelSerializer(VIEW_TYPE, {
+      vscode.window.registerWebviewPanelSerializer(PREVIEW_VIEW_TYPE, {
         deserializeWebviewPanel: async (panel, state: WebviewState | undefined) => {
           if (state?.uri) {
             this.attach(panel, vscode.Uri.parse(state.uri), 'panel');
@@ -165,7 +167,7 @@ export class PreviewManager implements vscode.Disposable {
       existing.panel.reveal(column);
       return existing;
     }
-    const panel = vscode.window.createWebviewPanel(VIEW_TYPE, '', { viewColumn: column, preserveFocus: true }, {
+    const panel = vscode.window.createWebviewPanel(PREVIEW_VIEW_TYPE, '', { viewColumn: column, preserveFocus: true }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       enableFindWidget: true,
@@ -222,14 +224,23 @@ export class PreviewManager implements vscode.Disposable {
       this.previews.set(key, set);
     }
     set.add(preview);
+    // The panel's active state can reach the extension host after the change of active tab.
+    const viewState = kind === 'panel' ? panel.onDidChangeViewState(() => this.activePreviewChanged.fire()) : undefined;
     panel.onDidDispose(() => {
+      viewState?.dispose();
       preview.dispose();
       const current = this.previews.get(key);
       current?.delete(preview);
       if (current?.size === 0) {
         this.previews.delete(key);
       }
+      if (kind === 'panel') {
+        this.activePreviewChanged.fire();
+      }
     });
+    if (kind === 'panel' && panel.active) {
+      this.activePreviewChanged.fire();
+    }
     return preview;
   }
 

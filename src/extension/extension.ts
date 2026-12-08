@@ -56,7 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
     designDocs,
     designDocsPanel,
     new DesignDocsView(designDocs),
-    new TraceView(designDocs),
+    new TraceView(designDocs, manager),
     new DiagnosticsManager(analyzer),
     registerAuthoringProviders(analyzer),
     registerSkillInstaller(context),
@@ -83,6 +83,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('mdDesignDoc.showDesignDocs', () => designDocsPanel.show()),
     vscode.commands.registerCommand('mdDesignDoc.refreshDesignDocs', () => designDocs.refresh()),
+    vscode.commands.registerCommand('mdDesignDoc.showTraceOfCurrentFile', () => updateSetting('traceabilityScope', 'currentFile')),
+    vscode.commands.registerCommand('mdDesignDoc.showTraceOfWorkspace', () => updateSetting('traceabilityScope', 'workspace')),
     vscode.commands.registerCommand('mdDesignDoc.openTraceItemInPreview', (node: unknown) => {
       const target = traceItemTarget(node);
       if (!target) {
@@ -115,7 +117,7 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 }
 
-/** Saves the choice of a preview's title bar button to the setting, which updates the open previews. */
+/** Saves the choice of a title bar button to the setting. */
 function updateSetting(key: string, value: unknown): Thenable<void> {
   const config = vscode.workspace.getConfiguration('mdDesignDoc');
   // A workspace value would hide a change of the user setting.
