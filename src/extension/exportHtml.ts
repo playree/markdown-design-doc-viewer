@@ -1,5 +1,6 @@
 import * as path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
@@ -136,6 +137,18 @@ async function exportDocumentPage(
   return { page, title: pageTitle };
 }
 
+/** The real path of a local file (its case and symbolic links resolved); undefined for another file system or a missing file. */
+function realFile(uri: vscode.Uri): string | undefined {
+  if (uri.scheme !== 'file') {
+    return undefined;
+  }
+  try {
+    return realpathSync.native(uri.fsPath);
+  } catch {
+    return undefined;
+  }
+}
+
 /** The default file to export a document to: next to it, with `.html` instead of `.md`. */
 function exportedNextTo(uri: vscode.Uri): vscode.Uri {
   return vscode.Uri.joinPath(uri, '..', exportFileName(fileName(uri) || 'document'));
@@ -147,11 +160,12 @@ async function readSource(uri: vscode.Uri): Promise<string> {
 }
 
 /**
- * The paths of the links of a document to other design docs (`type: design_doc`) that exist, which are exported with
- * the default name next to them (`exportedNextTo`) when the document is exported alone.
+ * The paths of the links of a document (its text and that of the version it is compared with, whose deleted blocks are
+ * exported too) to other design docs (`type: design_doc`) that exist, which are exported with the default name next to
+ * them (`exportedNextTo`) when the document is exported alone.
  */
-async function linkedDesignDocs(md: ReturnType<typeof createMarkdown>, uri: vscode.Uri, source: string): Promise<Set<string>> {
-  const paths = markdownLinkPaths(md.parse(source, {}));
+async function linkedDesignDocs(md: ReturnType<typeof createMarkdown>, uri: vscode.Uri, ...sources: string[]): Promise<Set<string>> {
+  const paths = [...new Set(sources.flatMap((source) => markdownLinkPaths(md.parse(source, {}))))];
   const designDocs = await Promise.all(
     paths.map(async (linked) => {
       try {
@@ -203,7 +217,7 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         const comparison = omitDetails ? undefined : (shown ?? preview).comparison;
         const md = createMarkdown();
         const source = await readSource(uri);
-        const designDocs = await linkedDesignDocs(md, uri, source);
+        const designDocs = await linkedDesignDocs(md, uri, source, ...(comparison?.source === undefined ? [] : [comparison.source]));
         const links = exportLinks((linked) => {
           const file = resolveDocumentPath(uri, linked);
           return relativeLink(target, designDocs.has(linked) ? exportedNextTo(file) : file);
@@ -343,8 +357,20 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
     }
   }
 
-  // Compared without case, as above.
-  const planned = new Map(docs.map((doc, i) => [doc.uri.toString().toLowerCase(), targets[i]]));
+  // The documents linked to, by their exact URI, or another spelling of the same file (case, symbolic link) by its real path.
+  const planned = new Map(docs.map((doc, i) => [doc.uri.toString(), targets[i]]));
+  const plannedByRealPath = new Map(docs.flatMap((doc, i) => {
+    const real = realFile(doc.uri);
+    return real === undefined ? [] : [[real, targets[i]] as const];
+  }));
+  const plannedOutput = (file: vscode.Uri): vscode.Uri | undefined => {
+    const exact = planned.get(file.toString());
+    if (exact) {
+      return exact;
+    }
+    const real = realFile(file);
+    return real === undefined ? undefined : plannedByRealPath.get(real);
+  };
   const exported = new Set<vscode.Uri>();
   const forwardLinks: { target: vscode.Uri; docPath: string; updates: ExportLinkUpdate<vscode.Uri>[] }[] = [];
   const entries: IndexEntry[] = [];
@@ -359,7 +385,7 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
       // One webview renders the documents one after another (the HTML it is given has its images and wireframes):
       // that of the preview that has the focus, if any.
       let preview: Preview | undefined;
-      // A preview opened for the export is closed after it.
+      // A preview opened for the export is closed after it, unless it was shown meanwhile (`Preview.exportOnly`).
       let opened: Preview | undefined;
       for (const [i, doc] of docs.entries()) {
         if (token.isCancellationRequested) {
@@ -371,7 +397,11 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
         const target = targets[i];
         if (!preview || preview.closed) {
           const uri = manager.activeUri() ?? doc.uri;
-          const shown = manager.isShown(uri);
+          if (!manager.isShown(uri)) {
+            // Before it is ready: also closed when it does not respond.
+            opened = manager.show(uri, vscode.ViewColumn.Beside);
+            opened.exportOnly = true;
+          }
           try {
             preview = await manager.readyPreview(uri);
           } catch (error) {
@@ -380,13 +410,12 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
             failed.push(...docs.slice(i).map((rest) => `${rest.path}: ${message}`));
             break;
           }
-          opened = shown ? opened : preview;
         }
         try {
           // A forward link points to its source until the linked document has been saved.
           const links = exportLinks((linked, originalPath) => {
             const file = resolveDocumentPath(doc.uri, linked);
-            const output = planned.get(file.toString().toLowerCase());
+            const output = plannedOutput(file);
             if (output === target || (output && exported.has(output))) {
               return linkFrom(target, output);
             }
@@ -409,7 +438,7 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
           failed.push(`${doc.path}: ${error instanceof Error ? error.message : String(error)}`);
         }
       }
-      if (opened && !opened.closed) {
+      if (opened && !opened.closed && opened.exportOnly) {
         opened.panel.dispose();
       }
       for (const { target, docPath, updates } of forwardLinks) {

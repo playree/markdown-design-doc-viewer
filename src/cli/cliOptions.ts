@@ -655,13 +655,13 @@ export function indexPath(outDir: string): string {
  */
 export function linkResolver(documents: string[], targets: string[], root: string):
   (document: string, target: string) => (path: string) => string | PendingExportLink<string> {
-  const key = (path: string): string => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path);
+  // By the exact path; another spelling of the same file (case, symbolic link) is found by its real path.
   const exported = new Map<string, { output: string; real: string | undefined }>();
   const byRealPath = new Map<string, string[]>();
   for (const [i, document] of documents.entries()) {
     const real = realLinkPath(document);
     const output = targets[i];
-    exported.set(key(resolve(document)), { output, real });
+    exported.set(resolve(document), { output, real });
     if (real !== undefined) {
       const outputs = byRealPath.get(real);
       if (outputs) {
@@ -673,7 +673,7 @@ export function linkResolver(documents: string[], targets: string[], root: strin
   }
   return (document, target) => (path) => {
     const file = path.startsWith('/') ? join(resolve(root), path) : resolve(dirname(document), path);
-    const exact = exported.get(key(file));
+    const exact = exported.get(file);
     const real = exact ? exact.real : realLinkPath(file);
     const aliases = real === undefined ? [] : byRealPath.get(real) ?? [];
     const outputs = exact ? [exact.output, ...aliases.filter((output) => output !== exact.output)] : aliases;

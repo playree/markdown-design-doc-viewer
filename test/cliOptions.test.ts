@@ -369,6 +369,26 @@ describe('linkResolver', () => {
       rmSync(site, { recursive: true, force: true });
     }
   });
+
+  it('tells apart documents whose names differ only in case on a file system that does', () => {
+    const site = mkdtempSync(join(tmpdir(), 'mddv-export-case-'));
+    try {
+      writeFileSync(join(site, 'A.md'), '# A');
+      writeFileSync(join(site, 'a.md'), '# a');
+      writeFileSync(join(site, 'c.md'), '# C');
+      // Skipped where both names are the same file.
+      if (collectDocuments([site]).length !== 3) {
+        return;
+      }
+      const sources = ['A.md', 'a.md', 'c.md'].map((file) => join(site, file));
+      const outputs = sources.map((file) => join(site, 'out', file.endsWith('A.md') ? 'upper.html' : file.endsWith('a.md') ? 'lower.html' : 'c.html'));
+      const fromC = linkResolver(sources, outputs, site)(sources[2], outputs[2]);
+      expect(fromC('A.md')).toMatchObject({ destinations: [{ href: 'upper.html' }] });
+      expect(fromC('a.md')).toMatchObject({ destinations: [{ href: 'lower.html' }] });
+    } finally {
+      rmSync(site, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('indexPath', () => {

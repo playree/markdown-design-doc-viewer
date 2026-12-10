@@ -1073,15 +1073,15 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
     readWireframes(doc, wireframeSources(tokens)),
     readTraceSources(doc, traceSourcePaths(tokens)),
   ]);
-  // The links to other design docs lead to the files they would be exported to by default (next to them), and the
-  // other local links to their files, from the folder of the exported file.
-  const designDocs = await linkedDesignDocs(doc, tokens);
+  // With the differences from the commit it is compared with, if any, as the window shows it.
+  const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
+  // The links to other design docs (also those of the deleted blocks) lead to the files they would be exported to by
+  // default (next to them), and the other local links to their files, from the folder of the exported file.
+  const designDocs = await linkedDesignDocs(doc, compared ? [...tokens, ...md.parse(compared.source, {})] : tokens);
   const links = exportLinks((linked) =>
     designDocs.has(linked) ? exportedDocumentLink(doc.dir, target, linked) : relativeLink(target, resolveDocumentPath(doc.dir, linked)));
   const env = { t, ...renderSettings(), wireframes, traceSources, resolveLink: links.resolveLink };
   const image = (src: string): Promise<string> => exportedImage(doc.dir, src, target);
-  // With the differences from the commit it is compared with, if any, as the window shows it.
-  const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
   let html: string;
   let title: string;
   let diff: DiffView | undefined;

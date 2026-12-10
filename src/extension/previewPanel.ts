@@ -95,6 +95,9 @@ export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, 
 </html>`;
 }
 
+/** A line (or range) of a text editor in the fragment of a link: `L10`, `L10,5`, `L10-L20`. */
+const LINE_FRAGMENT_RE = /^L\d+(?:,\d+)?(?:-L?\d+(?:,\d+)?)?$/;
+
 /** true when `uri` is a file that exists (not a folder), so that a link to it can be opened in a preview. */
 async function isFile(uri: vscode.Uri): Promise<boolean> {
   try {
@@ -177,6 +180,8 @@ export class PreviewManager implements vscode.Disposable {
       ? previews.find((p) => p.panel.viewColumn === column) ?? previews[0]
       : previews.find((p) => p.kind === 'panel');
     if (existing) {
+      // Shown to be read: no longer closed after the export it was opened for.
+      existing.exportOnly = false;
       existing.panel.reveal(column);
       return existing;
     }
@@ -304,6 +309,8 @@ interface PreviewHost {
 }
 
 export class Preview {
+  /** Opened to render the documents of an export (`exportAllHtml`), which closes it after them unless it was shown meanwhile. */
+  exportOnly = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   private disposed = false;
@@ -620,7 +627,7 @@ export class Preview {
     // Another design doc opens in its preview, in the group of this one, at the heading of the fragment; this one
     // scrolls to it. A line of VS Code (`#L10`) is still opened in the editor.
     const document = markdownDocumentLink(href);
-    if (document && !/^L\d+/.test(document.fragment ?? '')) {
+    if (document && !LINE_FRAGMENT_RE.test(document.fragment ?? '')) {
       const target = resolveDocumentPath(this.uri, document.path);
       if (target.toString() === this.uri.toString()) {
         if (document.fragment) {
