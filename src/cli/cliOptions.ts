@@ -647,3 +647,18 @@ export function outputPath(document: string, outDir: string | undefined, root: s
 export function indexPath(outDir: string): string {
   return join(outDir, 'index.html');
 }
+
+/**
+ * The local links of the exported documents (`RenderEnv.resolveLink`): a link of `document` (exported to `target`) to
+ * another document exported with it leads to the file it is exported to, and one to another file to that file, from the
+ * folder of `target`. The path of the link is relative to the folder of the document, or with a leading `/` to `root`,
+ * as the images. The paths are compared without case on Windows and macOS, as their file systems do.
+ */
+export function linkResolver(documents: string[], targets: string[], root: string): (document: string, target: string) => (path: string) => string {
+  const key = (path: string): string => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path);
+  const exported = new Map(documents.map((document, i) => [key(resolve(document)), targets[i]]));
+  return (document, target) => (path) => {
+    const file = path.startsWith('/') ? join(resolve(root), path) : resolve(dirname(document), path);
+    return fileHref(dirname(target), exported.get(key(file)) ?? file);
+  };
+}

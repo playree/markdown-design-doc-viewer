@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { capture } from './capture';
-import { collectDocuments, fileHref, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
+import { collectDocuments, fileHref, linkResolver, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
@@ -142,6 +142,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     throw new UsageError(`Two documents would be exported to the same file: ${display(twice)}`);
   }
   const index = options.index && options.outDir !== undefined ? indexPath(options.outDir) : undefined;
+  const links = linkResolver(documents, targets, options.root);
   // Compared without case, as a file system may not tell them apart.
   if (index !== undefined && targets.some((target) => target.toLowerCase() === index.toLowerCase())) {
     throw new UsageError(`A document would be exported to the file of --index: ${display(index)}`);
@@ -222,7 +223,8 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
           ok &&= !options.strict;
         }
         // Without the rules: their warnings are reported above, and the exported page has none.
-        const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources };
+        const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources,
+          resolveLink: links(document, target) };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);
         const info = documentInfo(md, source, file, options.frontMatter);

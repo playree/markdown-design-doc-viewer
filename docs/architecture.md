@@ -13,6 +13,8 @@ src/ は機能ごとのフォルダに分ける: `extension/`（拡張ホスト�
 
 HTML エクスポートは、vscode 非依存の共通部分（画像の解決、タイトル、ページの組み立て）が [src/export/exportPage.ts](../src/export/exportPage.ts) にあり、VS Code のコマンド（[src/extension/exportHtml.ts](../src/extension/exportHtml.ts)）と CLI が使う。図の描画はどちらも webview の `exportBody`（`export` メッセージ）で、VS Code ではプレビューの webview、CLI では [src/cli/headless.ts](../src/cli/headless.ts) がヘッドレス Chrome に `dist/webview.js` を載せて行う（`pnpm screenshots` も同じ Chrome の探し方を使う）。
 
+別の Markdown 文書へのリンク（`other.md#見出し`）は [src/shared/documentLinks.ts](../src/shared/documentLinks.ts) の `markdownDocumentLink` で見分ける。プレビューでは `Preview.openLink` がリンク先のプレビューを `PreviewManager.show` で同じグループに開き、`#フラグメント` を `update` メッセージの `fragment` で送る（デスクトップアプリは `desktop/paths.ts` の `linkTarget` で同じウィンドウに開く）。エクスポートでは `RenderEnv.resolveLink` がローカルのファイルへの Markdown のリンク（`link_open`。生 HTML の `<a>` は対象外）の href を、書き出したファイルからのリンクに書き換える。CLI（`linkResolver`）と VS Code の一括エクスポート（`exportAllHtml`。設計書ビューの一覧を 1 つのプレビューの webview で順に描画し、`index.html` も書く）は一緒に書き出す文書の出力先、単体のエクスポート（VS Code・デスクトップ）はリンク先が設計書（`type: design_doc`）なら既定の保存先（隣の同名 `.html`）を返し、それ以外はそのファイルを指す。書き出したページは読み込み時と `hashchange` で `location.hash` を `scrollToFragment` に渡す（見出しの id は `sn-` 付きなので、ブラウザだけでは見出しの文言のフラグメントに移動できない）。
+
 webview は `src/shared/protocol.ts`（メッセージ型）、`src/markdown/render.ts`（`DiagramMeta` 型）、`src/diagrams/sequence.ts`（`normalizeLabel`）、`src/shared/slug.ts`、`src/markdown/wireframe.ts`（`partNumber`。`src/markdown/tables.ts`・`src/shared/l10n.ts` も一緒に入る）を import する。これらに `vscode` や Node 依存を持ち込まないこと。
 
 ## 変換パイプライン（拡張ホスト側）

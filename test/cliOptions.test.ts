@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { collectDocuments, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, splitFill, UsageError } from '../src/cli/cliOptions';
+import { collectDocuments, indexPath, linkResolver, isInFolder, outputPath, parseCommandLine, readDiffWith, splitFill, UsageError } from '../src/cli/cliOptions';
 
 const cwd = join(tmpdir(), 'work');
 
@@ -311,6 +311,38 @@ describe('outputPath', () => {
   it('keeps the folders under the root in the output folder', () => {
     expect(outputPath(join(root, 'docs/api/login.md'), join(cwd, 'out'), root)).toBe(join(cwd, 'out/docs/api/login.html'));
     expect(outputPath(join(cwd, 'other/login.md'), join(cwd, 'out'), root)).toBe(join(cwd, 'out/login.html'));
+  });
+});
+
+describe('linkResolver', () => {
+  const root = join(cwd, 'repo');
+  const documents = [join(root, 'docs/login.md'), join(root, 'docs/api/order.md'), join(root, 'top.md')];
+  const out = join(cwd, 'out');
+  const targets = documents.map((document) => outputPath(document, out, root));
+  const links = linkResolver(documents, targets, root);
+
+  it('leads to the exported files of the documents exported together', () => {
+    const fromLogin = links(documents[0], targets[0]);
+    expect(fromLogin('api/order.md')).toBe('api/order.html');
+    expect(fromLogin('../top.md')).toBe('../top.html');
+    expect(fromLogin('login.md')).toBe('login.html');
+    expect(links(documents[1], targets[1])('../login.md')).toBe('../login.html');
+  });
+
+  it('resolves a leading / from the root, as the images', () => {
+    expect(links(documents[2], targets[2])('/docs/api/order.md')).toBe('docs/api/order.html');
+  });
+
+  it('leads to the other files from the output folder', () => {
+    expect(links(documents[0], targets[0])('other.md')).toBe('../../repo/docs/other.md');
+    expect(links(documents[0], targets[0])('files/仕様.pdf')).toBe('../../repo/docs/files/%E4%BB%95%E6%A7%98.pdf');
+  });
+
+  it('leaves the other files where they are without an output folder', () => {
+    const nextTo = documents.map((document) => outputPath(document, undefined, root));
+    const fromLogin = linkResolver(documents, nextTo, root)(documents[0], nextTo[0]);
+    expect(fromLogin('../top.md')).toBe('../top.html');
+    expect(fromLogin('./files/spec.pdf')).toBe('files/spec.pdf');
   });
 });
 

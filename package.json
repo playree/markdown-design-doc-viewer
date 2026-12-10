@@ -95,6 +95,11 @@
         "category": "%category%"
       },
       {
+        "command": "mdDesignDoc.exportAllHtml",
+        "title": "%mdDesignDoc.exportAllHtml.title%",
+        "category": "%category%"
+      },
+      {
         "command": "mdDesignDoc.useFullContentWidth",
         "title": "%mdDesignDoc.useFullContentWidth.title%",
         "category": "%category%",
@@ -343,6 +348,10 @@
           "when": "editorLangId == markdown || activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor'"
         },
         {
+          "command": "mdDesignDoc.exportAllHtml",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
           "command": "mdDesignDoc.useFullContentWidth",
           "when": "(activeWebviewPanelId == 'mdDesignDoc.preview' || activeCustomEditorId == 'mdDesignDoc.editor') && config.mdDesignDoc.limitContentWidth"
         },
@@ -434,6 +443,11 @@
           "group": "1_folder@1"
         },
         {
+          "command": "mdDesignDoc.exportAllHtml",
+          "when": "view == mdDesignDoc.designDocs",
+          "group": "2_export@1"
+        },
+        {
           "command": "mdDesignDoc.showTraceOfCurrentFile",
           "when": "view == mdDesignDoc.traceability && config.mdDesignDoc.traceabilityScope != currentFile",
           "group": "navigation@0"
@@ -469,6 +483,11 @@
           "command": "mdDesignDoc.exportHtmlWithoutDetails",
           "when": "view == mdDesignDoc.designDocs && viewItem == designDoc",
           "group": "2_export@2"
+        },
+        {
+          "command": "mdDesignDoc.exportAllHtml",
+          "when": "view == mdDesignDoc.designDocs && viewItem == designDocFolder",
+          "group": "2_export@1"
         },
         {
           "command": "mdDesignDoc.copyDesignDocPath",

@@ -6,6 +6,9 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 - The design doc list, the **Design Docs** view and the **Traceability** view can list only the documents of one folder, such as `docs/design`, with their folders from it: choose **List Design Docs from This Folder** in the context menu of the folder in the Explorer, or set `mdDesignDoc.designDocsFolder`. See [Design doc list](README.md#design-doc-list).
 - The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.
+- A link to another Markdown document in the preview opens that document's preview in the same editor group, at the heading of its fragment, instead of the text editor. See [Usage](README.md#usage).
+- `Markdown Design Doc Viewer: Export Design Docs as HTML...` (also in the `…` menu of the **Design Docs** view and in the context menu of its folders) exports the design docs of the list, or of a folder, at once to a folder you choose, with or without the detailed design, in the same folders as in the list and with a list of them (`index.html`). See [Design doc list](README.md#design-doc-list).
+- In exported HTML, the Markdown links to other design docs lead to their HTML files: on the command line and with the new command, to the documents exported together; with **Export Design Doc as HTML**, to the file each one is exported to by default. The other Markdown links to local files lead to them from where the HTML file is written (also with `--out-dir`). An exported file opened at a heading (`order.html#register-order`) scrolls to it. See [Options](docs/cli.md#options).
 
 ## 1.6.1
 

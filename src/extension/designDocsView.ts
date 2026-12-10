@@ -64,6 +64,7 @@ export class DesignDocsView implements vscode.TreeDataProvider<Node>, vscode.Dis
       const item = new vscode.TreeItem(node.folder, vscode.TreeItemCollapsibleState.Expanded);
       item.id = `folder:${node.folder}`;
       item.iconPath = vscode.ThemeIcon.Folder;
+      item.contextValue = 'designDocFolder';
       return item;
     }
     const { doc } = node;
@@ -102,6 +103,12 @@ export class DesignDocsView implements vscode.TreeDataProvider<Node>, vscode.Dis
 export function nodeUri(node: unknown): vscode.Uri | undefined {
   const doc = (node as Partial<Extract<Node, { kind: 'doc' }>> | undefined)?.doc;
   return doc?.uri;
+}
+
+/** The folder of a node of the tree and its documents, for the commands of its context menu. */
+export function nodeFolder(node: unknown): { folder: string; docs: DesignDoc[] } | undefined {
+  const folder = node as Partial<Extract<Node, { kind: 'folder' }>> | undefined;
+  return folder?.kind === 'folder' && folder.folder !== undefined && folder.docs ? { folder: folder.folder, docs: folder.docs } : undefined;
 }
 
 /** Lists the design documents from a folder of the Explorer (its context menu), saved for its workspace folder. */

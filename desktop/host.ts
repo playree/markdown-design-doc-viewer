@@ -13,7 +13,8 @@ import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, message, open } from '@tauri-apps/plugin-dialog';
 import { renderDiff } from '../src/diff/diffRender';
-import { documentInfo, indexBody, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
+import { documentInfo, indexBody, isDesignDocSource, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
+import { markdownLinkPaths } from '../src/shared/documentLinks';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
 import { formatRevisionDate, parseGitLog, type Revision } from '../src/git/gitLog';
 import { WEBVIEW_TITLES, type DiffView, type FromWebview, type PreviewTheme, type ToWebview } from '../src/shared/protocol';
@@ -24,7 +25,7 @@ import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSo
 import { parseRulesConfig, unreadableRulesConfig, type RulesConfig } from '../src/rules/config';
 import type { FolderTree } from './folderTree';
 import { lang, t } from './l10n';
-import { isInside, isMarkdownPath, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from './paths';
+import { exportedDocumentLink, isInside, isMarkdownPath, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from './paths';
 import { addRecentFile, menuText, parseRecentFiles, removeRecentFile } from './recentFiles';
 import { parseSettings, SETTINGS_KEY, type DesktopSettings } from './settings';
 import { createSettingsDialog } from './settingsDialog';
@@ -1039,6 +1040,22 @@ function readAsset(name: string): Promise<string> {
   return asset;
 }
 
+/** The paths of the links of a document to other design docs (`type: design_doc`) that exist. */
+async function linkedDesignDocs(doc: OpenedDocument, tokens: Parameters<typeof markdownLinkPaths>[0]): Promise<Set<string>> {
+  const paths = markdownLinkPaths(tokens);
+  const designDocs = await Promise.all(
+    paths.map(async (linked) => {
+      try {
+        const { text } = await invoke<OpenedDocument>('read_document', { path: resolveDocumentPath(doc.dir, linked) });
+        return isDesignDocSource(md, text);
+      } catch {
+        return false;
+      }
+    }),
+  );
+  return new Set(paths.filter((_, i) => designDocs[i]));
+}
+
 /**
  * Asks where to export the document, and writes its HTML file there. Returns that file, or undefined when canceled. Without
  * the ranges of the detailed design (`omitDetails`), it is exported without the differences of the commit it is compared with.
@@ -1055,7 +1072,12 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
     readWireframes(doc, wireframeSources(tokens)),
     readTraceSources(doc, traceSourcePaths(tokens)),
   ]);
-  const env = { t, ...renderSettings(), wireframes, traceSources };
+  // The links to other design docs lead to the files they would be exported to by default (next to them), and the
+  // other local links to their files, from the folder of the exported file.
+  const designDocs = await linkedDesignDocs(doc, tokens);
+  const resolveLink = (linked: string): string =>
+    designDocs.has(linked) ? exportedDocumentLink(doc.dir, target, linked) : relativeLink(target, resolveDocumentPath(doc.dir, linked));
+  const env = { t, ...renderSettings(), wireframes, traceSources, resolveLink };
   const image = (src: string): Promise<string> => exportedImage(doc.dir, src, target);
   // With the differences from the commit it is compared with, if any, as the window shows it.
   const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;

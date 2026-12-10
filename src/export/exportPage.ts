@@ -10,6 +10,9 @@ import { frontMatterValue, parseFrontMatter, type FrontMatterEntry } from '../ma
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { escapeHtml, renderTokenContent, type RenderEnv } from '../markdown/render';
 import { wireframeOf } from '../markdown/wireframe';
+import { safeDecode, SCHEME_RE } from '../shared/documentLinks';
+
+export { safeDecode, SCHEME_RE };
 
 export const IMAGE_TYPES: Record<string, string> = {
   apng: 'image/apng',
@@ -29,17 +32,6 @@ export function imageType(path: string): string | undefined {
   return IMAGE_TYPES[path.split('.').pop()?.toLowerCase() ?? ''];
 }
 
-/** A URL with a scheme (`https:`, `data:`, `vscode:`...). */
-export const SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-
-/** decodeURIComponent that leaves malformed escapes (e.g. `100%.md`) as they are. */
-export function safeDecode(path: string): string {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
 
 /** true for a URL that is not a path relative to the document (`https:`, `data:`, `//host`, `#id`). */
 export const isExternalUrl = (src: string): boolean => SCHEME_RE.test(src) || src.startsWith('//') || src.startsWith('#');

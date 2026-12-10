@@ -2,10 +2,10 @@ import * as vscode from 'vscode';
 import { registerAuthoringProviders } from './authoringProviders';
 import { DesignDocIndex } from './designDocs';
 import { DesignDocsPanel } from './designDocsPanel';
-import { DesignDocsView, nodeUri, resetDesignDocsFolder, setDesignDocsFolder } from './designDocsView';
+import { DesignDocsView, nodeFolder, nodeUri, resetDesignDocsFolder, setDesignDocsFolder } from './designDocsView';
 import { DiagnosticsManager } from './diagnostics';
 import { DocumentAnalyzer } from './documentFiles';
-import { exportHtml } from './exportHtml';
+import { exportAllHtml, exportHtml } from './exportHtml';
 import { compareWithFile, compareWithRevision } from './history';
 import { PreviewManager, readSettings } from './previewPanel';
 import { registerSkillInstaller } from './skillInstall';
@@ -64,6 +64,11 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('mdDesignDoc.openPreviewToSide', open(vscode.ViewColumn.Beside)),
     vscode.commands.registerCommand('mdDesignDoc.exportHtml', (arg: unknown) => exportCommand(arg, false)),
     vscode.commands.registerCommand('mdDesignDoc.exportHtmlWithoutDetails', (arg: unknown) => exportCommand(arg, true)),
+    // From a folder of the Design Docs view, its documents; otherwise all those of the view.
+    vscode.commands.registerCommand('mdDesignDoc.exportAllHtml', async (node: unknown) => {
+      const folder = nodeFolder(node);
+      return exportAllHtml(manager, context.extensionUri, folder?.docs ?? (await designDocs.designDocs()), folder?.folder);
+    }),
     vscode.commands.registerCommand('mdDesignDoc.compareWithRevision', (arg: unknown) => {
       // From the preview's title bar or context menu, the preview has the focus.
       const uri = arg instanceof vscode.Uri ? arg : (manager.activeUri() ?? targetUri(undefined));

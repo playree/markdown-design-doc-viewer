@@ -19,7 +19,8 @@ export type ToWebview =
   /**
    * Render this document. With another `uri` than the previous update (another document opened in the same
    * window, by the desktop app), the preview starts at the top, or at the link's `fragment` when given.
-   * `headingId` selects a rendered heading by its exact ID, including on updates of the same document.
+   * `fragment` (a link from another document to this one, `other.md#heading`) and `headingId` (a rendered heading by
+   * its exact ID) also scroll on updates of the same document.
    * With `diff`, the HTML is that of `renderDiff`, and the preview shows the differences.
    */
   | { type: 'update'; uri: string; html: string; splitMinWidth: number; syncEditor: boolean; toc: boolean; diagramLook: DiagramLook; theme: PreviewTheme; limitContentWidth: boolean; stickyTableHeader: boolean; tableTreeHighlight: boolean; showDetails: boolean; fragment?: string; headingId?: string; diff?: DiffView }

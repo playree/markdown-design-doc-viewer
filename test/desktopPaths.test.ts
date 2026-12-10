@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fileUrl, isInside, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from '../desktop/paths';
+import { exportedDocumentLink, fileUrl, isInside, linkTarget, relativeLink, resolveDocumentPath, resourcePath, splitPath } from '../desktop/paths';
 
 describe('resolveDocumentPath', () => {
   it('resolves a path relative to the folder of the document', () => {
@@ -125,5 +125,13 @@ describe('isInside', () => {
     expect(isInside('C:\\work', 'D:\\work\\a.md')).toBe(false);
     expect(isInside('\\\\server\\share\\docs', '\\\\server\\share\\docs\\a.md')).toBe(true);
     expect(isInside('\\\\server\\one', '\\\\server\\two\\a.md')).toBe(false);
+  });
+});
+
+describe('exportedDocumentLink', () => {
+  it('leads to the file the document would be exported to by default, next to it', () => {
+    expect(exportedDocumentLink('/docs', '/docs/a.html', 'api/b.md')).toBe('api/b.html');
+    expect(exportedDocumentLink('/docs', '/out/a.html', '../api/設計.markdown')).toBe('../api/%E8%A8%AD%E8%A8%88.html');
+    expect(exportedDocumentLink('C:\\docs', 'C:\\docs\\a.html', 'b.md')).toBe('b.html');
   });
 });

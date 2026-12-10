@@ -2,7 +2,11 @@
  * Paths of the local files of the desktop app, as the operating system gives them: `C:\docs\a.md` on Windows,
  * `/home/me/docs/a.md` elsewhere. Without Node's `path`, which is not in the webview.
  */
-import { imagePath, isExternalUrl, safeDecode, SCHEME_RE } from '../src/export/exportPage';
+import { exportFileName, imagePath, isExternalUrl, safeDecode, SCHEME_RE } from '../src/export/exportPage';
+import { isMarkdownPath, markdownDocumentLink } from '../src/shared/documentLinks';
+
+/** true for a Markdown file, which the app opens itself instead of passing it to the system. */
+export { isMarkdownPath };
 
 /** `C:\…`, `C:/…` or a UNC path `\\server\…`. */
 const WINDOWS_RE = /^(?:[a-z]:[\\/]|\\\\)/i;
@@ -100,6 +104,15 @@ export function relativeLink(from: string, to: string): string {
   return [...dir.slice(common).map(() => '..'), ...target.parts.slice(common).map(encodeURIComponent)].join('/');
 }
 
+/**
+ * The link of a document in `dir` exported to `target` to another Markdown document (`path`, decoded, from
+ * `markdownDocumentLink`): to the file it would be exported to by default (`exportFileName`, next to it).
+ */
+export function exportedDocumentLink(dir: string, target: string, path: string): string {
+  const { name, dir: folder } = splitPath(resolveDocumentPath(dir, path));
+  return relativeLink(target, resolveDocumentPath(folder, exportFileName(name)));
+}
+
 /** true when `path` is the folder `folder` or is below it. */
 export function isInside(folder: string, path: string): boolean {
   const outer = parsePath(folder);
@@ -114,10 +127,6 @@ export function isInside(folder: string, path: string): boolean {
   );
 }
 
-/** true for a Markdown file, which the app opens itself instead of passing it to the system. */
-export function isMarkdownPath(path: string): boolean {
-  return /\.(?:md|markdown)$/i.test(path);
-}
 
 /** The local file of an image `src` of a document in `dir`; undefined for a URL (`https:`, `data:`…), used as it is. */
 export function resourcePath(dir: string, src: string): string | undefined {
@@ -141,9 +150,11 @@ export function linkTarget(dir: string, href: string): LinkTarget | undefined {
   if (href.startsWith('//')) {
     return undefined;
   }
-  const at = href.indexOf('#');
-  const fragment = at < 0 ? '' : href.slice(at + 1);
-  const [file] = (at < 0 ? href : href.slice(0, at)).split('?', 1);
-  const path = resolveDocumentPath(dir, safeDecode(file));
-  return isMarkdownPath(path) ? { kind: 'document', path, ...(fragment ? { fragment } : {}) } : { kind: 'file', path };
+  const document = markdownDocumentLink(href);
+  if (document) {
+    const { fragment } = document;
+    return { kind: 'document', path: resolveDocumentPath(dir, document.path), ...(fragment ? { fragment } : {}) };
+  }
+  const [file] = href.split(/[?#]/, 1);
+  return { kind: 'file', path: resolveDocumentPath(dir, safeDecode(file)) };
 }
