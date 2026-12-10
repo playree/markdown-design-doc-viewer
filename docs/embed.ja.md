@@ -67,7 +67,7 @@ viewer.destroy();
 | `documentId` | | 文書を見分けます。変わると別の文書として先頭から表示し、同じ間は（編集したときのように）スクロール位置を保って更新します。 |
 | `baseUrl` | | 設計書のフォルダの URL。絶対 URL または埋め込み先のページからの相対 URL を指定します。画像のパスをここから解決します。`readFile` を省略すると、ワイヤーフレームと、設計書のフォルダかその配下にある出典台帳をここから `fetch` で読みます。出典台帳の取得でリダイレクトは許可しません。 |
 | `readFile` | `baseUrl` から `fetch` | `(path) => Promise<string \| undefined>`。ワイヤーフレーム（HTML とスタイルシート）と出典台帳を読みます。ワイヤーフレームのパスはデコードした相対パスで、先頭が `/` ならルートからのパスです。台帳のパスは文書からの相対パスをそのまま渡します。許可していないパスや読めないパスには undefined を返します。指定した場合は、戻り値が undefined のときもこのコールバックの結果を使います。ワイヤーフレームは `readFile`・`baseUrl`・`documentId` が同じあいだ再利用し、読み取りに失敗したものは次の描画で再試行します。出典台帳は文書の描画ごとに読み込みます。 |
-| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)。`.mdddrc.json` の内容を、オブジェクトか JSON の文字列で渡します。ビューアはファイルを探しません。規則への違反は（重要度が `info` の規則を除き）ほかの警告と一緒に設計書の上に出し、規則自体の誤りは 1 行目に規則 `config` の警告として出します。変わると解析し直します（オブジェクトは同一性で判定します）。`exportHtml` には渡せません（書き出したページは警告を出さないため）。 |
+| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.ja.md)。`.mdddrc.json` の内容を、オブジェクトか JSON の文字列で渡します。ビューアはファイルを探しません。規則への違反は（重要度が `info` の規則を除き）ほかの警告と一緒に設計書の上に出し、規則自体の誤りは 1 行目に規則 `config` の警告として出します。変わると解析し直します（オブジェクトは同一性で判定します）。`exportHtml` には渡せません（書き出したページは警告を出さないため）。 |
 | `resolveResource` | `baseUrl` から解決 | `(src) => string`: 設計書の画像の `src` の URL。 |
 | `lang` | ブラウザの言語 | `'en'` か `'ja'`: ビューアの文言の言語。ビューアを作るときだけ読みます。 |
 | `theme` | `'auto'` | `'light'`、`'dark'`、またはシステムに合わせる `'auto'`。 |
@@ -194,7 +194,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 
 ## 書き方
 
-図に `%% @link-headings` を書くと、その後ろの見出しに紐付きます。矢印・ノードと見出しは文言、または `%% @ref` で対応付けます。記法は[書き方](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#書き方)を、画面は[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#ワイヤーフレーム)を見てください。
+図に `%% @link-headings` を書くと、その後ろの見出しに紐付きます。矢印・ノードと見出しは文言、または `%% @ref` で対応付けます。記法は[図と見出しの紐付け](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/diagrams.ja.md)を、画面は[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.ja.md)を見てください。
 
 ## Agent Skill
 

@@ -113,9 +113,12 @@ describe('the rules config', () => {
     expect(checkRules(md.parse(source, {}), example)).toEqual([]);
   });
 
-  it.each(['README.md', 'README.ja.md'])('accepts the team rules example in %s as JSON', (file) => {
-    const readme = readFileSync(join(__dirname, '..', file), 'utf8');
-    const section = readme.split(/^## /m).find((section) => section.split('\n', 1)[0].includes('.mdddrc.json'));
+  it.each(['README.md', 'README.ja.md', 'docs/team-rules.md', 'docs/team-rules.ja.md'])('accepts the team rules example in %s as JSON', (file) => {
+    const text = readFileSync(join(__dirname, '..', file), 'utf8');
+    // The README has the example in the section of the rules, the guide is all about them.
+    const section = file.startsWith('README')
+      ? text.split(/^## /m).find((section) => section.split('\n', 1)[0].includes('.mdddrc.json'))
+      : text;
     const example = /^```(\w+)\r?\n([^]*?)^```/m.exec(section ?? '');
     expect(example?.[1]).toBe('json');
     expect(parseRulesConfig(example?.[2] ?? '', file).errors).toEqual([]);
