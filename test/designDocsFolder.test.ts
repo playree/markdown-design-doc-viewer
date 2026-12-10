@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { normalizeDesignDocsFolder, relativeToFolder } from '../src/extension/designDocsFolder';
+import { designDocsSearchGlob, normalizeDesignDocsFolder, relativeToFolder } from '../src/extension/designDocsFolder';
 
 describe('normalizeDesignDocsFolder', () => {
   it('is empty without a folder', () => {
@@ -25,6 +25,20 @@ describe('normalizeDesignDocsFolder', () => {
     expect(normalizeDesignDocsFolder('c:/docs')).toBe('');
     expect(normalizeDesignDocsFolder('../docs')).toBe('');
     expect(normalizeDesignDocsFolder('docs/../../other')).toBe('');
+  });
+});
+
+describe('designDocsSearchGlob', () => {
+  it('limits the workspace-root search to an ordinary base folder', () => {
+    expect(designDocsSearchGlob('')).toBe('**/*.{md,markdown}');
+    expect(designDocsSearchGlob('docs/design')).toBe('docs/design/**/*.{md,markdown}');
+  });
+
+  it('leaves literal folder names containing glob characters for filtering after the workspace-root search', () => {
+    const base = 'docs/[design]';
+    expect(designDocsSearchGlob(base)).toBe('**/*.{md,markdown}');
+    expect(relativeToFolder('docs/[design]/spec.md', base)).toBe('spec.md');
+    expect(relativeToFolder('docs/d/spec.md', base)).toBeUndefined();
   });
 });
 

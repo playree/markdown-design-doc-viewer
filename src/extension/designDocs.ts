@@ -7,9 +7,8 @@ import * as vscode from 'vscode';
 import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
 import { createMarkdown } from '../markdown/render';
 import { traceSummary, type TraceSummary } from '../markdown/traceability';
-import { normalizeDesignDocsFolder, relativeToFolder } from './designDocsFolder';
+import { designDocsSearchGlob, MARKDOWN_GLOB, normalizeDesignDocsFolder, relativeToFolder } from './designDocsFolder';
 
-const MARKDOWN_GLOB = '**/*.{md,markdown}';
 /** The changes of the files are gathered for this long before the list is read again. */
 const CHANGE_DELAY_MS = 300;
 /** How many files are read at once. */
@@ -47,22 +46,6 @@ function isSkipped(path: string): boolean {
 /** The folder of a workspace folder the design documents are listed from (`''` for the whole of it). */
 export function designDocsFolder(folder: vscode.WorkspaceFolder): string {
   return normalizeDesignDocsFolder(vscode.workspace.getConfiguration('mdDesignDoc', folder.uri).get('designDocsFolder'));
-}
-
-/**
- * The search of the Markdown files of a workspace folder in its folder of the list. From the workspace folder, so that
- * the patterns of `files.exclude` (from the workspace folder) apply; from the folder of the list itself when its name
- * has characters of the glob patterns.
- */
-function designDocsSearch(folder: vscode.WorkspaceFolder): { pattern: vscode.RelativePattern; root: vscode.Uri } {
-  const base = designDocsFolder(folder);
-  if (base === '') {
-    return { pattern: new vscode.RelativePattern(folder, MARKDOWN_GLOB), root: folder.uri };
-  }
-  const root = vscode.Uri.joinPath(folder.uri, base);
-  return /[*?[\]{}!]/.test(base)
-    ? { pattern: new vscode.RelativePattern(root, MARKDOWN_GLOB), root }
-    : { pattern: new vscode.RelativePattern(folder, `${base}/${MARKDOWN_GLOB}`), root };
 }
 
 /** The names of the workspace folders in the paths, by their URI: numbered when two have the same name. */
@@ -192,14 +175,20 @@ export class DesignDocIndex implements vscode.Disposable {
       toRead = [...this.changedFiles].flatMap((key) => files!.get(key) ?? []);
     } else {
       const generation = this.generation;
-      // In the folder of the list of each workspace folder. The files of `files.exclude` are left out by the search.
+      // Search from each workspace folder so `files.exclude` matches paths relative to that folder.
       const found = await Promise.all(
         (vscode.workspace.workspaceFolders ?? []).map(async (folder) => {
-          const { pattern, root } = designDocsSearch(folder);
-          const uris = await vscode.workspace.findFiles(pattern);
-          // Skipped below the folder of the list only, which may itself start with a dot.
-          const prefix = `${root.path.replace(/\/$/, '')}/`;
-          return uris.filter((uri) => !isSkipped(uri.path.startsWith(prefix) ? uri.path.slice(prefix.length) : vscode.workspace.asRelativePath(uri, false)));
+          const base = designDocsFolder(folder);
+          const root = folder.uri.toString();
+          const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, designDocsSearchGlob(base)));
+          return uris.filter((uri) => {
+            // Nested workspace folders have their own search and settings.
+            if (vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() !== root) {
+              return false;
+            }
+            const relative = relativeToFolder(vscode.workspace.asRelativePath(uri, false), base);
+            return relative !== undefined && !isSkipped(relative);
+          });
         }),
       );
       files = new Map(found.flat().map((uri) => [uri.toString(), { uri }]));
