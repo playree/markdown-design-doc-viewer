@@ -198,7 +198,7 @@ No body. The frontend treats any other status as a failure.
 
 ### Show completion message
 
-Shows "Your password has been reset." and a button to the login page. The user is not logged in automatically.
+Shows "Your password has been reset." and a button to the login page ([Login Feature Design](login.md#enter-id-and-password)). The user is not logged in automatically.
 
 > [!CAUTION]
 > Never log the token or the new password, not even at debug level.

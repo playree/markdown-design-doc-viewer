@@ -176,6 +176,7 @@ The frontend shows the message under the form and clears the password field.
 - The ID field keeps its value so the user can retry quickly.
 - On `429`, the message tells the user to wait and disables the button until `Retry-After` has passed.
 - On `503`, the message asks the user to try again later.
+- The **Forgot your password?** link under the form opens the password reset flow ([Password Reset Design](password-reset.md#request-reset-link)).
 
 ### GET /notifications
 
