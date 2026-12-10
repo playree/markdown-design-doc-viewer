@@ -4,6 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- The design doc list, the **Design Docs** view and the **Traceability** view can list only the documents of one folder, such as `docs/design`, with their folders from it: choose **List Design Docs from This Folder** in the context menu of the folder in the Explorer, or set `mdDesignDoc.designDocsFolder`. See [Design doc list](README.md#design-doc-list).
 - The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.
 
 ## 1.6.1

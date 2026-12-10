@@ -161,6 +161,9 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration(SCOPE_SETTING)) {
           updateScope();
+        } else if (this.currentFileOnly && e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
+          // The path of the current file, from the folder of the list.
+          this.changed.fire();
         }
       }),
       vscode.window.tabGroups.onDidChangeTabs(() => updateTarget()),

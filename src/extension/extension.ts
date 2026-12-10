@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { registerAuthoringProviders } from './authoringProviders';
 import { DesignDocIndex } from './designDocs';
 import { DesignDocsPanel } from './designDocsPanel';
-import { DesignDocsView, nodeUri } from './designDocsView';
+import { DesignDocsView, nodeUri, resetDesignDocsFolder, setDesignDocsFolder } from './designDocsView';
 import { DiagnosticsManager } from './diagnostics';
 import { DocumentAnalyzer } from './documentFiles';
 import { exportHtml } from './exportHtml';
@@ -83,6 +83,8 @@ export function activate(context: vscode.ExtensionContext): void {
     }),
     vscode.commands.registerCommand('mdDesignDoc.showDesignDocs', () => designDocsPanel.show()),
     vscode.commands.registerCommand('mdDesignDoc.refreshDesignDocs', () => designDocs.refresh()),
+    vscode.commands.registerCommand('mdDesignDoc.setDesignDocsFolder', setDesignDocsFolder),
+    vscode.commands.registerCommand('mdDesignDoc.resetDesignDocsFolder', resetDesignDocsFolder),
     vscode.commands.registerCommand('mdDesignDoc.showTraceOfCurrentFile', () => updateSetting('traceabilityScope', 'currentFile')),
     vscode.commands.registerCommand('mdDesignDoc.showTraceOfWorkspace', () => updateSetting('traceabilityScope', 'workspace')),
     vscode.commands.registerCommand('mdDesignDoc.openTraceItemInPreview', (node: unknown) => {
