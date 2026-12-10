@@ -195,6 +195,7 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
   // Both versions use the same wireframe assets supplied by the host. The assets themselves are not compared.
   const beforeEnv: RenderEnv = {
     resolveResource: env.resolveResource,
+    resolveLink: env.resolveLink,
     t: env.t,
     frontMatter: env.frontMatter,
     headingNumbers: env.headingNumbers,

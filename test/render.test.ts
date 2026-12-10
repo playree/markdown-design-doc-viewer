@@ -670,3 +670,38 @@ describe('note jumps', () => {
     expect(diagrams[0].notes).toBeUndefined();
   });
 });
+
+describe('resolveLink', () => {
+  const exported = (path: string): string | undefined => (path.startsWith('missing') ? undefined : `out/${path.replace(/\.(md|markdown)$/, '.html')}`);
+
+  it('rewrites the Markdown links to local files, keeping their query and fragment', () => {
+    const html = renderDocument(md, doc('[a](a.md) [b](sub/b.markdown#%E6%A6%82%E8%A6%81) [c](c.md?plain=1#x) [pdf](spec.pdf#page=2)'), { resolveLink: exported });
+    expect(html).toContain('href="out/a.html"');
+    expect(html).toContain('href="out/sub/b.html#%E6%A6%82%E8%A6%81"');
+    expect(html).toContain('href="out/c.html?plain=1#x"');
+    expect(html).toContain('href="out/spec.pdf#page=2"');
+  });
+
+  it('gives the decoded path', () => {
+    const paths: string[] = [];
+    renderDocument(md, doc('[a](%E8%A8%AD%E8%A8%88.md)'), { resolveLink: (path: string) => (paths.push(path), undefined) });
+    expect(paths).toEqual(['設計.md']);
+  });
+
+  it('leaves URLs, fragments, links written in HTML and those the host does not rewrite as they are', () => {
+    const html = renderDocument(
+      md,
+      doc('[web](https://example.com/a.md) [here](#a) [missing](missing.md) <a href="raw.md">raw</a>', '', '![img](a.png)'),
+      { resolveLink: exported },
+    );
+    expect(html).toContain('href="https://example.com/a.md"');
+    expect(html).toContain('href="#a"');
+    expect(html).toContain('href="missing.md"');
+    expect(html).toContain('href="raw.md"');
+    expect(html).toContain('src="a.png"');
+  });
+
+  it('leaves the links as they are without it', () => {
+    expect(renderDocument(md, doc('[a](a.md#x)'))).toContain('href="a.md#x"');
+  });
+});

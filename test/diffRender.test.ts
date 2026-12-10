@@ -33,6 +33,14 @@ describe('renderDiff', () => {
     expect(result.html).toMatch(/<h1 id="sn-a"[^>]*>A<\/h1>\n<h2 data-seqnotes-diff="deleted">Removed<\/h2>\n<h1 id="sn-b"/);
   });
 
+  it('rewrites the local links of the deleted and old blocks for an export', () => {
+    const resolveLink = (path: string): string => `out/${path}`;
+    const result = renderDiff(md, doc('# A', '', '[Spec](spec.pdf#p2)', '', 'Old [b](b.md) text.'), doc('# A', '', 'New [b](b.md) words here.'), { resolveLink });
+    expect(result.html).toContain('href="out/spec.pdf#p2"');
+    expect(result.old.join('')).toContain('href="out/b.md"');
+    expect(result.html).toContain('href="out/b.md"');
+  });
+
   it('resolves the images of a deleted block once', () => {
     const resolveResource = (src: string): string => `res:${src}`;
     const result = renderDiff(md, doc('# A', '', '<img src="a.png">', '', '![b](b.png)', '', '# B'), doc('# A', '', '# B'), { resolveResource });

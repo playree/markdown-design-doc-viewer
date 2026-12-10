@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { readComparedFile, resolveDocumentPath, WireframeWatcher, type DocumentAnalyzer } from './documentFiles';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type PreviewTheme, type ToWebview, type WebviewState } from '../shared/protocol';
 import { isExternalUrl, safeDecode, SCHEME_RE } from '../export/exportPage';
+import { markdownDocumentLink } from '../shared/documentLinks';
 import { renderDiff } from '../diff/diffRender';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWrap';
 import { createMarkdown, escapeHtml, renderDocument, type RenderEnv } from '../markdown/render';
@@ -94,6 +95,18 @@ export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, 
 </html>`;
 }
 
+/** A line (or range) of a text editor in the fragment of a link: `L10`, `L10,5`, `L10-L20`. */
+const LINE_FRAGMENT_RE = /^L\d+(?:,\d+)?(?:-L?\d+(?:,\d+)?)?$/;
+
+/** true when `uri` is a file that exists (not a folder), so that a link to it can be opened in a preview. */
+async function isFile(uri: vscode.Uri): Promise<boolean> {
+  try {
+    return ((await vscode.workspace.fs.stat(uri)).type & vscode.FileType.File) !== 0;
+  } catch {
+    return false;
+  }
+}
+
 function nonce(): string {
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   return Array.from({ length: 32 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
@@ -161,18 +174,28 @@ export class PreviewManager implements vscode.Disposable {
     );
   }
 
-  show(uri: vscode.Uri, column: vscode.ViewColumn): Preview {
-    const existing = [...(this.previews.get(uri.toString()) ?? [])].find((p) => p.kind === 'panel');
+  show(uri: vscode.Uri, column: vscode.ViewColumn, { reuseCustomEditor = false, preserveFocus = true } = {}): Preview {
+    const previews = [...(this.previews.get(uri.toString()) ?? [])];
+    const existing = reuseCustomEditor
+      ? previews.find((p) => p.panel.viewColumn === column) ?? previews[0]
+      : previews.find((p) => p.kind === 'panel');
     if (existing) {
+      // Shown to be read: no longer closed after the export it was opened for.
+      existing.exportOnly = false;
       existing.panel.reveal(column);
       return existing;
     }
-    const panel = vscode.window.createWebviewPanel(PREVIEW_VIEW_TYPE, '', { viewColumn: column, preserveFocus: true }, {
+    const panel = vscode.window.createWebviewPanel(PREVIEW_VIEW_TYPE, '', { viewColumn: column, preserveFocus }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       enableFindWidget: true,
     });
     return this.attach(panel, uri, 'panel');
+  }
+
+  /** Whether a preview (panel or custom editor) of the document is open. */
+  isShown(uri: vscode.Uri): boolean {
+    return (this.previews.get(uri.toString())?.size ?? 0) > 0;
   }
 
   /** The document of the preview (panel or custom editor) that has the focus. */
@@ -217,6 +240,7 @@ export class PreviewManager implements vscode.Disposable {
       settings: () => this.settings,
       // A custom editor occupies the document's tab, so the source opens beside it.
       revealLine: (line) => this.revealLine(uri, line, kind === 'editor' ? vscode.ViewColumn.Beside : vscode.ViewColumn.One),
+      show: (document, column) => this.show(document, column, { reuseCustomEditor: true, preserveFocus: false }),
     });
     let set = this.previews.get(key);
     if (!set) {
@@ -280,9 +304,13 @@ export interface Comparison {
 interface PreviewHost {
   settings(): Settings;
   revealLine(line: number): void;
+  /** Shows the preview panel of another document (a link to it), or of the same one. */
+  show(uri: vscode.Uri, column: vscode.ViewColumn): Preview;
 }
 
 export class Preview {
+  /** Opened to render the documents of an export (`exportAllHtml`), which closes it after them unless it was shown meanwhile. */
+  exportOnly = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   private disposed = false;
@@ -310,8 +338,11 @@ export class Preview {
   /** The last update, so that an earlier one that ends later (reading the wireframes) does not replace it. */
   private updates = 0;
   private readonly exports = new Map<number, { resolve: (body: string) => void; reject: (error: Error) => void }>();
-  /** The heading to scroll to after the next render, until an update has sent it. */
-  private pendingHeading: { id: string } | undefined;
+  /**
+   * The heading to scroll to after the next render, until an update has sent it: by its rendered ID, or by the
+   * fragment of a link (`other.md#heading`).
+   */
+  private pendingReveal: { headingId: string } | { fragment: string } | undefined;
 
   constructor(
     readonly panel: vscode.WebviewPanel,
@@ -344,7 +375,7 @@ export class Preview {
         this.onMessage(message).catch((error: unknown) => console.error('Could not handle a message of the preview', error));
       }),
       panel.onDidChangeViewState(() => {
-        if (panel.visible && this.outdated) {
+        if (panel.visible && (this.outdated || this.pendingReveal)) {
           this.refresh();
         }
       }),
@@ -407,14 +438,22 @@ export class Preview {
   }
 
   /** Scrolls to a heading by its rendered ID once the document is rendered again. */
-  async revealHeading(id: string): Promise<void> {
-    const heading = { id };
-    this.pendingHeading = heading;
+  revealHeading(id: string): Promise<void> {
+    return this.reveal({ headingId: id });
+  }
+
+  /** Scrolls to the heading (or footnote) of the fragment of a link (`other.md#heading`, still escaped) once the document is rendered again. */
+  revealFragment(fragment: string): Promise<void> {
+    return this.reveal({ fragment });
+  }
+
+  private async reveal(target: NonNullable<Preview['pendingReveal']>): Promise<void> {
+    this.pendingReveal = target;
     try {
       await this.update();
     } catch (error) {
-      if (this.pendingHeading === heading) {
-        this.pendingHeading = undefined;
+      if (this.pendingReveal === target) {
+        this.pendingReveal = undefined;
       }
       throw error;
     }
@@ -514,27 +553,28 @@ export class Preview {
     const { frontMatter, headingNumbers, messageWrapWidth, ...settings } = this.host.settings();
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
       wireframes: additional ? { ...analysis.files, ...additional.files } : analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
-    const headingId = this.pendingHeading?.id;
+    const reveal = this.pendingReveal ?? {};
     // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
     if (comparison && before !== undefined) {
       const { html, old, stats } = renderDiff(this.md, before, source, env);
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, headingId, diff: { label: comparison.label, old, stats } });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } });
     } else {
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, headingId });
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, ...reveal });
     }
   }
 
   /** Posts an update, unless the webview has it already (e.g. after a change undone, or a setting of another extension). */
   private postUpdate(message: Extract<ToWebview, { type: 'update' }>): void {
-    if (!this.ready || this.disposed) {
+    // Revealing a background tab takes effect asynchronously; keep the scroll request until it is visible.
+    if (!this.ready || this.disposed || (this.pendingReveal && !this.panel.visible)) {
       return;
     }
-    const { html, headingId, ...others } = message;
+    const { html, headingId, fragment, ...others } = message;
     const rest = JSON.stringify(others);
-    if (headingId !== undefined || html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
+    if (headingId !== undefined || fragment !== undefined || html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
       this.lastUpdate = { html, rest };
       this.post(message);
-      this.pendingHeading = undefined;
+      this.pendingReveal = undefined;
     }
   }
 
@@ -583,6 +623,25 @@ export class Preview {
         await vscode.env.openExternal(vscode.Uri.parse(href));
       }
       return;
+    }
+    // Another design doc opens in its preview, in the group of this one, at the heading of the fragment; this one
+    // scrolls to it. A line of VS Code (`#L10`) is still opened in the editor.
+    const document = markdownDocumentLink(href);
+    if (document && !LINE_FRAGMENT_RE.test(document.fragment ?? '')) {
+      const target = resolveDocumentPath(this.uri, document.path);
+      if (target.toString() === this.uri.toString()) {
+        if (document.fragment) {
+          await this.revealFragment(document.fragment);
+        }
+        return;
+      }
+      if (await isFile(target)) {
+        const preview = this.host.show(target, this.panel.viewColumn ?? vscode.ViewColumn.Active);
+        if (document.fragment) {
+          await preview.revealFragment(document.fragment);
+        }
+        return;
+      }
     }
     const [path, fragment] = href.split('#', 2);
     const target = resolveDocumentPath(this.uri, safeDecode(path));

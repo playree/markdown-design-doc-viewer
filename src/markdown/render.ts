@@ -9,6 +9,7 @@ import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type Diagra
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
+import { localLink } from '../shared/documentLinks';
 import { detailCells, tableOptions, tableWarnings } from './tables';
 import { traceability, traceabilityOf } from './traceability';
 import type { TraceSourceFiles } from './traceSources';
@@ -23,6 +24,13 @@ export type RenderEnv = Env & {
   referenceDefinitionLines?: [number, number][];
   /** Rewrites relative resource URLs (images) to something the webview can load. */
   resolveResource?: (src: string) => string;
+  /**
+   * Rewrites the Markdown links to local files (`localLink`: a path relative to the document, such as `other.md#heading`
+   * or `spec.pdf`) for an exported file. The resolver receives the decoded path and its original URL spelling, both
+   * without the query and fragment that are appended to the result. Undefined leaves the link as it is. Links written
+   * in HTML are left as they are.
+   */
+  resolveLink?: (path: string, originalPath: string) => string | undefined;
   /** Translates the texts the preview adds (warnings, marks). English by default. */
   t?: Translate;
   /** false hides the YAML front matter instead of showing it as a table. */
@@ -300,6 +308,28 @@ function inRawText(tokens: Token[], idx: number): boolean {
 }
 
 function resourceLinks(md: MarkdownIt): void {
+  const defaultLinkOpen = md.renderer.rules.link_open ?? ((tokens, idx, options, _env, self) => self.renderToken(tokens, idx, options));
+  md.renderer.rules.link_open = (tokens, idx, options, env: RenderEnv | undefined, self) => {
+    const token = tokens[idx];
+    const href = token.attrGet('href');
+    const resolve = env?.resolveLink;
+    const originalHref = href === null ? '' : String(href);
+    const link = resolve && localLink(originalHref);
+    if (!link) {
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
+    const target = resolve(link.path, originalHref.slice(0, originalHref.length - link.suffix.length));
+    if (target === undefined) {
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
+    token.attrSet('href', target + link.suffix);
+    try {
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    } finally {
+      // A table option can render the same inline content in two cells.
+      token.attrSet('href', originalHref);
+    }
+  };
   const defaultImage = md.renderer.rules.image!;
   md.renderer.rules.image = (tokens, idx, options, env: RenderEnv | undefined, self) => {
     const token = tokens[idx];

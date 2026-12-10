@@ -7,6 +7,7 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { exportFileName, type ExportSettings } from '../export/exportPage';
+import type { PendingExportLink } from '../export/exportLinks';
 import type { DiagramLook } from '../shared/protocol';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWrap';
 
@@ -622,7 +623,7 @@ export function readDiffWith(file: string, inputs: string[], documents: string[]
 /** A link to a local file from a directory, relative when both are on the same drive. */
 export function fileHref(from: string, file: string): string {
   const rel = relative(from, file);
-  return isAbsolute(rel) ? pathToFileURL(file).href : rel.split(sep).map(encodeURIComponent).join('/');
+  return isAbsolute(rel) ? pathToFileURL(file).href : rel.split(sep).map(encodeURIComponent).join('/') || './';
 }
 
 /** true when `path` is `folder` or in it. */
@@ -646,4 +647,48 @@ export function outputPath(document: string, outDir: string | undefined, root: s
 /** The list of the documents written with `--index`. */
 export function indexPath(outDir: string): string {
   return join(outDir, 'index.html');
+}
+
+/**
+ * The local links of a document from its output folder. A link to another document in the batch includes both its
+ * planned output and the source to use if it is not saved. A leading `/` is relative to `root`, as for images.
+ */
+export function linkResolver(documents: string[], targets: string[], root: string):
+  (document: string, target: string) => (path: string) => string | PendingExportLink<string> {
+  // By the exact path; another spelling of the same file (case, symbolic link) is found by its real path.
+  const exported = new Map<string, { output: string; real: string | undefined }>();
+  const byRealPath = new Map<string, string[]>();
+  for (const [i, document] of documents.entries()) {
+    const real = realLinkPath(document);
+    const output = targets[i];
+    exported.set(resolve(document), { output, real });
+    if (real !== undefined) {
+      const outputs = byRealPath.get(real);
+      if (outputs) {
+        outputs.push(output);
+      } else {
+        byRealPath.set(real, [output]);
+      }
+    }
+  }
+  return (document, target) => (path) => {
+    const file = path.startsWith('/') ? join(resolve(root), path) : resolve(dirname(document), path);
+    const exact = exported.get(file);
+    const real = exact ? exact.real : realLinkPath(file);
+    const aliases = real === undefined ? [] : byRealPath.get(real) ?? [];
+    const outputs = exact ? [exact.output, ...aliases.filter((output) => output !== exact.output)] : aliases;
+    const fallback = fileHref(dirname(target), file);
+    return outputs.length === 0 ? fallback : {
+      destinations: outputs.map((output) => ({ target: output, href: fileHref(dirname(target), output) })),
+      fallback,
+    };
+  };
+}
+
+function realLinkPath(file: string): string | undefined {
+  try {
+    return realpathSync.native(file);
+  } catch {
+    return undefined;
+  }
 }

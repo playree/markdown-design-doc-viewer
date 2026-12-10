@@ -6,6 +6,7 @@
   "mdDesignDoc.openPreviewToSide.title": "設計書プレビューを横に開く",
   "mdDesignDoc.exportHtml.title": "設計書を HTML にエクスポート",
   "mdDesignDoc.exportHtmlWithoutDetails.title": "設計書を HTML にエクスポート（詳細設計を除く）",
+  "mdDesignDoc.exportAllHtml.title": "設計書を一括で HTML にエクスポート...",
   "mdDesignDoc.useFullContentWidth.title": "本文を全幅で表示",
   "mdDesignDoc.limitContentWidth.title": "本文の幅を制限",
   "mdDesignDoc.showDetails.title": "詳細を表示",

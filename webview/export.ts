@@ -199,3 +199,17 @@ document.addEventListener('keydown', (e) => {
     noteJumps.clear();
   }
 });
+
+// Opened at a heading by a link from another exported document (`other.html#heading`): the browser finds the ID of a
+// heading (`sn-heading`) but not its text, nor the anchor of a duplicate one. Once the wireframes are laid out.
+function scrollToHash(): void {
+  if (location.hash.length > 1) {
+    scrollToFragment(root, location.hash, scroll);
+  }
+}
+if (document.readyState === 'complete') {
+  scrollToHash();
+} else {
+  window.addEventListener('load', scrollToHash, { once: true });
+}
+window.addEventListener('hashchange', scrollToHash);

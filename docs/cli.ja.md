@@ -71,6 +71,8 @@ md-design-doc export docs -o site
 
 フォルダはサブフォルダも含めて `*.md` と `*.markdown` を探します（`node_modules` とドットで始まるフォルダは除く）。紐付けの警告と表のオプションの警告は標準エラーに出します（GitHub Actions では注釈になります）。
 
+一緒に書き出す文書どうしの Markdown のリンク（`[注文](order.md#注文を登録)`）は、書き出したファイル（`order.html#注文を登録`）を指すように書き換えます。そのほかのローカルのファイル（ほかの文書や `spec.pdf` など）への Markdown のリンクは、`--out-dir` に書き出しても使えるよう、HTML のフォルダからそのファイルを指すように書き換えます。リンクのパスは文書のフォルダから（先頭が `/` なら画像と同じく `--root` から）たどります。HTML で書いたリンクはそのままにします。書き出したファイルを見出し付き（`order.html#注文を登録`）で開くと、その見出しへ移動します。
+
 各文書に最も近い `.mdddrc.json` のチームの規則でも検査します。文書のフォルダから上へ `--root` までたどって（`--root` の外の文書は自分のフォルダだけ）、実パスで判定します。使うのはその 1 つだけで、上のフォルダの設定とは合成しません。設定ファイルに誤り（JSON でない、正しくない正規表現など）があれば、文書の 1 行目に規則 `config` の警告を出し、規則は適用しません。規則の警告の末尾には、`docs/order.md:12: warning: The table of kind "message" has no column "Length". [table.column]` のように規則を括弧で付けます。重要度が `info` の規則は出しません。規則の書き方は [チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson) を参照してください。
 
 文書を書き出せなかったとき（`--diff-base` で、不明なリビジョンなどで git が失敗したときも）、mermaid が描画できない図があったとき（HTML は書き出します）、`--strict` で警告があったときは終了コード 1、コマンドラインの誤り（`--diff-with` で、書き出す文書が複数・フォルダのとき、書き出す文書そのものを指定したとき、ファイルがないとき、`--no-details` を `--details`・`--diff-base`・`--diff-with` と、`--config` を `--no-config` と一緒に指定したときも）は 2 で終わります。
