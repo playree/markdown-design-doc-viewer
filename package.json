@@ -149,6 +149,16 @@
         "icon": "$(refresh)"
       },
       {
+        "command": "mdDesignDoc.setDesignDocsFolder",
+        "title": "%mdDesignDoc.setDesignDocsFolder.title%",
+        "category": "%category%"
+      },
+      {
+        "command": "mdDesignDoc.resetDesignDocsFolder",
+        "title": "%mdDesignDoc.resetDesignDocsFolder.title%",
+        "category": "%category%"
+      },
+      {
         "command": "mdDesignDoc.showTraceOfCurrentFile",
         "title": "%mdDesignDoc.showTraceOfCurrentFile.title%",
         "category": "%category%",
@@ -206,12 +216,23 @@
     "viewsWelcome": [
       {
         "view": "mdDesignDoc.designDocs",
-        "contents": "%mdDesignDoc.designDocs.welcome%"
+        "contents": "%mdDesignDoc.designDocs.welcome%",
+        "when": "!mdDesignDoc.designDocsFolderSet"
+      },
+      {
+        "view": "mdDesignDoc.designDocs",
+        "contents": "%mdDesignDoc.designDocs.folderWelcome%",
+        "when": "mdDesignDoc.designDocsFolderSet"
       },
       {
         "view": "mdDesignDoc.traceability",
         "contents": "%mdDesignDoc.traceability.welcome%",
-        "when": "config.mdDesignDoc.traceabilityScope != currentFile"
+        "when": "config.mdDesignDoc.traceabilityScope != currentFile && !mdDesignDoc.designDocsFolderSet"
+      },
+      {
+        "view": "mdDesignDoc.traceability",
+        "contents": "%mdDesignDoc.traceability.folderWelcome%",
+        "when": "config.mdDesignDoc.traceabilityScope != currentFile && mdDesignDoc.designDocsFolderSet"
       },
       {
         "view": "mdDesignDoc.traceability",
@@ -242,6 +263,13 @@
       }
     ],
     "menus": {
+      "explorer/context": [
+        {
+          "command": "mdDesignDoc.setDesignDocsFolder",
+          "when": "explorerResourceIsFolder && workspaceFolderCount > 0",
+          "group": "2_workspace@10"
+        }
+      ],
       "editor/title": [
         {
           "command": "mdDesignDoc.openPreviewToSide",
@@ -290,6 +318,14 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "mdDesignDoc.setDesignDocsFolder",
+          "when": "false"
+        },
+        {
+          "command": "mdDesignDoc.resetDesignDocsFolder",
+          "when": "workspaceFolderCount > 0"
+        },
         {
           "command": "mdDesignDoc.openPreview",
           "when": "editorLangId == markdown"
@@ -393,6 +429,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "mdDesignDoc.resetDesignDocsFolder",
+          "when": "view == mdDesignDoc.designDocs",
+          "group": "1_folder@1"
+        },
+        {
           "command": "mdDesignDoc.showTraceOfCurrentFile",
           "when": "view == mdDesignDoc.traceability && config.mdDesignDoc.traceabilityScope != currentFile",
           "group": "navigation@0"
@@ -469,6 +510,12 @@
           "type": "boolean",
           "default": false,
           "description": "%mdDesignDoc.showDetails.description%"
+        },
+        "mdDesignDoc.designDocsFolder": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "%mdDesignDoc.designDocsFolder.description%"
         },
         "mdDesignDoc.traceabilityScope": {
           "type": "string",

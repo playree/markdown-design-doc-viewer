@@ -7,8 +7,8 @@ import * as vscode from 'vscode';
 import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
 import { createMarkdown } from '../markdown/render';
 import { traceSummary, type TraceSummary } from '../markdown/traceability';
+import { designDocsSearchGlob, MARKDOWN_GLOB, normalizeDesignDocsFolder, relativeToFolder } from './designDocsFolder';
 
-const MARKDOWN_GLOB = '**/*.{md,markdown}';
 /** The changes of the files are gathered for this long before the list is read again. */
 const CHANGE_DELAY_MS = 300;
 /** How many files are read at once. */
@@ -16,7 +16,10 @@ const READ_BATCH = 64;
 
 export interface DesignDoc extends Omit<DocumentInfo, 'designDoc'> {
   uri: vscode.Uri;
-  /** Path from the workspace folder, with `/` (after the name of the workspace folder in a multi-root workspace). */
+  /**
+   * Path from the folder of the list (`mdDesignDoc.designDocsFolder`, or the workspace folder; also for a file outside
+   * it), with `/` (after the name of the workspace folder in a multi-root workspace).
+   */
   path: string;
   /** Folder of `path` (`''` at the top). */
   folder: string;
@@ -32,12 +35,17 @@ interface MarkdownFile {
   doc?: DesignDoc;
 }
 
-/** Whether a path from a workspace folder is in node_modules or in a folder starting with a dot, as the desktop app and the command line skip them. */
+/** Whether a path from the folder of the list is in node_modules or in a folder starting with a dot, as the desktop app and the command line skip them. */
 function isSkipped(path: string): boolean {
   return path
     .split('/')
     .slice(0, -1)
     .some((name) => name === 'node_modules' || name.startsWith('.'));
+}
+
+/** The folder of a workspace folder the design documents are listed from (`''` for the whole of it). */
+export function designDocsFolder(folder: vscode.WorkspaceFolder): string {
+  return normalizeDesignDocsFolder(vscode.workspace.getConfiguration('mdDesignDoc', folder.uri).get('designDocsFolder'));
 }
 
 /** The names of the workspace folders in the paths, by their URI: numbered when two have the same name. */
@@ -60,7 +68,8 @@ export function designDocOf(
     return undefined;
   }
   const folder = vscode.workspace.getWorkspaceFolder(uri);
-  const relative = vscode.workspace.asRelativePath(uri, false);
+  const fromFolder = vscode.workspace.asRelativePath(uri, false);
+  const relative = (folder && relativeToFolder(fromFolder, designDocsFolder(folder))) ?? fromFolder;
   const path = folder && roots.size > 1 ? `${roots.get(folder.uri.toString()) ?? folder.name}/${relative}` : relative;
   const slash = path.lastIndexOf('/');
   const file = uri.path.slice(uri.path.lastIndexOf('/') + 1);
@@ -115,7 +124,7 @@ export class DesignDocIndex implements vscode.Disposable {
       vscode.workspace.onDidRenameFiles(lookAgain),
       vscode.workspace.onDidChangeWorkspaceFolders(lookAgain),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('files.exclude')) {
+        if (e.affectsConfiguration('files.exclude') || e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
           lookAgain();
         }
       }),
@@ -166,9 +175,23 @@ export class DesignDocIndex implements vscode.Disposable {
       toRead = [...this.changedFiles].flatMap((key) => files!.get(key) ?? []);
     } else {
       const generation = this.generation;
-      // The files of `files.exclude` are left out by the search.
-      const uris = await vscode.workspace.findFiles(MARKDOWN_GLOB);
-      files = new Map(uris.filter((uri) => !isSkipped(vscode.workspace.asRelativePath(uri, false))).map((uri) => [uri.toString(), { uri }]));
+      // Search from each workspace folder so `files.exclude` matches paths relative to that folder.
+      const found = await Promise.all(
+        (vscode.workspace.workspaceFolders ?? []).map(async (folder) => {
+          const base = designDocsFolder(folder);
+          const root = folder.uri.toString();
+          const uris = await vscode.workspace.findFiles(new vscode.RelativePattern(folder, designDocsSearchGlob(base)));
+          return uris.filter((uri) => {
+            // Nested workspace folders have their own search and settings.
+            if (vscode.workspace.getWorkspaceFolder(uri)?.uri.toString() !== root) {
+              return false;
+            }
+            const relative = relativeToFolder(vscode.workspace.asRelativePath(uri, false), base);
+            return relative !== undefined && !isSkipped(relative);
+          });
+        }),
+      );
+      files = new Map(found.flat().map((uri) => [uri.toString(), { uri }]));
       // Unless files were added or deleted meanwhile: they may be missing from this search, which the next read
       // (scheduled by that change) does again.
       if (generation === this.generation) {

@@ -17,6 +17,8 @@
   "Fit to window": "全体を表示",
   "Close": "閉じる",
   "Open a Markdown file to export it.": "エクスポートする Markdown ファイルを開いてください。",
+  "Choose a folder of the workspace to list the design docs from.": "設計書を一覧するワークスペースのフォルダを選んでください。",
+  "The design docs cannot be listed from the folder \"{0}\" because of the characters of its name.": "フォルダ「{0}」は、名前に使われている文字のため、設計書を一覧するフォルダにできません。",
   "Export Design Doc as HTML": "設計書を HTML にエクスポート",
   "Export Design Doc as HTML without Details": "設計書を HTML にエクスポート（詳細設計を除く）",
   "Exporting {0}...": "{0} をエクスポートしています...",
