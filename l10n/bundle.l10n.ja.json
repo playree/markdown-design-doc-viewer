@@ -35,6 +35,8 @@
   "{0} files in {1} will be overwritten.": "{1} の {0} 個のファイルを上書きします。",
   "Could not export the design docs: {0}": "設計書をエクスポートできませんでした: {0}",
   "Could not export {0} design docs: {1}": "{0} 件の設計書をエクスポートできませんでした: {1}",
+  "Could not update links in {0} exported design docs: {1}": "エクスポートした設計書 {0} 件のリンクを更新できませんでした: {1}",
+  "Could not update links in {0}: {1}": "{0} のリンクを更新できませんでした: {1}",
   "Canceled after exporting {0} of {1} design docs to {2}.": "{1} 件中 {0} 件の設計書を {2} にエクスポートしたところで中止しました。",
   "Exported {0} design docs to {1}.": "{0} 件の設計書を {1} にエクスポートしました。",
   "The preview was closed.": "プレビューが閉じられました。",

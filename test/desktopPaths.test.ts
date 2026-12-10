@@ -65,6 +65,7 @@ describe('relativeLink', () => {
     expect(relativeLink('/home/me/docs/a.html', '/home/me/docs/images/a.png')).toBe('images/a.png');
     expect(relativeLink('/home/me/out/a.html', '/home/me/docs/a.png')).toBe('../docs/a.png');
     expect(relativeLink('/a.html', '/home/a.png')).toBe('home/a.png');
+    expect(relativeLink('/home/me/docs/a.html', '/home/me/docs')).toBe('./');
   });
 
   it('uses / and escapes the names', () => {

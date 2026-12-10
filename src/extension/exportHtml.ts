@@ -1,10 +1,12 @@
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { embeddableFile, readTraceSources, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
 import { readSettings, type Comparison, type Preview, type PreviewManager, type Settings } from './previewPanel';
 import type { DesignDoc } from './designDocs';
 import { indexBody, isDesignDocSource, type IndexEntry } from '../export/exportIndex';
+import { exportLinks, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
 import { markdownLinkPaths } from '../shared/documentLinks';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { createMarkdown, type RenderEnv } from '../markdown/render';
@@ -14,12 +16,16 @@ function linkFrom(target: vscode.Uri, image: vscode.Uri): string {
   return relativeLink(target, image) ?? image.toString();
 }
 
-/** A link to `file` relative to the exported file `target`; undefined when they are not in the same file system. */
+/** A link from `target` to `file`: relative when possible, or a file URL across local drives or shares. */
 function relativeLink(target: vscode.Uri, file: vscode.Uri): string | undefined {
+  if (file.scheme === 'file' && target.scheme === 'file') {
+    const relative = path.relative(path.dirname(target.fsPath), file.fsPath);
+    return path.isAbsolute(relative) ? pathToFileURL(file.fsPath).href : relative.split(path.sep).map(encodeURIComponent).join('/') || './';
+  }
   if (file.scheme !== target.scheme || file.authority !== target.authority) {
     return undefined;
   }
-  return path.posix.relative(path.posix.dirname(target.path), file.path).split('/').map(encodeURIComponent).join('/');
+  return path.posix.relative(path.posix.dirname(target.path), file.path).split('/').map(encodeURIComponent).join('/') || './';
 }
 
 /**
@@ -196,16 +202,16 @@ export async function exportHtml(manager: PreviewManager, extensionUri: vscode.U
         const md = createMarkdown();
         const source = await readSource(uri);
         const designDocs = await linkedDesignDocs(md, uri, source);
-        const resolveLink = (linked: string): string | undefined => {
+        const links = exportLinks((linked) => {
           const file = resolveDocumentPath(uri, linked);
           return relativeLink(target, designDocs.has(linked) ? exportedNextTo(file) : file);
-        };
+        });
         const { page } = await exportDocumentPage(md, preview, uri, source, target, settings, await readAssets(extensionUri), {
           comparison,
           omitDetails,
-          resolveLink,
+          resolveLink: links.resolveLink,
         });
-        await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(page));
+        await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(links.finish(page)));
       },
     );
   } catch (error) {
@@ -301,9 +307,12 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
   }
 
   // Compared without case, as above.
-  const exported = new Map(docs.map((doc, i) => [doc.uri.toString().toLowerCase(), targets[i]]));
+  const planned = new Map(docs.map((doc, i) => [doc.uri.toString().toLowerCase(), targets[i]]));
+  const exported = new Set<vscode.Uri>();
+  const forwardLinks: { target: vscode.Uri; docPath: string; updates: ExportLinkUpdate<vscode.Uri>[] }[] = [];
   const entries: IndexEntry[] = [];
   const failed: string[] = [];
+  const linkFailures: string[] = [];
   let canceled = false;
   const settings = readSettings();
   try {
@@ -337,14 +346,26 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
           opened = shown ? opened : preview;
         }
         try {
-          // To the exported files of the documents exported together, and to the other files from the folder chosen.
-          const resolveLink = (linked: string): string | undefined => {
+          // A forward link points to its source until the linked document has been saved.
+          const links = exportLinks((linked, originalPath) => {
             const file = resolveDocumentPath(doc.uri, linked);
-            return relativeLink(target, exported.get(file.toString().toLowerCase()) ?? file);
-          };
+            const output = planned.get(file.toString().toLowerCase());
+            if (output === target || (output && exported.has(output))) {
+              return linkFrom(target, output);
+            }
+            const fallback = relativeLink(target, file) ?? originalPath;
+            return output ? { href: linkFrom(target, output), target: output, fallback } : fallback;
+          });
           const source = await readSource(doc.uri);
-          const { page, title: docTitle } = await exportDocumentPage(md, preview, doc.uri, source, target, settings, assets, { omitDetails: choice.omitDetails, resolveLink });
-          await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(page));
+          const { page, title: docTitle } = await exportDocumentPage(md, preview, doc.uri, source, target, settings, assets, {
+            omitDetails: choice.omitDetails, resolveLink: links.resolveLink,
+          });
+          const { html, updates } = links.prepare(page);
+          await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(html));
+          exported.add(target);
+          if (updates.length > 0) {
+            forwardLinks.push({ target, docPath: doc.path, updates });
+          }
           const parts = exportedPath(doc.path, base);
           entries.push({ title: docTitle, meta: doc.meta, href: linkFrom(index, target), folder: parts.slice(0, -1).join('/'), file: doc.file });
         } catch (error) {
@@ -353,6 +374,19 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
       }
       if (opened && !opened.closed) {
         opened.panel.dispose();
+      }
+      for (const { target, docPath, updates } of forwardLinks) {
+        if (updates.some((link) => exported.has(link.target))) {
+          try {
+            const page = new TextDecoder().decode(await vscode.workspace.fs.readFile(target));
+            const updated = updateExportLinks(page, updates, exported);
+            if (updated !== page) {
+              await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(updated));
+            }
+          } catch (error) {
+            linkFailures.push(`${docPath}: ${error instanceof Error ? error.message : String(error)}`);
+          }
+        }
       }
       // Without the documents that could not be exported, and none when none was.
       if (entries.length > 0) {
@@ -376,6 +410,9 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
 
   if (failed.length > 0) {
     void vscode.window.showWarningMessage(vscode.l10n.t('Could not export {0} design docs: {1}', failed.length, failed.join(', ')));
+  }
+  if (linkFailures.length > 0) {
+    void vscode.window.showWarningMessage(vscode.l10n.t('Could not update links in {0} exported design docs: {1}', linkFailures.length, linkFailures.join(', ')));
   }
   if (entries.length === 0) {
     return;

@@ -14,6 +14,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, message, open } from '@tauri-apps/plugin-dialog';
 import { renderDiff } from '../src/diff/diffRender';
 import { documentInfo, indexBody, isDesignDocSource, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
+import { exportLinks } from '../src/export/exportLinks';
 import { markdownLinkPaths } from '../src/shared/documentLinks';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
 import { formatRevisionDate, parseGitLog, type Revision } from '../src/git/gitLog';
@@ -1075,9 +1076,9 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
   // The links to other design docs lead to the files they would be exported to by default (next to them), and the
   // other local links to their files, from the folder of the exported file.
   const designDocs = await linkedDesignDocs(doc, tokens);
-  const resolveLink = (linked: string): string =>
-    designDocs.has(linked) ? exportedDocumentLink(doc.dir, target, linked) : relativeLink(target, resolveDocumentPath(doc.dir, linked));
-  const env = { t, ...renderSettings(), wireframes, traceSources, resolveLink };
+  const links = exportLinks((linked) =>
+    designDocs.has(linked) ? exportedDocumentLink(doc.dir, target, linked) : relativeLink(target, resolveDocumentPath(doc.dir, linked)));
+  const env = { t, ...renderSettings(), wireframes, traceSources, resolveLink: links.resolveLink };
   const image = (src: string): Promise<string> => exportedImage(doc.dir, src, target);
   // With the differences from the commit it is compared with, if any, as the window shows it.
   const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
@@ -1096,7 +1097,7 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
   const page = exportPage({
     lang,
     title: title || doc.name,
-    body,
+    body: links.finish(body),
     styles: [style, exportStyle],
     script,
     settings,

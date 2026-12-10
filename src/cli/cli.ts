@@ -15,6 +15,7 @@ import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
 import { writeNewDocument } from './newDocument';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
+import { exportLinks, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
@@ -158,6 +159,8 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
 
   let ok = true;
   const indexEntries: IndexEntry[] = [];
+  const exported = new Set<string>();
+  const forwardLinks: { target: string; document: string; updates: ExportLinkUpdate<string>[] }[] = [];
   // Before opening the browser: a wrong --config is a mistake of the command line.
   const rulesConfigs = new RulesConfigFiles(options.root, options.config);
   const renderer = await HeadlessRenderer.open(DIST, { lang: options.lang, chrome: options.chrome, t });
@@ -223,8 +226,16 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
           ok &&= !options.strict;
         }
         // Without the rules: their warnings are reported above, and the exported page has none.
+        const resolveLink = links(document, target);
+        const documentLinks = exportLinks((path) => {
+          const link = resolveLink(path);
+          if (typeof link !== 'string' && (link.target === target || exported.has(link.target))) {
+            return link.href;
+          }
+          return link;
+        });
         const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources,
-          resolveLink: links(document, target) };
+          resolveLink: documentLinks.resolveLink };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);
         const info = documentInfo(md, source, file, options.frontMatter);
@@ -250,8 +261,13 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         }
         const title = renderedTitle || file;
         const page = exportPage({ lang: options.lang, title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+        const saved = documentLinks.prepare(page);
         mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, page);
+        writeFileSync(target, saved.html);
+        exported.add(target);
+        if (saved.updates.length > 0) {
+          forwardLinks.push({ target, document, updates: saved.updates });
+        }
         console.log(`${display(document)} -> ${display(target)}`);
         if (index !== undefined && (info.designDoc || !options.indexDesignDocs)) {
           const folder = relative(dirname(index), dirname(target)).split(sep).join('/');
@@ -265,6 +281,21 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     }
   } finally {
     await renderer.close();
+  }
+
+  for (const { target, document, updates } of forwardLinks) {
+    if (updates.some((link) => exported.has(link.target))) {
+      try {
+        const page = readFileSync(target, 'utf8');
+        const updated = updateExportLinks(page, updates, exported);
+        if (updated !== page) {
+          writeFileSync(target, updated);
+        }
+      } catch (error) {
+        report('error', document, t('Could not update links in {0}: {1}', display(target), error instanceof Error ? error.message : String(error)));
+        ok = false;
+      }
+    }
   }
 
   // The documents that could not be exported are left out, and the index too when none was.

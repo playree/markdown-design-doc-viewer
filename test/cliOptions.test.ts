@@ -323,14 +323,14 @@ describe('linkResolver', () => {
 
   it('leads to the exported files of the documents exported together', () => {
     const fromLogin = links(documents[0], targets[0]);
-    expect(fromLogin('api/order.md')).toBe('api/order.html');
-    expect(fromLogin('../top.md')).toBe('../top.html');
-    expect(fromLogin('login.md')).toBe('login.html');
-    expect(links(documents[1], targets[1])('../login.md')).toBe('../login.html');
+    expect(fromLogin('api/order.md')).toEqual({ target: targets[1], href: 'api/order.html', fallback: '../../repo/docs/api/order.md' });
+    expect(fromLogin('../top.md')).toMatchObject({ href: '../top.html' });
+    expect(fromLogin('login.md')).toMatchObject({ href: 'login.html' });
+    expect(links(documents[1], targets[1])('../login.md')).toMatchObject({ href: '../login.html' });
   });
 
   it('resolves a leading / from the root, as the images', () => {
-    expect(links(documents[2], targets[2])('/docs/api/order.md')).toBe('docs/api/order.html');
+    expect(links(documents[2], targets[2])('/docs/api/order.md')).toMatchObject({ href: 'docs/api/order.html' });
   });
 
   it('leads to the other files from the output folder', () => {
@@ -341,8 +341,26 @@ describe('linkResolver', () => {
   it('leaves the other files where they are without an output folder', () => {
     const nextTo = documents.map((document) => outputPath(document, undefined, root));
     const fromLogin = linkResolver(documents, nextTo, root)(documents[0], nextTo[0]);
-    expect(fromLogin('../top.md')).toBe('../top.html');
+    expect(fromLogin('../top.md')).toMatchObject({ href: '../top.html', fallback: '../top.md' });
     expect(fromLogin('./files/spec.pdf')).toBe('files/spec.pdf');
+    expect(fromLogin('./')).toBe('./');
+  });
+
+  it.skipIf(process.platform === 'win32')('finds the exported document through either name of a symlinked folder', () => {
+    const site = mkdtempSync(join(tmpdir(), 'mddv-export-links-'));
+    try {
+      mkdirSync(join(site, 'sub'));
+      writeFileSync(join(site, 'sub', 'b.md'), '# B');
+      writeFileSync(join(site, 'a.md'), '# A');
+      symlinkSync(join(site, 'sub'), join(site, 'alias'), 'dir');
+      const sources = collectDocuments([site]);
+      const outputs = sources.map((file) => outputPath(file, join(site, 'out'), site));
+      const fromA = linkResolver(sources, outputs, site)(join(site, 'a.md'), join(site, 'out', 'a.html'));
+      expect(fromA('alias/b.md')).toMatchObject({ href: 'alias/b.html', fallback: '../alias/b.md' });
+      expect(fromA('sub/b.md')).toMatchObject({ href: 'alias/b.html', fallback: '../sub/b.md' });
+    } finally {
+      rmSync(site, { recursive: true, force: true });
+    }
   });
 });
 

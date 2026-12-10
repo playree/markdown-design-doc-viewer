@@ -6,6 +6,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 - The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.
 - **File** > **Export as HTML...** rewrites the Markdown links to other design docs to the HTML files they would be exported to by default (next to them), and the other Markdown links to local files to lead to them from the HTML file, and an exported file opened at a heading (`order.html#register-order`) scrolls to it. See [Usage](../docs/desktop.md#usage).
+- Local links work when the HTML is saved on another Windows drive.
 
 ## 0.5.0
 

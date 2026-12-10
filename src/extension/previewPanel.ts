@@ -171,13 +171,16 @@ export class PreviewManager implements vscode.Disposable {
     );
   }
 
-  show(uri: vscode.Uri, column: vscode.ViewColumn): Preview {
-    const existing = [...(this.previews.get(uri.toString()) ?? [])].find((p) => p.kind === 'panel');
+  show(uri: vscode.Uri, column: vscode.ViewColumn, { reuseCustomEditor = false, preserveFocus = true } = {}): Preview {
+    const previews = [...(this.previews.get(uri.toString()) ?? [])];
+    const existing = reuseCustomEditor
+      ? previews.find((p) => p.panel.viewColumn === column) ?? previews[0]
+      : previews.find((p) => p.kind === 'panel');
     if (existing) {
       existing.panel.reveal(column);
       return existing;
     }
-    const panel = vscode.window.createWebviewPanel(PREVIEW_VIEW_TYPE, '', { viewColumn: column, preserveFocus: true }, {
+    const panel = vscode.window.createWebviewPanel(PREVIEW_VIEW_TYPE, '', { viewColumn: column, preserveFocus }, {
       enableScripts: true,
       retainContextWhenHidden: true,
       enableFindWidget: true,
@@ -232,7 +235,7 @@ export class PreviewManager implements vscode.Disposable {
       settings: () => this.settings,
       // A custom editor occupies the document's tab, so the source opens beside it.
       revealLine: (line) => this.revealLine(uri, line, kind === 'editor' ? vscode.ViewColumn.Beside : vscode.ViewColumn.One),
-      show: (document, column) => this.show(document, column),
+      show: (document, column) => this.show(document, column, { reuseCustomEditor: true, preserveFocus: false }),
     });
     let set = this.previews.get(key);
     if (!set) {
@@ -365,7 +368,7 @@ export class Preview {
         this.onMessage(message).catch((error: unknown) => console.error('Could not handle a message of the preview', error));
       }),
       panel.onDidChangeViewState(() => {
-        if (panel.visible && this.outdated) {
+        if (panel.visible && (this.outdated || this.pendingReveal)) {
           this.refresh();
         }
       }),
@@ -555,7 +558,8 @@ export class Preview {
 
   /** Posts an update, unless the webview has it already (e.g. after a change undone, or a setting of another extension). */
   private postUpdate(message: Extract<ToWebview, { type: 'update' }>): void {
-    if (!this.ready || this.disposed) {
+    // Revealing a background tab takes effect asynchronously; keep the scroll request until it is visible.
+    if (!this.ready || this.disposed || (this.pendingReveal && !this.panel.visible)) {
       return;
     }
     const { html, headingId, fragment, ...others } = message;

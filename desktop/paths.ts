@@ -101,7 +101,7 @@ export function relativeLink(from: string, to: string): string {
   while (common < dir.length && common < target.parts.length && same(dir[common], target.parts[common])) {
     common++;
   }
-  return [...dir.slice(common).map(() => '..'), ...target.parts.slice(common).map(encodeURIComponent)].join('/');
+  return [...dir.slice(common).map(() => '..'), ...target.parts.slice(common).map(encodeURIComponent)].join('/') || './';
 }
 
 /**

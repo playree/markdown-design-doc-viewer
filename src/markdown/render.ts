@@ -26,11 +26,11 @@ export type RenderEnv = Env & {
   resolveResource?: (src: string) => string;
   /**
    * Rewrites the Markdown links to local files (`localLink`: a path relative to the document, such as `other.md#heading`
-   * or `spec.pdf`) for an exported file: given the path linked to (decoded, without its query and fragment), returns the
-   * link from the exported file, such as that to the exported file of another document, to which the query and fragment
-   * of the link are added. Undefined leaves the link as it is. Links written in HTML are left as they are.
+   * or `spec.pdf`) for an exported file. The resolver receives the decoded path and its original URL spelling, both
+   * without the query and fragment that are appended to the result. Undefined leaves the link as it is. Links written
+   * in HTML are left as they are.
    */
-  resolveLink?: (path: string) => string | undefined;
+  resolveLink?: (path: string, originalPath: string) => string | undefined;
   /** Translates the texts the preview adds (warnings, marks). English by default. */
   t?: Translate;
   /** false hides the YAML front matter instead of showing it as a table. */
@@ -312,17 +312,22 @@ function resourceLinks(md: MarkdownIt): void {
   md.renderer.rules.link_open = (tokens, idx, options, env: RenderEnv | undefined, self) => {
     const token = tokens[idx];
     const href = token.attrGet('href');
-    const link = href !== null && env?.resolveLink ? localLink(String(href)) : undefined;
-    const target = link && env!.resolveLink!(link.path);
+    const resolve = env?.resolveLink;
+    const originalHref = href === null ? '' : String(href);
+    const link = resolve && localLink(originalHref);
+    if (!link) {
+      return defaultLinkOpen(tokens, idx, options, env, self);
+    }
+    const target = resolve(link.path, originalHref.slice(0, originalHref.length - link.suffix.length));
     if (target === undefined) {
       return defaultLinkOpen(tokens, idx, options, env, self);
     }
-    token.attrSet('href', target + link!.suffix);
+    token.attrSet('href', target + link.suffix);
     try {
       return defaultLinkOpen(tokens, idx, options, env, self);
     } finally {
       // A table option can render the same inline content in two cells.
-      token.attrSet('href', String(href));
+      token.attrSet('href', originalHref);
     }
   };
   const defaultImage = md.renderer.rules.image!;
