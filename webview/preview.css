@@ -1219,8 +1219,8 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 /* Open. :focus-visible, not :focus-within, so that the list closes when the mouse leaves after a click. */
 .seqnotes-toc:is(:hover, :has(:focus-visible)) {
   width: max-content;
-  min-width: 160px;
-  max-width: min(320px, 60vw);
+  min-width: min(200px, 70vw);
+  max-width: min(420px, 70vw);
   padding: 6px;
   border-color: var(--vscode-editorWidget-border, var(--seqnotes-border));
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
@@ -1272,10 +1272,10 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 .seqnotes-toc-mark {
   --seqnotes-toc-mark: var(--vscode-charts-blue, #3794ff);
   flex: none;
-  padding: 0 4px;
+  padding: 0 5px;
   border: 1px solid var(--seqnotes-toc-mark);
   border-radius: 3px;
-  font-size: 10px;
+  font-size: 11px;
   line-height: 1.4;
 }
 .seqnotes-toc-mark[data-mark="todo"] { --seqnotes-toc-mark: var(--vscode-charts-yellow, #cca700); }
@@ -1298,7 +1298,7 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   flex-wrap: wrap;
   min-width: 0;
   max-width: 100%;
-  gap: 3px;
+  gap: 4px;
 }
 
 /* ---------------------------------------------------------------- Differences from a revision (diff.ts) */
