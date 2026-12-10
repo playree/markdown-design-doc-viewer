@@ -2,6 +2,10 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
+## Unreleased
+
+- The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.
+
 ## 0.5.0
 
 - Updated Mermaid to 12.4.1 for grid layout and fixes for rendering hangs with certain nested containers.
