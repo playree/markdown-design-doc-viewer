@@ -15,7 +15,8 @@ import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
 import { writeNewDocument } from './newDocument';
 import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
-import { exportLinks, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
+import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
+import { replaceLocalExport } from '../export/replaceLocalExport';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
@@ -229,10 +230,11 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         const resolveLink = links(document, target);
         const documentLinks = exportLinks((path) => {
           const link = resolveLink(path);
-          if (typeof link !== 'string' && (link.target === target || exported.has(link.target))) {
-            return link.href;
+          if (typeof link === 'string') {
+            return link;
           }
-          return link;
+          const available = link.destinations.find((destination) => destination.target === target || exported.has(destination.target));
+          return available && available === link.destinations[0] ? available.href : { ...link, fallback: available?.href ?? link.fallback };
         });
         const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources,
           resolveLink: documentLinks.resolveLink };
@@ -284,12 +286,12 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
   }
 
   for (const { target, document, updates } of forwardLinks) {
-    if (updates.some((link) => exported.has(link.target))) {
+    if (hasExportLinkUpdates(updates, exported)) {
       try {
         const page = readFileSync(target, 'utf8');
         const updated = updateExportLinks(page, updates, exported);
         if (updated !== page) {
-          writeFileSync(target, updated);
+          await replaceLocalExport(target, updated);
         }
       } catch (error) {
         report('error', document, t('Could not update links in {0}: {1}', display(target), error instanceof Error ? error.message : String(error)));

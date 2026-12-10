@@ -56,7 +56,7 @@ describe('renderForExport', () => {
   });
 
   it('updates only the Markdown links to documents that were saved in the batch', async () => {
-    const links = exportLinks((path) => ({ target: path, fallback: `../src/${path}`, href: path.replace('.md', '.html') }));
+    const links = exportLinks((path) => ({ fallback: `../src/${path}`, destinations: [{ target: path, href: path.replace('.md', '.html') }] }));
     const source = '設計書 [saved](b.md?view=1#overview) [missing](c.md) <a href="../src/b.md">raw</a> [saved again](b.md)';
     const { html } = await renderForExport(md, source, { resolveLink: links.resolveLink }, async (path) => path);
     const saved = links.prepare(html);
@@ -66,6 +66,15 @@ describe('renderForExport', () => {
     expect(updated).toContain('<a href="b.html">saved again</a>');
     const edited = saved.html.replace('b.md?view=1', 'a.md?view=1');
     expect(updateExportLinks(edited, saved.updates, new Set(['b.md']))).toContain('<a href="../src/a.md?view=1#overview">saved</a>');
+  });
+
+  it('chooses the first saved HTML destination when a document has multiple output paths', async () => {
+    const destinations = [{ target: 'alias.html', href: 'alias.html' }, { target: 'actual.html', href: 'actual.html' }];
+    const links = exportLinks(() => ({ fallback: 'document.md', destinations }));
+    const { html } = await renderForExport(md, '[design](document.md#overview)', { resolveLink: links.resolveLink }, async (path) => path);
+    const saved = links.prepare(html);
+    expect(updateExportLinks(saved.html, saved.updates, new Set(['actual.html']))).toContain('href="actual.html#overview"');
+    expect(updateExportLinks(saved.html, saved.updates, new Set(['alias.html', 'actual.html']))).toContain('href="alias.html#overview"');
   });
 
   it('resolves the local images and leaves the external ones', async () => {

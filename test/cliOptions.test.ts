@@ -323,14 +323,14 @@ describe('linkResolver', () => {
 
   it('leads to the exported files of the documents exported together', () => {
     const fromLogin = links(documents[0], targets[0]);
-    expect(fromLogin('api/order.md')).toEqual({ target: targets[1], href: 'api/order.html', fallback: '../../repo/docs/api/order.md' });
-    expect(fromLogin('../top.md')).toMatchObject({ href: '../top.html' });
-    expect(fromLogin('login.md')).toMatchObject({ href: 'login.html' });
-    expect(links(documents[1], targets[1])('../login.md')).toMatchObject({ href: '../login.html' });
+    expect(fromLogin('api/order.md')).toEqual({ destinations: [{ target: targets[1], href: 'api/order.html' }], fallback: '../../repo/docs/api/order.md' });
+    expect(fromLogin('../top.md')).toMatchObject({ destinations: [{ href: '../top.html' }] });
+    expect(fromLogin('login.md')).toMatchObject({ destinations: [{ href: 'login.html' }] });
+    expect(links(documents[1], targets[1])('../login.md')).toMatchObject({ destinations: [{ href: '../login.html' }] });
   });
 
   it('resolves a leading / from the root, as the images', () => {
-    expect(links(documents[2], targets[2])('/docs/api/order.md')).toMatchObject({ href: 'docs/api/order.html' });
+    expect(links(documents[2], targets[2])('/docs/api/order.md')).toMatchObject({ destinations: [{ href: 'docs/api/order.html' }] });
   });
 
   it('leads to the other files from the output folder', () => {
@@ -341,7 +341,7 @@ describe('linkResolver', () => {
   it('leaves the other files where they are without an output folder', () => {
     const nextTo = documents.map((document) => outputPath(document, undefined, root));
     const fromLogin = linkResolver(documents, nextTo, root)(documents[0], nextTo[0]);
-    expect(fromLogin('../top.md')).toMatchObject({ href: '../top.html', fallback: '../top.md' });
+    expect(fromLogin('../top.md')).toMatchObject({ destinations: [{ href: '../top.html' }], fallback: '../top.md' });
     expect(fromLogin('./files/spec.pdf')).toBe('files/spec.pdf');
     expect(fromLogin('./')).toBe('./');
   });
@@ -356,8 +356,15 @@ describe('linkResolver', () => {
       const sources = collectDocuments([site]);
       const outputs = sources.map((file) => outputPath(file, join(site, 'out'), site));
       const fromA = linkResolver(sources, outputs, site)(join(site, 'a.md'), join(site, 'out', 'a.html'));
-      expect(fromA('alias/b.md')).toMatchObject({ href: 'alias/b.html', fallback: '../alias/b.md' });
-      expect(fromA('sub/b.md')).toMatchObject({ href: 'alias/b.html', fallback: '../sub/b.md' });
+      expect(fromA('alias/b.md')).toMatchObject({ destinations: [{ href: 'alias/b.html' }], fallback: '../alias/b.md' });
+      expect(fromA('sub/b.md')).toMatchObject({ destinations: [{ href: 'alias/b.html' }], fallback: '../sub/b.md' });
+
+      symlinkSync(join(site, 'sub'), join(site, 'third'), 'dir');
+      const explicit = ['alias/b.md', 'sub/b.md', 'a.md'].map((file) => join(site, file));
+      const explicitOutputs = explicit.map((file) => outputPath(file, join(site, 'out'), site));
+      const fromExplicit = linkResolver(explicit, explicitOutputs, site)(explicit[2], explicitOutputs[2]);
+      expect(fromExplicit('third/b.md')).toMatchObject({ destinations: [{ href: 'alias/b.html' }, { href: 'sub/b.html' }] });
+      expect(fromExplicit('sub/b.md')).toMatchObject({ destinations: [{ href: 'sub/b.html' }, { href: 'alias/b.html' }] });
     } finally {
       rmSync(site, { recursive: true, force: true });
     }

@@ -656,21 +656,32 @@ export function indexPath(outDir: string): string {
 export function linkResolver(documents: string[], targets: string[], root: string):
   (document: string, target: string) => (path: string) => string | PendingExportLink<string> {
   const key = (path: string): string => (process.platform === 'win32' || process.platform === 'darwin' ? path.toLowerCase() : path);
-  const exported = new Map(documents.map((document, i) => [key(resolve(document)), targets[i]]));
-  const byRealPath = new Map<string, string>();
+  const exported = new Map<string, { output: string; real: string | undefined }>();
+  const byRealPath = new Map<string, string[]>();
   for (const [i, document] of documents.entries()) {
     const real = realLinkPath(document);
-    if (real !== undefined && !byRealPath.has(real)) {
-      byRealPath.set(real, targets[i]);
+    const output = targets[i];
+    exported.set(key(resolve(document)), { output, real });
+    if (real !== undefined) {
+      const outputs = byRealPath.get(real);
+      if (outputs) {
+        outputs.push(output);
+      } else {
+        byRealPath.set(real, [output]);
+      }
     }
   }
   return (document, target) => (path) => {
     const file = path.startsWith('/') ? join(resolve(root), path) : resolve(dirname(document), path);
     const exact = exported.get(key(file));
-    const real = exact === undefined ? realLinkPath(file) : undefined;
-    const output = exact ?? (real === undefined ? undefined : byRealPath.get(real));
+    const real = exact ? exact.real : realLinkPath(file);
+    const aliases = real === undefined ? [] : byRealPath.get(real) ?? [];
+    const outputs = exact ? [exact.output, ...aliases.filter((output) => output !== exact.output)] : aliases;
     const fallback = fileHref(dirname(target), file);
-    return output === undefined ? fallback : { target: output, href: fileHref(dirname(target), output), fallback };
+    return outputs.length === 0 ? fallback : {
+      destinations: outputs.map((output) => ({ target: output, href: fileHref(dirname(target), output) })),
+      fallback,
+    };
   };
 }
 

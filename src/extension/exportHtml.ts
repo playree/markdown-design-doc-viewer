@@ -1,4 +1,5 @@
 import * as path from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
 import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
@@ -6,7 +7,8 @@ import { embeddableFile, readTraceSources, readWireframes, realEmbeddableFolders
 import { readSettings, type Comparison, type Preview, type PreviewManager, type Settings } from './previewPanel';
 import type { DesignDoc } from './designDocs';
 import { indexBody, isDesignDocSource, type IndexEntry } from '../export/exportIndex';
-import { exportLinks, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
+import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
+import { replaceLocalExport } from '../export/replaceLocalExport';
 import { markdownLinkPaths } from '../shared/documentLinks';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { createMarkdown, type RenderEnv } from '../markdown/render';
@@ -245,6 +247,41 @@ async function exists(uri: vscode.Uri): Promise<boolean> {
   }
 }
 
+/** Replaces a saved page via a temporary file so a write failure leaves the original intact. */
+async function replaceExport(target: vscode.Uri, html: string): Promise<void> {
+  if (target.scheme === 'file') {
+    return replaceLocalExport(target.fsPath, html);
+  }
+  const id = randomUUID();
+  const temporary = vscode.Uri.joinPath(target, '..', `.mddv-export-${id}.html`);
+  const backup = vscode.Uri.joinPath(target, '..', `.mddv-export-${id}.backup.html`);
+  try {
+    await vscode.workspace.fs.writeFile(temporary, new TextEncoder().encode(html));
+    const stat = await vscode.workspace.fs.stat(target);
+    if (!(stat.type & vscode.FileType.File)) {
+      throw vscode.FileSystemError.FileIsADirectory(target);
+    }
+    if (stat.permissions === vscode.FilePermission.Readonly) {
+      throw vscode.FileSystemError.NoPermissions(target);
+    }
+    // An overwriting rename through the VS Code file service can delete the destination before moving the source.
+    await vscode.workspace.fs.rename(target, backup);
+    try {
+      await vscode.workspace.fs.rename(temporary, target);
+    } catch (error) {
+      try {
+        await vscode.workspace.fs.rename(backup, target);
+      } catch {
+        throw new Error(vscode.l10n.t('The previous export is saved at {0}. {1}', backup.path, error instanceof Error ? error.message : String(error)));
+      }
+      throw error;
+    }
+    await vscode.workspace.fs.delete(backup);
+  } finally {
+    await Promise.resolve(vscode.workspace.fs.delete(temporary)).catch(() => undefined);
+  }
+}
+
 /**
  * Exports design docs (those of the "Design Docs" view, or of one of its folders, `base`) to a folder chosen, in the same
  * folders as in the list, with a list of them (`index.html`), as the command line does with `--out-dir` and `--index`.
@@ -354,7 +391,7 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
               return linkFrom(target, output);
             }
             const fallback = relativeLink(target, file) ?? originalPath;
-            return output ? { href: linkFrom(target, output), target: output, fallback } : fallback;
+            return output ? { destinations: [{ href: linkFrom(target, output), target: output }], fallback } : fallback;
           });
           const source = await readSource(doc.uri);
           const { page, title: docTitle } = await exportDocumentPage(md, preview, doc.uri, source, target, settings, assets, {
@@ -376,12 +413,12 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
         opened.panel.dispose();
       }
       for (const { target, docPath, updates } of forwardLinks) {
-        if (updates.some((link) => exported.has(link.target))) {
+        if (hasExportLinkUpdates(updates, exported)) {
           try {
             const page = new TextDecoder().decode(await vscode.workspace.fs.readFile(target));
             const updated = updateExportLinks(page, updates, exported);
             if (updated !== page) {
-              await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(updated));
+              await replaceExport(target, updated);
             }
           } catch (error) {
             linkFailures.push(`${docPath}: ${error instanceof Error ? error.message : String(error)}`);

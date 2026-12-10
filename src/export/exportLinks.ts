@@ -1,18 +1,16 @@
 import { escapeHtml, type RenderEnv } from '../markdown/render';
 import { SCHEME_RE } from '../shared/documentLinks';
 
-/** A link that will point to `href` only if `target` is saved. */
+/** A link that will use the first destination that was saved. */
 export interface PendingExportLink<T> {
-  target: T;
-  href: string;
+  destinations: { target: T; href: string }[];
   fallback: string;
 }
 
 export interface ExportLinkUpdate<T> {
   offset: number;
   from: string;
-  to: string;
-  target: T;
+  destinations: { target: T; to: string }[];
 }
 
 /** Defers the Markdown link destinations until after the webview has sanitized the HTML. */
@@ -36,10 +34,14 @@ export function exportLinks<T = never>(resolve: (path: string, originalPath: str
         return match;
       }
       const from = hrefPrefix(typeof link === 'string' ? link : link.fallback);
-      if (typeof link !== 'string' && link.href !== link.fallback) {
+      if (typeof link !== 'string') {
         const suffixStart = offset + match.length;
         const suffix = html.slice(suffixStart, html.indexOf('"', suffixStart) + 1);
-        updates.push({ offset: offset + delta, from: from + suffix, to: hrefPrefix(link.href) + suffix, target: link.target });
+        updates.push({
+          offset: offset + delta,
+          from: from + suffix,
+          destinations: link.destinations.map(({ target, href }) => ({ target, to: hrefPrefix(href) + suffix })),
+        });
       }
       delta += from.length - match.length;
       return from;
@@ -53,7 +55,8 @@ export function exportLinks<T = never>(resolve: (path: string, originalPath: str
         return `${prefix}${index}`;
       }
       const link = resolve(path, originalPath);
-      if (link === undefined || (typeof link === 'string' ? !isLocalHref(link) : !isLocalHref(link.href) || !isLocalHref(link.fallback))) {
+      if (link === undefined || (typeof link === 'string' ? !isLocalHref(link)
+        : !isLocalHref(link.fallback) || link.destinations.some(({ href }) => !isLocalHref(href)))) {
         return undefined;
       }
       const next = links.length;
@@ -71,12 +74,21 @@ export function updateExportLinks<T>(html: string, updates: readonly ExportLinkU
   const parts: string[] = [];
   let from = 0;
   for (const update of updates) {
-    if (saved.has(update.target) && html.startsWith(update.from, update.offset)) {
-      parts.push(html.slice(from, update.offset), update.to);
+    const destination = update.destinations.find(({ target }) => saved.has(target));
+    if (destination && destination.to !== update.from && html.startsWith(update.from, update.offset)) {
+      parts.push(html.slice(from, update.offset), destination.to);
       from = update.offset + update.from.length;
     }
   }
   return parts.length > 0 ? parts.join('') + html.slice(from) : html;
+}
+
+/** Whether a saved page has any link destinations that became available. */
+export function hasExportLinkUpdates<T>(updates: readonly ExportLinkUpdate<T>[], saved: ReadonlySet<T>): boolean {
+  return updates.some(({ from, destinations }) => {
+    const destination = destinations.find(({ target }) => saved.has(target));
+    return destination !== undefined && destination.to !== from;
+  });
 }
 
 /** A generated path or file URL. The webview sanitizes the rest of the document as usual. */
