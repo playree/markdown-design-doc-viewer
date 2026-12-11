@@ -2,7 +2,7 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
-## Unreleased
+## 0.5.1
 
 - The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.
 - **File** > **Export as HTML...** rewrites the Markdown links to other design docs to the HTML files they would be exported to by default (next to them), and the other Markdown links to local files to lead to them from the HTML file, and an exported file opened at a heading (`order.html#register-order`) scrolls to it. See [Usage](../docs/desktop.md#usage).
