@@ -67,7 +67,7 @@ viewer.destroy();
 | `documentId` | | Tells the documents apart: when it changes, the viewer shows another document, from its top. While it stays the same, an update keeps the scrolling, as when the document is edited. |
 | `baseUrl` | | The URL of the document folder, absolute or relative to the embedding page. Image paths are resolved from it. When `readFile` is omitted, wireframes are fetched from it, along with source ledgers in the document folder or its subfolders. Ledger requests disallow redirects. |
 | `readFile` | `fetch` from `baseUrl` | `(path) => Promise<string \| undefined>` reads wireframes (HTML and stylesheets) and source ledgers. Wireframe paths are decoded and relative to the document (or to the root with a leading `/`). Ledger paths are literal and relative to the document. Return undefined for disallowed or unreadable paths. A supplied callback handles all reads, including when it returns undefined. Wireframes are cached while `readFile`, `baseUrl` and `documentId` stay the same, with failed reads retried. Source ledgers are read again each time the document renders. |
-| `config` | | The [rules of the team](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) the document is checked with: the contents of a `.mdddrc.json`, as an object or as its JSON text. The viewer does not look for the file. What breaks the rules is shown with the other warnings above the document (not the rules whose severity is `info`), and the errors of the rules themselves on its first line (rule `config`). Parsed again when it changes (an object by its identity). `exportHtml` does not take it: exported pages show no warnings. |
+| `config` | | The [rules of the team](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.md) the document is checked with: the contents of a `.mdddrc.json`, as an object or as its JSON text. The viewer does not look for the file. What breaks the rules is shown with the other warnings above the document (not the rules whose severity is `info`), and the errors of the rules themselves on its first line (rule `config`). Parsed again when it changes (an object by its identity). `exportHtml` does not take it: exported pages show no warnings. |
 | `resolveResource` | resolved from `baseUrl` | `(src) => string`: the URL of an image `src` of the document. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the viewer. Only read when the viewer is created. |
 | `theme` | `'auto'` | `'light'`, `'dark'`, or those of the system (`'auto'`). |
@@ -194,7 +194,7 @@ The modules can be imported on a server (Next.js, for instance): they use the do
 
 ## Writing linked documents
 
-A diagram is linked to the headings after it with `%% @link-headings` in the diagram; arrows and nodes are matched with the headings by their text, or with `%% @ref`. See [Writing linked documents](https://github.com/playree/markdown-design-doc-viewer#writing-linked-documents) for the syntax, and [Wireframes](https://github.com/playree/markdown-design-doc-viewer#wireframes) for screens.
+A diagram is linked to the headings after it with `%% @link-headings` in the diagram; arrows and nodes are matched with the headings by their text, or with `%% @ref`. See [Linking diagrams and headings](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/diagrams.md) for the syntax, and [Wireframes](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.md) for screens.
 
 ## Agent Skill
 

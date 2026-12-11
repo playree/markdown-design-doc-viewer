@@ -73,13 +73,13 @@ md-design-doc export docs -o site
 
 一緒に書き出す文書どうしの Markdown のリンク（`[注文](order.md#注文を登録)`）は、書き出したファイル（`order.html#注文を登録`）を指すように書き換えます。そのほかのローカルのファイル（ほかの文書や `spec.pdf` など）への Markdown のリンクは、`--out-dir` に書き出しても使えるよう、HTML のフォルダからそのファイルを指すように書き換えます。リンクのパスは文書のフォルダから（先頭が `/` なら画像と同じく `--root` から）たどります。HTML で書いたリンクはそのままにします。書き出したファイルを見出し付き（`order.html#注文を登録`）で開くと、その見出しへ移動します。
 
-各文書に最も近い `.mdddrc.json` のチームの規則でも検査します。文書のフォルダから上へ `--root` までたどって（`--root` の外の文書は自分のフォルダだけ）、実パスで判定します。使うのはその 1 つだけで、上のフォルダの設定とは合成しません。設定ファイルに誤り（JSON でない、正しくない正規表現など）があれば、文書の 1 行目に規則 `config` の警告を出し、規則は適用しません。規則の警告の末尾には、`docs/order.md:12: warning: The table of kind "message" has no column "Length". [table.column]` のように規則を括弧で付けます。重要度が `info` の規則は出しません。規則の書き方は [チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson) を参照してください。
+各文書に最も近い `.mdddrc.json` のチームの規則でも検査します。文書のフォルダから上へ `--root` までたどって（`--root` の外の文書は自分のフォルダだけ）、実パスで判定します。使うのはその 1 つだけで、上のフォルダの設定とは合成しません。設定ファイルに誤り（JSON でない、正しくない正規表現など）があれば、文書の 1 行目に規則 `config` の警告を出し、規則は適用しません。規則の警告の末尾には、`docs/order.md:12: warning: The table of kind "message" has no column "Length". [table.column]` のように規則を括弧で付けます。重要度が `info` の規則は出しません。規則の書き方は [チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.ja.md) を参照してください。
 
 文書を書き出せなかったとき（`--diff-base` で、不明なリビジョンなどで git が失敗したときも）、mermaid が描画できない図があったとき（HTML は書き出します）、`--strict` で警告があったときは終了コード 1、コマンドラインの誤り（`--diff-with` で、書き出す文書が複数・フォルダのとき、書き出す文書そのものを指定したとき、ファイルがないとき、`--no-details` を `--details`・`--diff-base`・`--diff-with` と、`--config` を `--no-config` と一緒に指定したときも）は 2 で終わります。
 
 ## トレーサビリティの集計
 
-`trace` は、一つ以上の Markdown ファイルやフォルダを読み、入力全体を一つのレポートにまとめます。[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#トレーサビリティ)の `trace:` コメントと `[!TODO]`・`[!OMIT]` を読み取ります。Chrome は不要です。
+`trace` は、一つ以上の Markdown ファイルやフォルダを読み、入力全体を一つのレポートにまとめます。[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.ja.md)の `trace:` コメントと `[!TODO]`・`[!OMIT]` を読み取ります。Chrome は不要です。
 
 ```sh
 md-design-doc trace docs design/checkout.md --root . > trace-report.md
@@ -98,7 +98,7 @@ md-design-doc trace docs --format json > trace-report.json
 
 ## 規則から設計書を作る
 
-`new` は、[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#チームの規則mdddrcjson)（`.mdddrc.json`）のスキーマから、規則が与える値で新しい設計書を書き出します。規則が与えない値と、書いた設計書がなお規則に反する箇所（すべての値が与えられていても、`enum` にない `default` など）は警告します。Chrome は不要です。
+`new` は、[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.ja.md)（`.mdddrc.json`）のスキーマから、規則が与える値で新しい設計書を書き出します。規則が与えない値と、書いた設計書がなお規則に反する箇所（すべての値が与えられていても、`enum` にない `default` など）は警告します。Chrome は不要です。
 
 ```sh
 md-design-doc new docs/order.md --schema "Basic design"
@@ -121,7 +121,7 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 
 ## 画面を撮る
 
-`capture` は、動いている Web アプリ（開発サーバなど。`file:` の URL も使えます）の画面を[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#ワイヤーフレーム)の HTML ファイルに書き出します。ヘッドレス Chrome で表示したとおりのページを（スクリプトで描画するシングルページアプリも）、スクリプトを除き、効いているスタイルとともに書き出すので、プレビューでブラウザと同じように表示できます。画像と使っているフォントも埋め込むので、ファイル 1 つで表示できます（`file:` のページでは、ローカルのファイルはそのフォルダかカレントフォルダのものだけを埋め込みます）。
+`capture` は、動いている Web アプリ（開発サーバなど。`file:` の URL も使えます）の画面を[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.ja.md)の HTML ファイルに書き出します。ヘッドレス Chrome で表示したとおりのページを（スクリプトで描画するシングルページアプリも）、スクリプトを除き、効いているスタイルとともに書き出すので、プレビューでブラウザと同じように表示できます。画像と使っているフォントも埋め込むので、ファイル 1 つで表示できます（`file:` のページでは、ローカルのファイルはそのフォルダかカレントフォルダのものだけを埋め込みます）。
 
 ```sh
 md-design-doc capture http://localhost:5173/signin -o docs/screens/signin.html --width 375
@@ -197,7 +197,7 @@ md-design-doc capture http://localhost:5173/signin -o docs/screens/signin.html -
 
 ## 書き方
 
-図の中に `%% @link-headings` を書くと、その図が後ろの見出しと紐付きます。矢印・ノードと見出しは文言で、または `%% @ref` で対応付けます。記法は [書き方](https://github.com/playree/markdown-design-doc-viewer/blob/main/README.ja.md#書き方) を、AI アシスタントにこの形式で書かせるには [AI 向けの記法ガイド](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/ai-authoring-guide.ja.md) を参照してください。ガイドとこのコマンドの使い方は Agent Skill の [markdown-design-doc-skill.zip](https://github.com/playree/markdown-design-doc-viewer/releases/latest/download/markdown-design-doc-skill.zip) にもしてあります。
+図の中に `%% @link-headings` を書くと、その図が後ろの見出しと紐付きます。矢印・ノードと見出しは文言で、または `%% @ref` で対応付けます。記法は [図と見出しの紐付け](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/diagrams.ja.md) を、AI アシスタントにこの形式で書かせるには [AI 向けの記法ガイド](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/ai-authoring-guide.ja.md) を参照してください。ガイドとこのコマンドの使い方は Agent Skill の [markdown-design-doc-skill.zip](https://github.com/playree/markdown-design-doc-viewer/releases/latest/download/markdown-design-doc-skill.zip) にもしてあります。
 
 エディタとプレビューを同期させながら書くには、[VS Code 拡張](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer)を使ってください。
 

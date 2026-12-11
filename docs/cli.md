@@ -73,13 +73,13 @@ Folders are searched for `*.md` and `*.markdown` files, including their subfolde
 
 The Markdown links of the documents to one another (`[Order](order.md#register-order)`) lead to their exported files (`order.html#register-order`), and their other Markdown links to local files (such as other documents or `spec.pdf`) lead to those files from the folder of the HTML file, so that they still work with `--out-dir`. Their paths are relative to the folder of the document (or with a leading `/` to `--root`, as the images). Links written in HTML are left as they are. An exported file opened at a heading (`order.html#register-order`) scrolls to it.
 
-The rules of the team in the `.mdddrc.json` nearest to each document are checked too: the one in its folder, or in a folder above it up to `--root` (only in its folder for a document outside `--root`), compared by their real paths. Only that one applies, not merged with those above it, and when it has errors (not JSON, a regular expression that is wrong…), they are reported on the first line of the document (rule `config`) and no rule applies. The warnings of the rules end with their rule in brackets, e.g. `docs/order.md:12: warning: The table of kind "message" has no column "Length". [table.column]`; those whose severity is `info` are not reported. See [Team rules](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) for the rules.
+The rules of the team in the `.mdddrc.json` nearest to each document are checked too: the one in its folder, or in a folder above it up to `--root` (only in its folder for a document outside `--root`), compared by their real paths. Only that one applies, not merged with those above it, and when it has errors (not JSON, a regular expression that is wrong…), they are reported on the first line of the document (rule `config`) and no rule applies. The warnings of the rules end with their rule in brackets, e.g. `docs/order.md:12: warning: The table of kind "message" has no column "Length". [table.column]`; those whose severity is `info` are not reported. See [Team rules](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.md) for the rules.
 
 The exit status is 1 when a document could not be exported (also when git fails with `--diff-base`, e.g. for an unknown revision) or has a diagram mermaid cannot render (its HTML is written anyway), or with `--strict` a warning, and 2 for a wrong command line (also for `--diff-with` with more than one file or a folder to export, with the file to export itself or with a file that does not exist, for `--no-details` with `--details`, `--diff-base` or `--diff-with`, and for `--config` with `--no-config`).
 
 ## Traceability reports
 
-`trace` reads one or more Markdown files or folders and writes one report for the whole input. It uses the `trace:` comments and `[!TODO]` and `[!OMIT]` alerts from [Traceability](https://github.com/playree/markdown-design-doc-viewer#traceability). Chrome is unnecessary.
+`trace` reads one or more Markdown files or folders and writes one report for the whole input. It uses the `trace:` comments and `[!TODO]` and `[!OMIT]` alerts from [Traceability](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.md). Chrome is unnecessary.
 
 ```sh
 md-design-doc trace docs design/checkout.md --root . > trace-report.md
@@ -98,7 +98,7 @@ md-design-doc trace docs --format json > trace-report.json
 
 ## Creating a document from the rules
 
-`new` writes a new design document from a schema of the [team rules](https://github.com/playree/markdown-design-doc-viewer#team-rules-mdddrcjson) (`.mdddrc.json`), with the values the rules give. What they do not give, and what the document written still breaks of them (even with all its values given, a `default` not in its `enum` for example), is warned of. Chrome is unnecessary.
+`new` writes a new design document from a schema of the [team rules](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.md) (`.mdddrc.json`), with the values the rules give. What they do not give, and what the document written still breaks of them (even with all its values given, a `default` not in its `enum` for example), is warned of. Chrome is unnecessary.
 
 ```sh
 md-design-doc new docs/order.md --schema "Basic design"
@@ -121,7 +121,7 @@ md-design-doc new docs/order.md --config rules/.mdddrc.json
 
 ## Capturing screens
 
-`capture` writes a screen of a running web app (on its development server, for example; a `file:` URL works too) as the HTML file of a [wireframe](https://github.com/playree/markdown-design-doc-viewer#wireframes): the page as it is shown in headless Chrome, also when its scripts draw it (a single-page app), without its scripts and with the styles that apply to it, so that the preview shows it as in a browser. Its images and the fonts it uses are embedded, so the file stands alone (for a `file:` page, only local files in its folder or the current folder).
+`capture` writes a screen of a running web app (on its development server, for example; a `file:` URL works too) as the HTML file of a [wireframe](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.md): the page as it is shown in headless Chrome, also when its scripts draw it (a single-page app), without its scripts and with the styles that apply to it, so that the preview shows it as in a browser. Its images and the fonts it uses are embedded, so the file stands alone (for a `file:` page, only local files in its folder or the current folder).
 
 ```sh
 md-design-doc capture http://localhost:5173/signin -o docs/screens/signin.html --width 375
@@ -197,7 +197,7 @@ To show the changes since the last release with `--diff-base`, check out the his
 
 ## Writing linked documents
 
-A diagram is linked to the headings after it with `%% @link-headings` in the diagram; arrows and nodes are matched with the headings by their text, or with `%% @ref`. See [Writing linked documents](https://github.com/playree/markdown-design-doc-viewer#writing-linked-documents) for the syntax, and the [authoring guide for AI](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/ai-authoring-guide.md) to have an AI assistant write documents in this format. The guide and the usage of this command are also packaged as an Agent Skill: [markdown-design-doc-skill.zip](https://github.com/playree/markdown-design-doc-viewer/releases/latest/download/markdown-design-doc-skill.zip).
+A diagram is linked to the headings after it with `%% @link-headings` in the diagram; arrows and nodes are matched with the headings by their text, or with `%% @ref`. See [Linking diagrams and headings](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/diagrams.md) for the syntax, and the [authoring guide for AI](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/ai-authoring-guide.md) to have an AI assistant write documents in this format. The guide and the usage of this command are also packaged as an Agent Skill: [markdown-design-doc-skill.zip](https://github.com/playree/markdown-design-doc-viewer/releases/latest/download/markdown-design-doc-skill.zip).
 
 To preview the documents while writing them, with the editor and the preview in sync, use the [VS Code extension](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer).
 
