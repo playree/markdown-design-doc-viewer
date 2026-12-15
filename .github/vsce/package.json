@@ -1,0 +1,8 @@
+{
+  "name": "marketplace-publish",
+  "private": true,
+  "description": "release.yml の marketplace-publish ジョブが VS Code Marketplace への公開に使う vsce（npm ci --ignore-scripts で入れる）",
+  "dependencies": {
+    "@vscode/vsce": "4.1.1"
+  }
+}
