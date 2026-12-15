@@ -2,6 +2,10 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- Updated the CLI's Playwright dependency to 1.66.0, which uses Chromium 160 when installed through Playwright. This affects HTML export and wireframe capture.
+
 ## 1.6.2
 
 - The design doc list, the **Design Docs** view and the **Traceability** view can list only the documents of one folder, such as `docs/design`, with their folders from it: choose **List Design Docs from This Folder** in the context menu of the folder in the Explorer, or set `mdDesignDoc.designDocsFolder`. See [Design doc list](README.md#design-doc-list).
