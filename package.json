@@ -643,20 +643,20 @@
     "prepublishOnly": "node -e \"console.error('The npm package is published from .work/npm: pnpm npm:package, then npm publish .work/npm.'); process.exit(1)\""
   },
   "dependencies": {
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.66.0"
   },
   "devDependencies": {
     "@tauri-apps/api": "^2.12.0",
     "@tauri-apps/cli": "^2.12.0",
     "@tauri-apps/plugin-dialog": "^2.8.0",
     "@types/js-yaml": "^4.0.9",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.20.8",
     "@types/pngjs": "^6.0.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@types/vscode": "~1.100.0",
     "@vscode/vsce": "^4.1.1",
-    "diff": "^8.0.4",
+    "diff": "^9.0.0",
     "dompurify": "^3.5.1",
     "esbuild": "^0.28.2",
     "gifenc": "^1.0.3",
@@ -666,13 +666,13 @@
     "markdown-it-footnote": "^4.0.0",
     "mermaid": "^12.4.1",
     "pngjs": "^7.0.0",
-    "re2js": "^2.10.0",
+    "re2js": "^2.11.0",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2",
-    "yazl": "^2.5.1"
+    "yazl": "^3.3.1"
   },
-  "packageManager": "pnpm@12.26.0"
+  "packageManager": "pnpm@12.29.0"
 }
