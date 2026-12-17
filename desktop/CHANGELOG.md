@@ -2,6 +2,10 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
+## Unreleased
+
+- Updated Mermaid to 13.0.0, a rewrite of Mermaid. The diagrams look different: **Diagram Look** chooses a theme of Mermaid, as Mermaid 13 has no `look` any more: `neo`, the default, draws with Mermaid's new default theme (rounder shapes with shadows, and a color for each participant of a sequence diagram), and `classic` with the colors and flat shapes of Mermaid 12. Labels are drawn as SVG text: `<br/>`, `<b>`, `<i>` and the like still work, but other HTML tags in labels are shown as text, and Font Awesome icons (`fa:fa-car`) and `config: look:` in the front matter of a diagram no longer work. See [CHANGELOG.md](../CHANGELOG.md).
+
 ## 0.5.1
 
 - The marks of the headings in the table of contents (TODO, OMIT, change) are in larger text, and the open table of contents is wider, so that long headings are cut less often.

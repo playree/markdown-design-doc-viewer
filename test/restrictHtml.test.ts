@@ -62,7 +62,6 @@ describe('restrictClass', () => {
     ['seqnotes-toc', ''],
     ['seqnotes-diff-bar', ''],
     ['seqnotes-footnote-popup', ''],
-    ['seqnotes-mermaid-scratch', ''],
     ['seqnotes-viewer seqnotes-embedded', ''],
     ['seqnotes-viewer-root', ''],
     ['seqnotes-pair fixed seqnotes-toc', 'seqnotes-pair'],

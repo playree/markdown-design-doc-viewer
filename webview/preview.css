@@ -631,20 +631,6 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 /* ---------------------------------------------------------------- Diagrams */
 
 .seqnotes-mermaid { margin: 1em 0; }
-/*
- * Where mermaid lays out and measures a diagram while it renders it (renderDiagrams in preview.ts), out of sight:
- * hidden, not `display: none`, so that it can measure, and as wide as the window like the body it uses by default.
- */
-.seqnotes-mermaid-scratch {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 0;
-  overflow: hidden;
-  visibility: hidden;
-  pointer-events: none;
-}
 .seqnotes-diagram { position: relative; }
 .seqnotes-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
 
@@ -854,10 +840,16 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
   stroke: var(--seqnotes-accent) !important;
   stroke-width: 3px !important;
 }
+/* The arrowheads, drawn as shapes in the group of the message: filled, not made thicker. */
+.seqnotes-msg.arrowhead.seqnotes-active {
+  fill: var(--seqnotes-accent) !important;
+  stroke-width: 1px !important;
+}
 
 /*
  * Notes of sequence diagrams that label a place (webview/noteJumps.ts): a badge, or the condition of a block section in
- * bold; and the notes that jump to a label, like links. mermaid's own styles use ids, hence !important.
+ * bold; and the notes that jump to a label, like links. Over the colors mermaid writes as attributes or styles, hence
+ * !important.
  */
 .seqnotes-note.seqnotes-anchor > rect {
   fill: var(--seqnotes-accent) !important;
@@ -929,19 +921,16 @@ text.seqnotes-flash { animation: seqnotes-text-flash 1.2s ease-out; }
 .seqnotes-jump-back:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 1px; }
 
 /*
- * Nodes (of flowcharts, ER diagrams and state diagrams): the outline of the shape, not what is inside the label,
- * and of an ER entity its name, not the rows of its attributes. mermaid's own styles use ids, hence !important.
+ * Nodes (of flowcharts, ER diagrams and state diagrams): the outline of the shape, and of an ER entity its name, not the
+ * rows of its attributes and the lines between them. Over the colors mermaid writes as attributes, hence !important.
  * Labels are not made bold: they are sized to their text, so a bold one would be wrapped again or cut.
  */
-.seqnotes-node.seqnotes-linked .nodeLabel:not([class*="attribute-"] *) { text-decoration: underline dotted; }
-.seqnotes-node.seqnotes-active :is(rect, polygon, circle, ellipse, path, polyline):not(.label *, .divider *, [class^="row-rect"] *) {
+.seqnotes-node.seqnotes-linked text:not([class^="attribute-"]) { text-decoration: underline dotted; }
+.seqnotes-node.seqnotes-active :is(rect, polygon, circle, ellipse, path, polyline):not(.divider, [class^="row-rect"] *) {
   stroke: var(--seqnotes-accent) !important;
   stroke-width: 3px !important;
 }
-.seqnotes-node.seqnotes-active .nodeLabel:not([class*="attribute-"] *) {
-  color: var(--seqnotes-accent) !important;
-}
-.seqnotes-node.seqnotes-active text { fill: var(--seqnotes-accent) !important; }
+.seqnotes-node.seqnotes-active text:not([class^="attribute-"]) { fill: var(--seqnotes-accent) !important; }
 
 /*
  * Wireframes (webview/wireframe.ts): the page of the HTML in a frame, and over it a box for each part, with its number.
@@ -1129,7 +1118,7 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
 
 /* Arrows / nodes without a step, and steps at the level of the linked ones without an arrow / node. */
 .messageText.seqnotes-unlinked:not(.seqnotes-current) { opacity: 0.55; }
-.seqnotes-node.seqnotes-unlinked:not(.seqnotes-current) .label { opacity: 0.55; }
+.seqnotes-node.seqnotes-unlinked:not(.seqnotes-current) text { opacity: 0.55; }
 .seqnotes-unlinked:is(h1, h2, h3, h4, h5, h6)::after,
 .seqnotes-unlinked > td[data-seqnotes-mark]::after {
   content: attr(data-seqnotes-mark);
@@ -1149,9 +1138,9 @@ tr.seqnotes-row.seqnotes-active > td:first-child { box-shadow: inset 3px 0 0 var
   box-shadow: -10px 0 0 -7px var(--seqnotes-current);
 }
 .messageText.seqnotes-current { font-weight: bold; text-decoration: underline; }
-.seqnotes-msg.seqnotes-current:not(.seqnotes-hit, .messageText) { stroke-width: 3px !important; }
-.seqnotes-node.seqnotes-current :is(rect, polygon, circle, ellipse, path, polyline):not(.label *, .divider *, [class^="row-rect"] *) { stroke-width: 3px !important; }
-.seqnotes-node.seqnotes-current .nodeLabel:not([class*="attribute-"] *) { text-decoration: underline; }
+.seqnotes-msg.seqnotes-current:not(.seqnotes-hit, .messageText, .arrowhead) { stroke-width: 3px !important; }
+.seqnotes-node.seqnotes-current :is(rect, polygon, circle, ellipse, path, polyline):not(.divider, [class^="row-rect"] *) { stroke-width: 3px !important; }
+.seqnotes-node.seqnotes-current text:not([class^="attribute-"]) { text-decoration: underline; }
 
 /* ---------------------------------------------------------------- Table of contents */
 

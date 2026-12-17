@@ -6,6 +6,7 @@
 import type { DiagramMeta } from '../src/markdown/render';
 import { compactLabel as compact, normalizeLabel } from '../src/diagrams/sequence';
 import { endsDrag, isSideBySide, scrollColumnTo, type Active } from './linking';
+import { textLines, textX, textY } from './svgText';
 import type { ScrollHost } from './viewerContext';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -26,9 +27,9 @@ function textWidth(text: string, fontSize: number): number {
   return em * fontSize;
 }
 
-/** The font size of a text of mermaid's SVG, in px (from its style, as mermaid writes it). */
+/** The font size of a text of mermaid's SVG, in px: from its style, or the attribute of the text or of a group around it. */
 function fontSize(text: Element): number {
-  const size = parseFloat((text as SVGElement).style?.fontSize ?? '') || parseFloat(text.getAttribute('font-size') ?? '');
+  const size = parseFloat((text as SVGElement).style?.fontSize ?? '') || parseFloat(text.closest('[font-size]')?.getAttribute('font-size') ?? '');
   return Number.isFinite(size) && size > 0 ? size : 14;
 }
 
@@ -39,8 +40,8 @@ const BADGE_FONT_SCALE = 1.3;
 
 /**
  * Shrinks the box of a note that only labels a place to a badge around its text, at the same center, and makes the text
- * of one line larger when it still fits (centered in the box: mermaid puts the line `1em` below its top, which a larger
- * text would lower).
+ * of one line larger when it still fits (centered in the box: mermaid puts its baseline at a fixed place below its top,
+ * which a larger text would lower).
  */
 function makeBadge(group: Element): void {
   const rect = group.querySelector(':scope > rect');
@@ -48,6 +49,7 @@ function makeBadge(group: Element): void {
   if (!rect || texts.length === 0) {
     return;
   }
+  const lines = texts.map((t) => ({ text: t, lines: textLines(t) }));
   const height = num(rect, 'height');
   const width = num(rect, 'width');
   if (!(height > 0)) {
@@ -55,7 +57,7 @@ function makeBadge(group: Element): void {
   }
   // Not larger when it would not fit in the box (a long label named with `%% @anchor`).
   const larger = (t: SVGTextElement): number => textWidth(t.textContent ?? '', fontSize(t) * BADGE_FONT_SCALE) + height * 0.5;
-  if (texts.length === 1 && larger(texts[0]) <= width) {
+  if (texts.length === 1 && lines[0].lines.length === 1 && larger(texts[0]) <= width) {
     const [text] = texts;
     text.style.fontSize = `${fontSize(text) * BADGE_FONT_SCALE}px`;
     text.setAttribute('y', String(num(rect, 'y') + height / 2));
@@ -67,7 +69,7 @@ function makeBadge(group: Element): void {
       tspan.removeAttribute('y');
     }
   }
-  const textW = Math.max(...texts.map((t) => textWidth(t.textContent ?? '', fontSize(t))));
+  const textW = Math.max(...lines.flatMap(({ text, lines }) => lines.map((line) => textWidth(line, fontSize(text)))));
   const badge = Math.max(height, textW + height * 0.5);
   if (!(badge < width)) {
     return;
@@ -87,10 +89,13 @@ interface BlockBox {
   dividers: number[];
 }
 
+/** The lines of a block: those of its frame, and those between its sections (in the group of each section). */
+const BLOCK_LINES = ':scope > line.loopLine, :scope > g.loopSection > line.loopLine';
+
 function blockBoxes(svg: SVGSVGElement): BlockBox[] {
   const boxes: BlockBox[] = [];
-  for (const group of Array.from(svg.querySelectorAll('g[data-et="control-structure"]'))) {
-    const lines = Array.from(group.querySelectorAll(':scope > line.loopLine')).map((l) => ({
+  for (const group of Array.from(svg.querySelectorAll('g.fragment'))) {
+    const lines = Array.from(group.querySelectorAll(BLOCK_LINES)).map((l) => ({
       x1: num(l, 'x1'),
       y1: num(l, 'y1'),
       x2: num(l, 'x2'),
@@ -117,7 +122,7 @@ function placeOf(el: Element): { x: number; y: number } {
   if (rect) {
     return { x: num(rect, 'x') + num(rect, 'width') / 2, y: num(rect, 'y') };
   }
-  return { x: num(el, 'x'), y: num(el, 'y') };
+  return { x: textX(el), y: textY(el) };
 }
 
 /**
@@ -146,25 +151,17 @@ function focusable(el: Element, label: string): void {
 
 /**
  * The conditions of the sections of the blocks: the texts of the lines of each, in the order of the source (from the top).
- * mermaid draws each line of a condition as a text of its own, and breaks a long word with a hyphen (`-`) at the end of
- * the line, so the condition is compared as joined with and without those hyphens (`compactLabel`).
+ * A condition of several lines is compared as joined with and without a hyphen (`-`) at the end of its lines, as a long
+ * word may be broken there (`compactLabel`).
  */
 function conditionTexts(svg: SVGSVGElement): { els: Element[]; texts: string[]; y: number }[] {
   const conditions: { els: Element[]; texts: string[]; y: number }[] = [];
-  for (const group of Array.from(svg.querySelectorAll('g[data-et="control-structure"]'))) {
-    const dividers = Array.from(group.querySelectorAll(':scope > line.loopLine'))
-      .filter((l) => l.getAttribute('y1') === l.getAttribute('y2'))
-      .map((l) => num(l, 'y1'));
-    // The condition of the first section (`loopText`), then those of the others (`sectionTitle`) by the line above them.
-    const sections = new Map<number, Element[]>();
-    for (const text of Array.from(group.querySelectorAll(':scope > text.loopText, :scope > text.sectionTitle'))) {
-      const key = text.matches('.loopText') ? -Infinity : Math.max(-Infinity, ...dividers.filter((d) => d <= num(text, 'y')));
-      sections.set(key, [...(sections.get(key) ?? []), text]);
-    }
-    for (const els of sections.values()) {
-      const lines = els.map((el) => el.textContent ?? '');
+  for (const group of Array.from(svg.querySelectorAll('g.fragment'))) {
+    // The condition of the first section (`loopText`), then those of the others (`sectionTitle`, in their groups).
+    for (const text of Array.from(group.querySelectorAll(':scope > text.loopText, :scope > g.loopSection > text.sectionTitle'))) {
+      const lines = textLines(text);
       const unbroken = lines.map((line, i) => (i < lines.length - 1 ? line.replace(/-$/, '') : line));
-      conditions.push({ els, texts: [compact(lines.join('')), compact(unbroken.join(''))], y: Math.min(...els.map((el) => num(el, 'y'))) });
+      conditions.push({ els: [text], texts: [compact(lines.join('')), compact(unbroken.join(''))], y: textY(text) });
     }
   }
   return conditions.sort((a, b) => a.y - b.y);
@@ -182,7 +179,7 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
   }
   // For the notes of the other diagrams that jump to its labels.
   svg.setAttribute('data-seqnotes-diagram', String(meta.id));
-  const groups = Array.from(svg.querySelectorAll('g[data-et="note"]'));
+  const groups = Array.from(svg.querySelectorAll('g.notes > g'));
   let assigned: ((typeof notes)[number] | undefined)[];
   if (groups.length === notes.length) {
     assigned = notes;
@@ -190,7 +187,7 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
     // The parser and mermaid disagree on the notes: match their texts instead.
     const unused = [...notes];
     assigned = groups.map((group) => {
-      const text = compact(Array.from(group.querySelectorAll('text'), (t) => t.textContent ?? '').join(''));
+      const text = compact(Array.from(group.querySelectorAll('text'), (t) => textLines(t).join('')).join(''));
       const i = unused.findIndex((n) => compact(n.text) === text);
       return i >= 0 ? unused.splice(i, 1)[0] : undefined;
     });
@@ -359,7 +356,7 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
     const button = document.createElement('button');
     button.type = 'button';
     button.className = 'seqnotes-jump-back';
-    const text = normalizeLabel(Array.from(from.querySelectorAll('text'), (t) => t.textContent ?? '').join(' '));
+    const text = normalizeLabel(Array.from(from.querySelectorAll('text')).flatMap(textLines).join(' '));
     button.textContent = `↩ ${text.length > 24 ? `${text.slice(0, 23)}…` : text}`;
     button.title = svg.getAttribute('data-seqnotes-back-title') ?? '';
     button.addEventListener('click', (e) => {

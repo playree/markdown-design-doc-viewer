@@ -185,7 +185,7 @@
   "Theme": "テーマ",
   "The colors of the preview. The exported HTML is always light.": "プレビューの配色。HTML エクスポートは常にライトです。",
   "Diagram Look": "図の見た目",
-  "neo: rounder shapes, with shadows on flowchart nodes. classic: flat, without shadows.": "neo: 角が丸く、フローチャートのノードに影が付きます。classic: 平坦で、影は付きません。",
+  "neo: rounder shapes, with shadows. classic: flat, as in mermaid 12 and earlier.": "neo: 角が丸く、影が付きます。classic: mermaid 12 以前と同じ平坦な見た目です。",
   "Side-by-Side Width (px)": "横並びにする幅 (px)",
   "Shows the diagrams beside their step descriptions when the preview is at least this wide.": "プレビューの幅がこれ以上のとき、図と処理概要を横に並べます。",
   "Arrow Label Width": "矢印のラベルの幅",

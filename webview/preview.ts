@@ -27,6 +27,7 @@ import type { ViewerContext } from './viewerContext';
 import { annotateNotes, setupNoteJumps } from './noteJumps';
 import { sanitizeRestricted } from './restrictHtml';
 import { linkTarget, mountWireframe, PreparedPages, unwatchWireframes, watchWireframe, watchWireframes } from './wireframe';
+import { textLines } from './svgText';
 
 const CURRENT = 'seqnotes-current';
 const HEADING_RE = /^H([1-6])$/;
@@ -164,11 +165,11 @@ export function createPreview(ctx: ViewerContext): Preview {
   const diagramSources = new WeakMap<Element, string>();
 
   /**
-   * mermaid settings for `diagramLook`: nothing for `neo`, which mermaid uses by default for most diagrams.
-   * A top-level `look` is taken before those per-diagram defaults.
+   * The mermaid theme of `diagramLook`: the look of a diagram comes with its theme since mermaid 13. `neo` is mermaid's
+   * default theme (with shadows), `classic` the flat theme mermaid 12 had by default.
    */
-  function lookConfig(look: DiagramLook): MermaidConfig {
-    return look === 'neo' ? {} : { look };
+  function themeOf(look: DiagramLook, dark: boolean): MermaidConfig['theme'] {
+    return look === 'neo' ? (dark ? 'dark' : 'default') : dark ? 'classic-dark' : 'classic';
   }
 
   /**
@@ -185,34 +186,19 @@ export function createPreview(ctx: ViewerContext): Preview {
     mermaid.initialize({
       startOnLoad: false,
       securityLevel: 'strict',
-      theme: dark ? 'dark' : 'default',
+      theme: themeOf(look, dark),
       fontFamily,
-      ...lookConfig(look),
+      // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
+      // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
+      output: { cssVariables: false },
     });
-
-    // Where mermaid lays out and measures each diagram, out of sight: by default it does that in an element it adds
-    // to the end of the body, where a half-drawn diagram shows for a moment at the top left of the page.
-    const scratch = document.createElement('div');
-    scratch.className = 'seqnotes-mermaid-scratch';
-    el.append(scratch);
-    try {
-      // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
-      await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, scratch, cache, isCurrent);
-    } finally {
-      scratch.remove();
-    }
+    // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
+    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent);
     return cache;
   }
 
-  /** Renders the mermaid blocks of `container` with `scratch` for mermaid's work, and puts the SVGs it used in `cache`. */
-  async function renderBlocks(
-    container: HTMLElement,
-    idPrefix: string,
-    settings: string,
-    scratch: HTMLElement,
-    cache: Map<string, string>,
-    isCurrent: () => boolean,
-  ): Promise<void> {
+  /** Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. */
+  async function renderBlocks(container: HTMLElement, idPrefix: string, settings: string, cache: Map<string, string>, isCurrent: () => boolean): Promise<void> {
     const blocks = Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-mermaid'));
     for (const [i, block] of blocks.entries()) {
       if (!isCurrent()) {
@@ -226,7 +212,7 @@ export function createPreview(ctx: ViewerContext): Preview {
       try {
         // A cached SVG carries the element ids of its first render, so reuse it only once per document.
         const cached = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
-        const svg = cached ?? (await mermaid.render(id, source, scratch)).svg;
+        const svg = cached ?? (await mermaid.render(id, source)).svg;
         cache.set(key, svg);
         const holder = document.createElement('div');
         holder.className = 'seqnotes-diagram';
@@ -316,18 +302,15 @@ export function createPreview(ctx: ViewerContext): Preview {
     return { content, cache };
   }
 
-  /** Ties the SVG elements of each message (label texts + arrow) to the parsed message data. */
+  /**
+   * Ties the SVG elements of each message (its group `g.message` holds the label, the line and the arrowheads) to the
+   * parsed message data.
+   */
   function annotateMessages(svg: SVGSVGElement, meta: DiagramMeta): void {
-    const groups: Element[][] = [];
-    let texts: Element[] = [];
-    for (const el of Array.from(svg.querySelectorAll('.messageText, [data-et="message"]'))) {
-      if (el.matches('[data-et="message"]')) {
-        groups.push([...texts, el]);
-        texts = [];
-      } else {
-        texts.push(el);
-      }
-    }
+    const groups = Array.from(svg.querySelectorAll('g.message')).flatMap((group) => {
+      const arrow = group.querySelector(':scope > :is(.messageLine0, .messageLine1)');
+      return arrow ? [{ texts: Array.from(group.querySelectorAll(':scope > text.messageText')), arrow, heads: Array.from(group.querySelectorAll(':scope > .arrowhead')) }] : [];
+    });
 
     let assigned: (DiagramMeta['messages'][number] | undefined)[];
     if (groups.length === meta.messages.length) {
@@ -337,8 +320,8 @@ export function createPreview(ctx: ViewerContext): Preview {
       // differ, as a label may be broken into lines anywhere (render.ts breaks the long ones).
       // Their labels normalized once, not for each group.
       const unused = meta.messages.map((message) => ({ message, label: normalizeLabel(message.text), compact: compactLabel(message.text) }));
-      assigned = groups.map((group) => {
-        const lines = group.slice(0, -1).map((t) => t.textContent ?? '');
+      assigned = groups.map(({ texts }) => {
+        const lines = texts.flatMap(textLines);
         const label = normalizeLabel(lines.join(' '));
         const compact = compactLabel(lines.join(''));
         let i = unused.findIndex((m) => m.label === label);
@@ -349,21 +332,21 @@ export function createPreview(ctx: ViewerContext): Preview {
       });
     }
 
-    groups.forEach((group, i) => {
+    groups.forEach(({ texts, arrow, heads }, i) => {
       const message = assigned[i];
       if (!message) {
         return;
       }
-      const arrow = group[group.length - 1];
+      // A wider line to point at, without the dashes of a reply (which would leave gaps in it).
       const hit = arrow.cloneNode(false) as Element;
-      for (const attr of ['marker-start', 'marker-end', 'style', 'class', 'data-et', 'data-id']) {
+      for (const attr of ['style', 'class', 'data-id', 'stroke-dasharray']) {
         hit.removeAttribute(attr);
       }
       hit.classList.add('seqnotes-hit');
       arrow.after(hit);
       // The element that stands for the message, e.g. to scroll to.
       arrow.classList.add('seqnotes-item');
-      for (const el of [...group, hit]) {
+      for (const el of [...texts, arrow, ...heads, hit]) {
         el.classList.add('seqnotes-msg');
         el.setAttribute('data-seqnotes-line', String(message.line));
         if (message.target) {
@@ -375,40 +358,27 @@ export function createPreview(ctx: ViewerContext): Preview {
         arrow.setAttribute('data-seqnotes-number', String(message.number));
       }
       if (message.unlinked) {
-        group.slice(0, -1).forEach((text) => text.classList.add('seqnotes-unlinked'));
+        texts.forEach((text) => text.classList.add('seqnotes-unlinked'));
       }
     });
   }
 
-  /** The node elements of each kind of diagram, and the node id in their element ids (without the svg id). */
-  const NODE_ELEMENTS: Record<Exclude<DiagramMeta['kind'], 'sequence' | 'wireframe'>, { selector: string; id: RegExp }> = {
-    flowchart: { selector: 'g.node', id: /^flowchart-(.+)-\d+$/ },
-    er: { selector: 'g.node', id: /^entity-(.+)-\d+$/ },
-    // A composite state is a cluster, not a node.
-    state: { selector: 'g.node, g.statediagram-cluster', id: /^state-(.+)-\d+$/ },
-  };
-
   /**
-   * The node id of a node element: its `data-id`, or else the middle of its element id (`<svg id>-flowchart-<node id>-<n>`).
-   * The notes of a state diagram (`state-<id>----note-<n>`) are not nodes.
+   * The node elements of each kind of diagram, by their `data-id` (the node id). The notes of a state diagram are not
+   * nodes, nor the regions of a composite state (`--`), which is a cluster.
    */
-  function diagramNodeId(svg: SVGSVGElement, el: Element, idRe: RegExp): string | undefined {
-    const dataId = el.getAttribute('data-id');
-    if (dataId !== null) {
-      return dataId;
-    }
-    const id = el.id.startsWith(`${svg.id}-`) ? el.id.slice(svg.id.length + 1) : el.id;
-    const nodeId = idRe.exec(id)?.[1];
-    return nodeId?.includes('----') ? undefined : nodeId;
-  }
+  const NODE_ELEMENTS: Record<Exclude<DiagramMeta['kind'], 'sequence' | 'wireframe'>, string> = {
+    flowchart: 'g.node[data-id]',
+    er: 'g.node[data-id]',
+    state: 'g.node[data-id]:not(.statediagram-note), g.statediagram-cluster[data-id]:not(.statediagram-region)',
+  };
 
   /** Ties the node elements of a flowchart, an ER diagram or a state diagram to the parsed node data. */
   function annotateNodes(svg: SVGSVGElement, meta: DiagramMeta): void {
-    const { selector, id: idRe } = NODE_ELEMENTS[meta.kind as keyof typeof NODE_ELEMENTS];
     const elements = new Map<string, Element>();
-    for (const el of Array.from(svg.querySelectorAll(selector))) {
-      const id = diagramNodeId(svg, el, idRe);
-      if (id !== undefined && !elements.has(id)) {
+    for (const el of Array.from(svg.querySelectorAll(NODE_ELEMENTS[meta.kind as keyof typeof NODE_ELEMENTS]))) {
+      const id = el.getAttribute('data-id')!;
+      if (!elements.has(id)) {
         elements.set(id, el);
       }
     }

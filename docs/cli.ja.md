@@ -46,7 +46,7 @@ md-design-doc export docs -o site
 | `-o`, `--out-dir <dir>` | HTML をこのフォルダに、`--root` 以下での文書と同じサブフォルダ構成で書き出す。省略時は各文書の隣に書き出す |
 | `--root <dir>` | `/` で始まる画像パスの基準のフォルダ（VS Code のワークスペースに相当）。この中と文書のフォルダの画像は埋め込み、それ以外はリンクのまま。既定はカレントフォルダ |
 | `--lang <lang>` | 文書に加える文言と紐付けの警告の言語。`en`（既定）か `ja` |
-| `--diagram-look <look>` | 図の見た目。`neo`（既定。mermaid の標準で、フローチャートのノードに影が付く）か `classic`（影のない平坦な見た目） |
+| `--diagram-look <look>` | 図の見た目。`neo`（既定。mermaid の標準で、角が丸く影が付く）か `classic`（mermaid 12 以前の平坦な見た目と配色） |
 | `--split-min-width <px>` | 図と処理概要を横並びにする最小のウィンドウ幅 (px)。既定は `1000` |
 | `--full-width` | 本文を最大 1280px の中央の列に収めない |
 | `--no-heading-numbers` | 紐付いた見出しの先頭に矢印の番号（`autonumber`）を表示しない |

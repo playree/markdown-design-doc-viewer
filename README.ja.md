@@ -374,7 +374,7 @@ import 'markdown-design-doc-viewer-embed/viewer.css';
 | `mdDesignDoc.toc` | `true` | プレビュー右端に目次を表示する（プレビューと HTML エクスポート） |
 | `mdDesignDoc.headingNumbers` | `true` | `autonumber` を使ったとき、紐付いた見出しの先頭に矢印の番号を表示する（プレビューと HTML エクスポート） |
 | `mdDesignDoc.messageWrapWidth` | `40` | シーケンス図の矢印のラベルをこの文字数（全角は 2 文字と数える）で改行し、長いラベルで図が縮小されないようにする（プレビューと HTML エクスポート）。`<br>` を書いたラベルは書いたとおりに表示する。`0` にすると改行しない |
-| `mdDesignDoc.diagramLook` | `neo` | mermaid の図の見た目。`neo`（mermaid の標準。フローチャートのノードに影が付く）または `classic`（影のない平坦な見た目）。図の front matter に `config: look:` を書いた図はその指定に従う |
+| `mdDesignDoc.diagramLook` | `neo` | mermaid の図の見た目。`neo`（mermaid の標準。角が丸く影が付く）または `classic`（mermaid 12 以前の平坦な見た目と配色）。図の front matter に `config: theme:` を書いた図はそのテーマで描く |
 | `mdDesignDoc.theme` | `auto` | プレビューの配色。`auto`（VS Code に従う）、`light`、`dark` のいずれか。プレビューのタイトルバーのボタンでも切り替えられる。HTML エクスポートは常にライト |
 | `mdDesignDoc.frontMatter` | `true` | 先頭の YAML front matter をメタ情報の表（`type: design_doc` ではヘッダ）として表示する（オフにすると表示しない） |
 | `mdDesignDoc.diagnostics` | `true` | 開いている Markdown ファイルの紐付けの警告と漏れを「問題」パネルに表示する |

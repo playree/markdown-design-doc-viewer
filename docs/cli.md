@@ -46,7 +46,7 @@ md-design-doc export docs -o site
 | `-o`, `--out-dir <dir>` | Write the HTML files to this folder, in the same subfolders as the documents under `--root`. By default, each one is written next to its document. |
 | `--root <dir>` | Folder that image paths starting with `/` are relative to (the workspace in VS Code). Images in it or in the document's folder are embedded; others stay links. Default: the current folder. |
 | `--lang <lang>` | Language of the texts added to the document and of the link warnings: `en` (default) or `ja`. |
-| `--diagram-look <look>` | Look of the diagrams: `neo` (default, mermaid's, with shadows on flowchart nodes) or `classic` (flat). |
+| `--diagram-look <look>` | Look of the diagrams: `neo` (default, mermaid's, rounder shapes with shadows) or `classic` (the flat look and colors of mermaid 12 and earlier). |
 | `--split-min-width <px>` | Minimum window width (px) for the diagrams beside their steps. Default: `1000`. |
 | `--full-width` | Do not keep the text in a centered column up to 1280px wide. |
 | `--no-heading-numbers` | Do not show the arrow numbers (`autonumber`) at the start of the linked headings. |
