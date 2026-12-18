@@ -1,0 +1,11 @@
+{
+  "name": "open-vsx-publish",
+  "private": true,
+  "description": "release.yml の open-vsx-publish ジョブが Open VSX への公開に使う ovsx（npm ci --ignore-scripts で入れる）。ovsx が依存する @vscode/vsce が minimatch ^10.2.6 を求めるが、GHSA-g3hv-75wg-m249・GHSA-c859-jr93-m5j4 のため overrides で 11.0.8 以上にする（vsce が修正版を許すようになったら外す）",
+  "dependencies": {
+    "ovsx": "1.5.0"
+  },
+  "overrides": {
+    "minimatch": "^11.0.8"
+  }
+}

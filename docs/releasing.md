@@ -1,6 +1,6 @@
 # リリース手順
 
-拡張機能（VS Code Marketplace）と CLI（npm パッケージ `markdown-design-doc-viewer`）、埋め込みのビューア（npm パッケージ `markdown-design-doc-viewer-embed`）は同じバージョン（package.json の `version`）・同じ GitHub Release（タグ `vX.Y.Z`）で出す。デスクトップアプリは別のバージョン（tauri.conf.json の `version`）・別の Release（タグ `desktop-vX.Y.Z`）で出す（後述）。
+拡張機能（VS Code Marketplace と Open VSX）と CLI（npm パッケージ `markdown-design-doc-viewer`）、埋め込みのビューア（npm パッケージ `markdown-design-doc-viewer-embed`）は同じバージョン（package.json の `version`）・同じ GitHub Release（タグ `vX.Y.Z`）で出す。デスクトップアプリは別のバージョン（tauri.conf.json の `version`）・別の Release（タグ `desktop-vX.Y.Z`）で出す（後述）。
 
 ## 拡張機能・CLI・埋め込みのビューア
 
@@ -19,8 +19,19 @@
    - Marketplace への自動公開は、GitHub Release を初めて公開する際に実行する。公開済みの `vX.Y.Z` の Release をプレリリースから安定版に変更した場合は、以下の手動アップロード手順で公開する。
    - そのバージョンが Marketplace にすでにあれば公開を飛ばす（`--skip-duplicate`）。
    - CI から公開できないときは、タグを checkout した変更のない作業ツリーで `pnpm package` を実行して .vsix を作り（例: `git worktree add --detach .work/release vX.Y.Z` → `cd .work/release` → `pnpm install --frozen-lockfile` → `pnpm package`）、Marketplace の管理画面（https://marketplace.visualstudio.com/manage/publishers/playree ）からアップロードする。
+4. 同じ Release で release.yml が同じ .vsix を Open VSX（https://open-vsx.org/ 。Cursor・Windsurf・VSCodium など、Marketplace を使えないエディタが使う）にも公開する。`open-vsx-tool` ジョブが公開用の ovsx を用意し、`open-vsx-publish` ジョブが `vsix` ジョブの .vsix とそれを受け取り、`id-token: write` だけで公開する（ビルドし直さない）。
+   - Open VSX の Trusted Publishing（`ovsx publish --trusted-publishing`）で公開する。`open-vsx-tool` は [.github/ovsx/](../.github/ovsx/package.json) の `package-lock.json` で依存まで固定した ovsx を `npm ci --ignore-scripts` で入れる。公開用の ovsx を上げるときは `.github/ovsx` で `npm install --ignore-scripts ovsx@<バージョン> --save-exact` を実行してコミットする。
+   - Marketplace・npm とは独立して進み、どれかが失敗してもほかは進む。プレリリースを飛ばす条件・公開済みのバージョンを飛ばすこと（`--skip-duplicate`）は Marketplace と同じ。
+   - CI から公開できないときは、Marketplace と同じ手順で作った .vsix を、open-vsx.org のアクセストークンで手元から公開する（`npx ovsx publish <ファイル>.vsix -p <トークン>`。トークンは https://open-vsx.org/user-settings/tokens で作る）。
 
-npm の Trusted Publisher は npmjs.com のパッケージ設定に登録する（GitHub Actions、`playree/markdown-design-doc-viewer`、ワークフロー `release.yml`）。パッケージが npm にないと登録できないので、初回だけは手元から公開してから登録した（手元から公開するときは `pnpm npm:package` → `npm publish .work/npm`）。埋め込みのビューアも同じで、初めて出すリリースでは、version を上げたコミット（main）で `pnpm npm:embed-package` → `npm publish .work/npm-embed`（プレリリースなら `--tag next` を付ける）を手元から行い、Trusted Publisher を登録してから Release を作る（`npm-embed` ジョブは既にあるバージョンを飛ばす）。Marketplace の Trusted Publishing は管理画面のパブリッシャー `playree` の Trusted Publishing に登録する（リポジトリ `playree/markdown-design-doc-viewer`、ワークフロー `release.yml`）。ワークフローのファイル名を変えると npm にも Marketplace にも公開できなくなるので、変えるなら両方の登録も直す。
+npm の Trusted Publisher は npmjs.com のパッケージ設定に登録する（GitHub Actions、`playree/markdown-design-doc-viewer`、ワークフロー `release.yml`）。パッケージが npm にないと登録できないので、初回だけは手元から公開してから登録した（手元から公開するときは `pnpm npm:package` → `npm publish .work/npm`）。埋め込みのビューアも同じで、初めて出すリリースでは、version を上げたコミット（main）で `pnpm npm:embed-package` → `npm publish .work/npm-embed`（プレリリースなら `--tag next` を付ける）を手元から行い、Trusted Publisher を登録してから Release を作る（`npm-embed` ジョブは既にあるバージョンを飛ばす）。Marketplace の Trusted Publishing は管理画面のパブリッシャー `playree` の Trusted Publishing に登録する（リポジトリ `playree/markdown-design-doc-viewer`、ワークフロー `release.yml`）。Open VSX の Trusted Publisher は open-vsx.org の Settings → Trusted Publishers で名前空間 `playree` の拡張に登録する（GitHub Actions、`playree`・`markdown-design-doc-viewer`、ワークフロー `release.yml`、環境なし）。ワークフローのファイル名を変えると npm にも Marketplace にも Open VSX にも公開できなくなるので、変えるならすべての登録も直す。
+
+Open VSX に初めて出すときは、手元から次を行ってから Trusted Publisher を登録した（拡張のバージョンが Open VSX に 1 つもないと登録できない）。
+
+1. eclipse.org のアカウントを作り（GitHub Username に open-vsx.org にログインする GitHub アカウントを入れる）、open-vsx.org に GitHub でログインして、Settings の「Log in with Eclipse」から Publisher Agreement に同意する。
+2. https://open-vsx.org/user-settings/tokens でアクセストークンを作り、名前空間を作る（`npx ovsx create-namespace playree -p <トークン>`）。名前空間の所有者の確認（verified の表示）は、Open VSX の Namespace Access の手順で別に申請する。
+3. 公開済みの最新の安定版のタグで .vsix を作り（Marketplace の手動アップロードと同じ手順）、`npx ovsx publish <ファイル>.vsix -p <トークン>` で公開する。
+4. Trusted Publisher を登録する。手元のトークンは不要になったら削除する。
 
 `publish` は npm のライフサイクルスクリプト名（`npm publish` の後に実行される）なので、スクリプトに `publish` という名前を付けないこと。
 

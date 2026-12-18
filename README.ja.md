@@ -3,6 +3,7 @@
 [![CI](https://github.com/playree/markdown-design-doc-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/playree/markdown-design-doc-viewer/actions/workflows/ci.yml)
 [![Visual Studio Marketplace Version](https://vsmarketplacebadges.dev/version/playree.markdown-design-doc-viewer.svg)](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer)
 [![Visual Studio Marketplace Installs](https://vsmarketplacebadges.dev/installs/playree.markdown-design-doc-viewer.svg)](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer)
+[![Open VSX Version](https://img.shields.io/open-vsx/v/playree/markdown-design-doc-viewer)](https://open-vsx.org/extension/playree/markdown-design-doc-viewer)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 [English](README.md) | 日本語 | [Web サイト](https://playree.github.io/markdown-design-doc-viewer/ja/)
@@ -16,7 +17,7 @@
 
 ## AI で設計書を作る（最短手順）
 
-1. [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer) から拡張機能をインストールします。
+1. [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer) から拡張機能をインストールします。Cursor・Windsurf・VSCodium など VS Code をもとにしたエディタでは [Open VSX](https://open-vsx.org/extension/playree/markdown-design-doc-viewer) からインストールします。
 2. コマンドパレットから「**Markdown 設計書ビューア: AI 向けの Agent Skill をインストール...**」を実行し、`~/.claude/skills`（Claude Code の場合）を選びます。VS Code の GitHub Copilot では不要です（拡張機能に Skill が入っています）。
 3. AI に「ログイン機能の設計書を作って」のように依頼します。できた設計書をプレビューで開くと、図と処理概要が横並びで表示されます。
 
