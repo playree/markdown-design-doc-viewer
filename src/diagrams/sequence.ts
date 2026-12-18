@@ -731,11 +731,12 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
 }
 
 /**
- * Removes the HTML formatting tags Mermaid 13 draws as styled SVG text. Use on Mermaid source labels before comparing
- * them to drawn text. Preserve literal angle-bracket text and tags written with entity codes such as `#60;b#62;`.
+ * Removes the HTML tags Mermaid 13 draws as styled SVG text or as a link (`<a href>`, whose text it draws even when it
+ * refuses the URL). Use on Mermaid source labels before comparing them to drawn text. Preserve literal angle-bracket
+ * text and tags written with entity codes such as `#60;b#62;`.
  */
 export const withoutLabelFormatting = (text: string): string =>
-  text.replace(/<\/?(?:b|strong|i|em|sub|sup|u|ins|s|strike|del)(?:\s[^<>]*)?\/?>/gi, '');
+  text.replace(/<\/?(?:a|b|strong|i|em|sub|sup|u|ins|s|strike|del)(?:\s[^<>]*)?\/?>/gi, '');
 
 /** A label without any whitespace: as mermaid draws it, which may break it into lines. */
 export const compactLabel = (text: string): string => normalizeLabel(text).replace(/\s+/g, '');

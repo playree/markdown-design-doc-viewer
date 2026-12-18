@@ -399,6 +399,17 @@ describe('parseSequence notes', () => {
     expect(withoutLabelFormatting('<strong>A</strong><i>B</i><u>C</u><ins>D</ins><s>E</s><strike>F</strike><del>G</del>')).toBe('ABCDEFG');
   });
 
+  it('compares a label with a link by its text, as mermaid draws it', () => {
+    expect(withoutLabelFormatting('Ⓐ <a href="https://example.com">Error</a> <A HREF=\'javascript:x\'>bad</A>')).toBe('Ⓐ Error bad');
+    expect(withoutLabelFormatting('<abbr>x</abbr> <a>y</a>')).toBe('<abbr>x</abbr> y');
+    const parsed = parseSequence(
+      ['sequenceDiagram', 'alt Ⓐ <a href="https://example.com">Error</a>', 'A->>B: x', 'end', 'Note over A: See <a href="https://example.com">Ⓐ</a>'].join('\n'),
+      0,
+    );
+    expect(parsed.anchors.map((a) => a.name)).toEqual(['Ⓐ']);
+    expect(parsed.notes[0].goto).toBe('Ⓐ');
+  });
+
   it('takes %% @anchor only on a section with a condition, which mermaid draws', () => {
     const parsed = parseSequence(['sequenceDiagram', 'alt x', '%% @anchor Ⓐ', 'else', 'end'].join('\n'), 0);
     expect(parsed.anchors).toEqual([]);
