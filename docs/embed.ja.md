@@ -15,7 +15,7 @@
 npm install markdown-design-doc-viewer-embed mermaid
 ```
 
-図を描く [mermaid](https://www.npmjs.com/package/mermaid)（`^12.4.1`）は peer dependency です。React の部品を使うときは React と React DOM（`^19.3.1`）も要ります。ほかに使うライブラリ（markdown-it、DOMPurify、highlight.js など）は同梱しています。
+図を描く [mermaid](https://www.npmjs.com/package/mermaid)（`^13.0.0`）は peer dependency です。React の部品を使うときは React と React DOM（`^19.3.1`）も要ります。ほかに使うライブラリ（markdown-it、DOMPurify、highlight.js など）は同梱しています。
 
 アプリのバンドラ（Vite、webpack、Next.js、esbuild など）で取り込む ES モジュールです。
 
@@ -71,7 +71,7 @@ viewer.destroy();
 | `resolveResource` | `baseUrl` から解決 | `(src) => string`: 設計書の画像の `src` の URL。 |
 | `lang` | ブラウザの言語 | `'en'` か `'ja'`: ビューアの文言の言語。ビューアを作るときだけ読みます。 |
 | `theme` | `'auto'` | `'light'`、`'dark'`、またはシステムに合わせる `'auto'`。 |
-| `diagramLook` | `'neo'` | 図の見た目。`'neo'` か `'classic'`（フラット）。 |
+| `diagramLook` | `'neo'` | 図の見た目。`'neo'`（mermaid の標準）か `'classic'`（mermaid 12 以前のフラットな見た目）。 |
 | `splitMinWidth` | `1000` | 図と処理概要を横並びにするビューアの幅（px）。 |
 | `toc` | `true` | 右側の目次。 |
 | `limitContentWidth` | `true` | 本文の幅を制限します。 |
@@ -185,7 +185,7 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 
 ## 制約
 
-- mermaid の設定はグローバルです。ページの複数のビューアは図を順番に描き、ビューアが自分の設定で mermaid を初期化します。mermaid は自分の DOMPurify にフックを足します。
+- mermaid の設定はグローバルです。ページの複数のビューアは図を順番に描き、ビューアが自分の設定で mermaid を初期化します。
 - ワイヤーフレームの `@font-face` は、Shadow DOM の中ではフォントを読み込まないので、ページに追加します（`document.adoptedStyleSheets`）。ビューアを削除しても残ります。`restrictHtml` を指定したビューアは追加しませんが、それより前に（ほかのビューアや、`restrictHtml` を指定する前に）追加されたものは削除しません。
 - 設計書の生 HTML は（Shadow DOM ではなく）ページの一部です。ページのグローバルなスタイル（`h1` などの要素や、クラス・id のセレクタ）が効き、その `id` もページの id に加わります。`restrictHtml` は、生 HTML がページのスタイルを変えたりページの要素を操作したりすることを防ぎますが、ページのスタイルが効くことは防ぎません。
 - 設計書のリンク（`<a href>` と `<area href>`。左ボタンと中ボタンのクリック）は `onOpenLink` に回します。ただし見出しへのリンク（`#見出し`）は、ビューアがスクロールし、`onOpenLink` には渡しません。フォームは送信しません。どちらも `restrictHtml` の有無によりません。

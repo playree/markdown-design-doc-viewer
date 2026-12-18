@@ -5,7 +5,7 @@ import { diagramKindName, diagramWording, groupWording, noteJumpWording, rowWord
 import { diagramTitle } from '../diagrams/diagramTitle';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/sequenceWrap';
 import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
-import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type DiagramInfo, type DiagramKind } from './linker';
+import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type DiagramInfo, type DiagramKind, type LinkedAnchor } from './linker';
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
@@ -77,11 +77,13 @@ export interface DiagramMeta {
    */
   notes?: { index: number; line: number; text: string; anchor?: string; goto?: string; gotoDiagram?: number }[];
   /**
-   * The labels, with the step of the first linked arrow after them. Those of the sections of blocks have their condition
-   * (`title`), and the number of sections before them with the same one (`occurrence`). `jumpedFrom` is true for those a
-   * note of another diagram jumps to.
+   * The labels, with the step of the first linked arrow after them. Those of block sections have their position
+   * (`section`) and condition (`title`, `occurrence` for text matching when the fragment structures differ).
+   * `jumpedFrom` is true for those a note of another diagram jumps to.
    */
-  anchors?: { name: string; title?: string; occurrence?: number; firstTarget?: string; jumpedFrom?: boolean }[];
+  anchors?: Pick<LinkedAnchor, 'name' | 'title' | 'occurrence' | 'section' | 'firstTarget' | 'jumpedFrom'>[];
+  /** The structure of the fragment blocks, for checking that their source and SVG orders agree. */
+  fragments?: DiagramInfo['fragments'];
   /** The tooltip of a note that jumps (with `{0}` for the label), and of the button that goes back. */
   jumpTitles?: { goto: string; back: string };
 }
@@ -197,7 +199,8 @@ function diagramAttributes(token: Token, env: RenderEnv | undefined): string {
     if (notes.some((n) => n.anchor !== undefined || n.goto !== undefined) || diagram.anchors?.some((a) => a.jumpedFrom)) {
       const wording = noteJumpWording(env?.t ?? formatMessage);
       meta.notes = notes.map(({ index, line, text, anchor, goto, gotoDiagram }) => ({ index, line, text, anchor, goto, gotoDiagram }));
-      meta.anchors = diagram.anchors?.map(({ name, title, occurrence, firstTarget, jumpedFrom }) => ({ name, title, occurrence, firstTarget, jumpedFrom }));
+      meta.anchors = diagram.anchors?.map(({ name, title, occurrence, section, firstTarget, jumpedFrom }) => ({ name, title, occurrence, section, firstTarget, jumpedFrom }));
+      meta.fragments = diagram.fragments;
       meta.jumpTitles = { goto: wording.gotoTitle, back: wording.backTitle };
     }
     attrs += ` data-seqnotes-meta="${escapeHtml(JSON.stringify(meta))}"`;

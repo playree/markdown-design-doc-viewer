@@ -15,7 +15,7 @@ The viewer of [Markdown Design Doc Viewer](https://github.com/playree/markdown-d
 npm install markdown-design-doc-viewer-embed mermaid
 ```
 
-[mermaid](https://www.npmjs.com/package/mermaid) (`^12.4.1`) is a peer dependency (it draws the diagrams), and so are React and React DOM (`^19.3.1`) for the React component. The other libraries it uses (markdown-it, DOMPurify, highlight.js...) are bundled in it.
+[mermaid](https://www.npmjs.com/package/mermaid) (`^13.0.0`) is a peer dependency (it draws the diagrams), and so are React and React DOM (`^19.3.1`) for the React component. The other libraries it uses (markdown-it, DOMPurify, highlight.js...) are bundled in it.
 
 It is made of ES modules for the bundler of your app (Vite, webpack, Next.js, esbuild...).
 
@@ -71,7 +71,7 @@ viewer.destroy();
 | `resolveResource` | resolved from `baseUrl` | `(src) => string`: the URL of an image `src` of the document. |
 | `lang` | that of the browser | `'en'` or `'ja'`: the language of the texts of the viewer. Only read when the viewer is created. |
 | `theme` | `'auto'` | `'light'`, `'dark'`, or those of the system (`'auto'`). |
-| `diagramLook` | `'neo'` | `'neo'` or `'classic'` (flat) diagrams. |
+| `diagramLook` | `'neo'` | `'neo'` (mermaid's default) or `'classic'` (the flat look of mermaid 12 and earlier) diagrams. |
 | `splitMinWidth` | `1000` | The width (px) of the viewer from which the diagrams and their steps are side by side. |
 | `toc` | `true` | The table of contents at the right. |
 | `limitContentWidth` | `true` | Limits the width of the document. |
@@ -185,7 +185,7 @@ The modules can be imported on a server (Next.js, for instance): they use the do
 
 ## Limitations
 
-- The configuration of mermaid is global: the viewers of a page render their diagrams one after another, and the viewer initializes mermaid with its own settings. mermaid adds hooks to its DOMPurify.
+- The configuration of mermaid is global: the viewers of a page render their diagrams one after another, and the viewer initializes mermaid with its own settings.
 - The `@font-face` rules of wireframes are added to the page (`document.adoptedStyleSheets`), since fonts are not loaded in a shadow root otherwise. They stay there after the viewer is removed. A viewer with `restrictHtml` does not add them, but does not remove those added before (by another viewer, or before `restrictHtml` was set).
 - The raw HTML of the document is part of the page (without a shadow root): the global styles of the page (on elements such as `h1`, or on classes and ids) apply to it, and its `id`s are among those of the page. `restrictHtml` keeps it from styling the page and from reaching its elements, not from being styled by the page.
 - The links of the document (`<a href>` and `<area href>`, clicked with the left or middle button) go to `onOpenLink`, except those to a heading (`#heading`), which the viewer scrolls to. Its forms are not submitted. Both with or without `restrictHtml`.

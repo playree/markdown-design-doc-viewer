@@ -52,7 +52,7 @@ const ALLOWED_CLASS_RE =
  * The classes of the viewer that the renderer does not write: those of its element and of what it shows over the page
  * (`position: fixed` in preview.css), which an element of the document would be shown as.
  */
-const OVERLAY_CLASS_RE = /^seqnotes-(?:viewer|embedded|zoom|toc|diff-bar|footnote-popup|mermaid-scratch)(?:-|$)/;
+const OVERLAY_CLASS_RE = /^seqnotes-(?:viewer|embedded|zoom|toc|diff-bar|footnote-popup)(?:-|$)/;
 
 /** The classes of `value` that the renderer writes, in their order, or '' without any. */
 export function restrictClass(value: string): string {

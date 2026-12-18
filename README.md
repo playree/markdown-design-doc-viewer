@@ -115,6 +115,7 @@ Issue a JWT valid for one hour.
 - Arrows without a linked heading are shown faded, and headings without an arrow get a "no arrow" mark. These and the warnings are also reported in the Problems panel, with quick fixes.
 - With `autonumber`, linked headings show the arrow's number. Write the headings without numbers.
 - Front matter is optional: with `type: design_doc`, it is shown as the document's header (see [Design document header](#design-document-header)).
+- The diagrams are drawn with Mermaid 13, which comes with the extension, the desktop app and the command line. A few features of earlier Mermaid versions, such as Font Awesome icons, are not drawn (see [Mermaid version](docs/diagrams.md#mermaid-version)).
 
 See [Linking diagrams and headings](docs/diagrams.md) for all the syntax and rules.
 
@@ -374,7 +375,7 @@ See [the package's README](docs/embed.md) for its options.
 | `mdDesignDoc.toc` | `true` | Show the table of contents at the right edge of the preview (preview and exported HTML). |
 | `mdDesignDoc.headingNumbers` | `true` | With `autonumber`, show the arrow's number at the start of its linked heading (preview and exported HTML). |
 | `mdDesignDoc.messageWrapWidth` | `40` | Break the labels of the arrows of the sequence diagrams into lines at this many characters (a full-width one counts as 2), so that long labels do not shrink the diagram (preview and exported HTML). A label with `<br>` is left as written. `0` does not break them. |
-| `mdDesignDoc.diagramLook` | `neo` | Look of the mermaid diagrams: `neo` (mermaid's default, with shadows on flowchart nodes) or `classic` (flat, without shadows). A diagram with `config: look:` in its front matter keeps its own. |
+| `mdDesignDoc.diagramLook` | `neo` | Look of the mermaid diagrams: `neo` (mermaid's default, rounder shapes with shadows) or `classic` (the flat look and colors of mermaid 12 and earlier). A diagram with `config: theme:` in its front matter keeps its own theme. |
 | `mdDesignDoc.theme` | `auto` | Color theme of the preview: `auto` (VS Code's), `light` or `dark`. Also switched with the button in the preview's title bar. Exported HTML is always light. |
 | `mdDesignDoc.frontMatter` | `true` | Show the YAML front matter at the top as a table of metadata, or as a header with `type: design_doc`. When off, it is hidden. |
 | `mdDesignDoc.diagnostics` | `true` | Report link warnings and missing links of open Markdown files in the Problems panel. |

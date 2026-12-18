@@ -99,7 +99,7 @@ export function createSettingsDialog({ t, themes, settings, theme, onChange, onT
     LOOKS.map((look) => [look, look] as const),
     (diagramLook) => change({ diagramLook }),
   );
-  row(lookSelect, 'Diagram Look', 'neo: rounder shapes, with shadows on flowchart nodes. classic: flat, without shadows.');
+  row(lookSelect, 'Diagram Look', 'neo: rounder shapes, with shadows. classic: flat, as in mermaid 12 and earlier.');
 
   /** The settings shown with a number input (whole numbers, 0 or more), with what applies a number typed in. */
   const numbers = new Map<NumberSetting, { input: HTMLInputElement; apply: () => void }>();

@@ -2,7 +2,7 @@
 
 English | [日本語](diagrams.ja.md)
 
-This page of [Markdown Design Doc Viewer](../README.md) tells in detail how a diagram is linked to the headings of its steps: the syntax, the rules and the warnings, notes that jump, flowcharts, ER diagrams and state diagrams, and diagrams in tabs.
+This page of [Markdown Design Doc Viewer](../README.md) tells in detail how a diagram is linked to the headings of its steps: the syntax, the rules and the warnings, notes that jump, flowcharts, ER diagrams and state diagrams, diagrams in tabs, and the version of Mermaid that draws them.
 
 ## Syntax
 
@@ -100,7 +100,7 @@ sequenceDiagram
 | `%% @goto <label>` | Makes the **next** note jump to `<label>`, whatever its text. A note is a label or a jump, not both. |
 
 - The circled letters `Ⓐ`–`Ⓩ` and `ⓐ`–`ⓩ` work without the directives. A circled letter that no label of the diagram has is plain text.
-- Hover a note that jumps to highlight its label and branch. Click it to scroll the diagram to the label and flash the branch; the step of the first linked arrow of the branch is highlighted (and, side by side, shown in the description column). The **↩** button next to the label goes back to the note. Clicking a label goes to the notes that jump to it, one after another. Esc removes the button.
+- Hover a note that jumps to highlight its label and branch. Click it to scroll the diagram to the label and flash the branch; the step of the first linked arrow of the branch is highlighted (and, side by side, shown in the description column). The **↩** button next to the label goes back to the note. Clicking a label goes to the notes that jump to it, one after another. Esc removes the button. If a note or label contains a hyperlink, clicking the hyperlink opens it and clicking the rest of the note or label follows the jump within the diagram.
 - A label defined twice in a diagram, an `@goto` to a label no diagram of the document has (or that more than one other diagram has), an `@anchor` / `@goto` not followed by a note (or a branch with a condition, for `@anchor`), and an `@goto` on a note made a label by `@anchor` are reported as warnings. The jumps do not work in a diagram inside a list or blockquote, like `@ref`. In the editor, `@anchor` and `@goto` are completed after `%% @`, and the labels of the diagram (then those of the other diagrams of the document) after `%% @goto `.
 - Notes are not linked to headings and do not change the numbers of `autonumber`. The jumps work in exported HTML too.
 
@@ -238,3 +238,11 @@ flowchart TD
 - Searching the preview (`Ctrl+F`) does not find text in the diagrams of hidden tabs.
 
 See [examples/diagram-tabs.md](../examples/diagram-tabs.md).
+
+## Mermaid version
+
+The diagrams are drawn with Mermaid 13: the extension, the desktop app and the command line come with it, and the embeddable viewer takes it as a peer dependency (`^13.0.0`). Mermaid 13 is a rewrite of Mermaid, and a few features of earlier versions work differently:
+
+- Labels are drawn as SVG text. `<br/>` breaks a label into lines, `<b>`, `<i>`, `<u>`, `<s>`, `<sub>` and `<sup>` (and `<strong>`, `<em>`, `<ins>`, `<del>`, `<strike>`) are drawn, and links (`<a href="…">`) work. Other HTML tags are shown as text.
+- Font Awesome icons (`fa:fa-car`), `click` callbacks and `look: handDrawn` are not drawn, as they need plugins of Mermaid that the viewer does not include. Math (`$$...$$`) is shown as plain text.
+- `config: look:` and `config: themeCSS:` in the front matter of a diagram are ignored. The look of all the diagrams is chosen with `mdDesignDoc.diagramLook` (`neo`, Mermaid's default theme, or `classic`, the flat look and colors of Mermaid 12), and a diagram can still choose its own theme with `config: theme:`.

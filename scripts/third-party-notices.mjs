@@ -37,8 +37,12 @@ const LICENSE_FROM = {
   '@tauri-apps/plugin-dialog': '@tauri-apps/api',
 };
 
-/** The files of a package with its license or notices: LICENSE, LICENSE-MIT, LICENSE.md, NOTICE, COPYING... */
-const isLicenseFile = (name) => /^(licen[cs]e|notice|copying)([-._].*)?$/i.test(name) && !/\.(spdx|[cm]?js|json|ts)$/i.test(name);
+/**
+ * The files of a package with its license or notices: LICENSE, LICENSE-MIT, LICENSE.md, NOTICE, COPYING..., and
+ * THIRD_PARTY_NOTICES with the licenses of the code it took in (mermaid's packages).
+ */
+const isLicenseFile = (name) =>
+  /^(licen[cs]e|notice|copying|third[-_]party[-_]notices)([-._].*)?$/i.test(name) && !/\.(spdx|[cm]?js|json|ts)$/i.test(name);
 
 const LINE = '='.repeat(80);
 
@@ -145,16 +149,6 @@ const packages = [...outputsOf]
     };
   });
 
-// Mermaid's published JavaScript already includes js-yaml, so esbuild attributes it to Mermaid.
-// js-yaml 4.3.2 and 4.3.3 publish the same LICENSE text.
-const mermaid = packages.find((pkg) => pkg.name === 'mermaid' && pkg.version === '12.4.1');
-if (mermaid) {
-  const yaml = packages.find((pkg) => pkg.name === 'js-yaml');
-  if (!yaml) {
-    throw new Error('No js-yaml license source for the copy bundled in Mermaid 12.4.1.');
-  }
-  packages.push({ ...yaml, version: '4.3.2', artifacts: mermaid.artifacts, bundledBy: 'Mermaid 12.4.1' });
-}
 packages.sort((a, b) => compareStrings(a.name, b.name) || compareVersions(a.version, b.version));
 
 /** The license texts of a package, each file with its name if there are several. */

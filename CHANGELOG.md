@@ -2,6 +2,15 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- Updated Mermaid to 13.0.0, a rewrite of Mermaid that makes the scripts of the extension, the desktop app and exported HTML smaller. The diagrams look different:
+  - `mdDesignDoc.diagramLook` (and `--diagram-look` on the command line) chooses a theme of Mermaid, as Mermaid 13 has no `look` any more: `neo`, the default, draws with Mermaid's new default theme (rounder shapes with shadows, and a color for each participant of a sequence diagram), and `classic` with the colors and flat shapes of Mermaid 12. A diagram can still choose its own theme with `config: theme:` in its front matter, but `config: look:` is ignored.
+  - Labels are drawn as SVG text: a label can still be broken with `<br/>`, and `<b>`, `<i>` and the like are drawn. Links (`<a href="…">`) work in labels, and unsupported HTML tags are shown as text. Mermaid 13 does not draw Font Awesome icons (`fa:fa-car`), `click` callbacks or `look: handDrawn` without its plugins, which the viewer does not include. Math labels (`$$...$$`) are shown as plain text, and `config: themeCSS:` is ignored.
+  - The links between arrows, nodes and notes and the headings work as before.
+  - See [Mermaid version](docs/diagrams.md#mermaid-version) for what works differently in Mermaid 13.
+- The embeddable viewer now requires Mermaid `^13.0.0`.
+
 ## 1.6.3
 
 - Updated the CLI's Playwright dependency to 1.66.0, which uses Chromium 160 when installed through Playwright. This affects HTML export and wireframe capture.

@@ -24,7 +24,7 @@ The preview follows the editor's scroll position and cursor (an arrow or node is
 
 - **Table of contents**: hover the short lines at the right edge of the preview to open a table of contents (h1–h5) and jump to a heading. The highlighted line shows where you are. It works in exported HTML too.
 - **Find**: press `Ctrl+F` (`Cmd+F` on macOS) in the preview to search it.
-- **Diagram and image zoom**: hover a mermaid diagram and click the button at its top right to show it full screen. Scroll the wheel to zoom, drag to pan, double-click to fit it again and press Esc to close. Clicking a linked arrow closes it and shows the step. Images open the same way when clicked (except images in a link, which open the link).
+- **Diagram and image zoom**: hover a mermaid diagram and click the button at its top right to show it full screen. Scroll the wheel to zoom, drag to pan, double-click to fit it again and press Esc to close. Clicking a linked arrow closes it and shows the step. Clicking a hyperlink in a diagram opens the hyperlink. Images open the same way when clicked (except images in a link, which open the link).
 
 ## Light / dark theme
 

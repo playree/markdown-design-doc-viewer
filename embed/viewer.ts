@@ -61,7 +61,7 @@ export interface ViewerOptions {
   lang?: 'en' | 'ja';
   /** Light or dark colors, or those of the system (`auto`, the default). */
   theme?: 'light' | 'dark' | 'auto';
-  /** `neo` (the default) or `classic` (flat) diagrams. */
+  /** `neo` (the default, mermaid's) or `classic` (the flat look of mermaid 12 and earlier) diagrams. */
   diagramLook?: DiagramLook;
   /** The width (px) from which the diagrams and their steps are side by side. 1000 by default. */
   splitMinWidth?: number;

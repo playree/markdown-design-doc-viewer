@@ -513,10 +513,31 @@ describe('note jumps', () => {
   it('puts the notes and labels into the data of the diagram', () => {
     const html = renderDocument(md, JUMPS);
     expect(html).toContain('&quot;notes&quot;:[{&quot;index&quot;:0,&quot;line&quot;:4,&quot;text&quot;:&quot;503 → Ⓒ エラー応答&quot;,&quot;goto&quot;:&quot;Ⓒ&quot;}');
-    expect(html).toContain('{&quot;name&quot;:&quot;Ⓒ&quot;,&quot;title&quot;:&quot;Ⓒ エラー&quot;,&quot;occurrence&quot;:0,&quot;firstTarget&quot;:&quot;sn-エラー応答作成&quot;}');
+    expect(html).toContain('{&quot;name&quot;:&quot;Ⓒ&quot;,&quot;title&quot;:&quot;Ⓒ エラー&quot;,&quot;occurrence&quot;:0,&quot;section&quot;:{&quot;block&quot;:0,&quot;index&quot;:1},&quot;firstTarget&quot;:&quot;sn-エラー応答作成&quot;}');
     expect(html).toContain('&quot;jumpTitles&quot;:{&quot;goto&quot;:&quot;Go to {0}&quot;');
     // Without a note that labels or jumps, nothing is added.
     expect(renderDocument(md, doc('```mermaid', '%% @link-headings', 'sequenceDiagram', 'Note over A: メモ', 'A->>B: 一', '```', '## 一'))).not.toContain('notes&quot;');
+  });
+
+  it('includes the fragment structure and positions of conditions that change when Mermaid draws them', () => {
+    const src = doc(
+      '```mermaid', '---', 'config:', '  markdownAlwaysOn: true', '---', '%% @link-headings', 'sequenceDiagram',
+      'Note over A: Go to Ⓐ or Ⓑ',
+      'rect rgb(0, 0, 0)',
+      'alt', 'loop Ⓐ Error\\nDetails', 'A->>B: First', 'end',
+      'else', 'A->>B: Second', 'else Ⓑ **Error**', 'A->>B: Third', 'end', 'end',
+      '```', '## First', '## Second', '## Third',
+    );
+    const html = renderDocument(md, src);
+    const meta = JSON.parse(html.match(/data-seqnotes-meta="([^"]*)"/)![1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
+    expect(meta.fragments).toEqual([
+      { block: 1, kind: 'alt', sectionCount: 2 },
+      { block: 2, kind: 'loop', sectionCount: 0 },
+    ]);
+    expect(meta.anchors.map(({ name, section, firstTarget }: { name: string; section: unknown; firstTarget: string }) => ({ name, section, firstTarget }))).toEqual([
+      { name: 'Ⓐ', section: { block: 2, index: 0 }, firstTarget: hid('First') },
+      { name: 'Ⓑ', section: { block: 1, index: 2 }, firstTarget: hid('Third') },
+    ]);
   });
 
   it('warns about labels defined twice, unknown @goto labels and stray directives', () => {
@@ -602,7 +623,7 @@ describe('note jumps', () => {
   it('puts the jumps between diagrams into their data', () => {
     const html = renderDocument(md, SPLIT);
     expect(html).toContain('&quot;goto&quot;:&quot;決済処理&quot;,&quot;gotoDiagram&quot;:1}');
-    expect(html).toContain('{&quot;name&quot;:&quot;決済処理&quot;,&quot;title&quot;:&quot;決済処理&quot;,&quot;occurrence&quot;:0,&quot;firstTarget&quot;:&quot;sn-与信&quot;,&quot;jumpedFrom&quot;:true}');
+    expect(html).toContain('{&quot;name&quot;:&quot;決済処理&quot;,&quot;title&quot;:&quot;決済処理&quot;,&quot;occurrence&quot;:0,&quot;section&quot;:{&quot;block&quot;:0,&quot;index&quot;:0},&quot;firstTarget&quot;:&quot;sn-与信&quot;,&quot;jumpedFrom&quot;:true}');
     // A diagram with only a block label that another diagram jumps to has the data of its labels.
     const blockOnly = doc(
       '```mermaid',
@@ -622,7 +643,7 @@ describe('note jumps', () => {
       '## 与信',
     );
     const metas = [...renderDocument(md, blockOnly).matchAll(/data-seqnotes-meta="([^"]*)"/g)].map((m) => JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&')));
-    expect(metas[1].anchors).toEqual([{ name: '決済処理', title: '決済処理', occurrence: 0, firstTarget: 'sn-与信', jumpedFrom: true }]);
+    expect(metas[1].anchors).toEqual([{ name: '決済処理', title: '決済処理', occurrence: 0, section: { block: 0, index: 0 }, firstTarget: 'sn-与信', jumpedFrom: true }]);
     expect(metas[1].notes).toEqual([]);
   });
 

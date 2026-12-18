@@ -115,6 +115,7 @@ ID をキーにユーザーを 1 件取得する。
 - 見出しに紐付いていない矢印は文言を薄く表示し、矢印のない見出しには「矢印なし」の印を付けます。これらと警告は「問題」パネルにも表示し、クイックフィックスで直せます。
 - `autonumber` を使うと、紐付いた見出しに矢印の番号を表示します。見出しには番号を書かないでください。
 - front matter は任意です。`type: design_doc` を書くと文書のヘッダとして表示します（[設計書のヘッダ](#設計書のヘッダ)を参照）。
+- 図は、拡張・デスクトップアプリ・CLI に同梱した Mermaid 13 で描きます。Font Awesome のアイコンなど、以前の Mermaid の一部の機能は描かれません（[Mermaid のバージョン](docs/diagrams.ja.md#mermaid-のバージョン)を参照）。
 
 記法と規則のすべては [図と見出しの紐付け](docs/diagrams.ja.md) を参照してください。
 
@@ -374,7 +375,7 @@ import 'markdown-design-doc-viewer-embed/viewer.css';
 | `mdDesignDoc.toc` | `true` | プレビュー右端に目次を表示する（プレビューと HTML エクスポート） |
 | `mdDesignDoc.headingNumbers` | `true` | `autonumber` を使ったとき、紐付いた見出しの先頭に矢印の番号を表示する（プレビューと HTML エクスポート） |
 | `mdDesignDoc.messageWrapWidth` | `40` | シーケンス図の矢印のラベルをこの文字数（全角は 2 文字と数える）で改行し、長いラベルで図が縮小されないようにする（プレビューと HTML エクスポート）。`<br>` を書いたラベルは書いたとおりに表示する。`0` にすると改行しない |
-| `mdDesignDoc.diagramLook` | `neo` | mermaid の図の見た目。`neo`（mermaid の標準。フローチャートのノードに影が付く）または `classic`（影のない平坦な見た目）。図の front matter に `config: look:` を書いた図はその指定に従う |
+| `mdDesignDoc.diagramLook` | `neo` | mermaid の図の見た目。`neo`（mermaid の標準。角が丸く影が付く）または `classic`（mermaid 12 以前の平坦な見た目と配色）。図の front matter に `config: theme:` を書いた図はそのテーマで描く |
 | `mdDesignDoc.theme` | `auto` | プレビューの配色。`auto`（VS Code に従う）、`light`、`dark` のいずれか。プレビューのタイトルバーのボタンでも切り替えられる。HTML エクスポートは常にライト |
 | `mdDesignDoc.frontMatter` | `true` | 先頭の YAML front matter をメタ情報の表（`type: design_doc` ではヘッダ）として表示する（オフにすると表示しない） |
 | `mdDesignDoc.diagnostics` | `true` | 開いている Markdown ファイルの紐付けの警告と漏れを「問題」パネルに表示する |
