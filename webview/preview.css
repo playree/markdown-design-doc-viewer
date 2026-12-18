@@ -840,8 +840,11 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
   stroke: var(--seqnotes-accent) !important;
   stroke-width: 3px !important;
 }
-/* The arrowheads, drawn as shapes in the group of the message: filled, not made thicker. */
-.seqnotes-msg.arrowhead.seqnotes-active {
+/*
+ * The filled arrowheads, drawn as shapes in the group of the message: filled, not made thicker. Those drawn as lines (the
+ * cross of `-x`, the half arrows) are made thicker like the line.
+ */
+polygon.seqnotes-msg.arrowhead.seqnotes-active {
   fill: var(--seqnotes-accent) !important;
   stroke-width: 1px !important;
 }

@@ -2,7 +2,7 @@
 
 [English](diagrams.md) | 日本語
 
-[Markdown 設計書ビューア](../README.ja.md)で、図と処理概要の見出しを紐付ける方法の詳細です。記法、規則と警告、ノートによる遷移、フローチャート・ER 図・状態遷移図、タブで切り替える図について説明します。
+[Markdown 設計書ビューア](../README.ja.md)で、図と処理概要の見出しを紐付ける方法の詳細です。記法、規則と警告、ノートによる遷移、フローチャート・ER 図・状態遷移図、タブで切り替える図と、図を描く Mermaid のバージョンについて説明します。
 
 ## 記法
 
@@ -238,3 +238,11 @@ flowchart TD
 - プレビュー内の検索（`Ctrl+F`）は、隠れたタブの図の中を探しません。
 
 [examples/diagram-tabs.md](../examples/diagram-tabs.md) も参照してください。
+
+## Mermaid のバージョン
+
+図は Mermaid 13 で描きます。拡張・デスクトップアプリ・CLI は Mermaid 13 を同梱し、埋め込みのビューアは peer dependency（`^13.0.0`）として使います。Mermaid 13 は Mermaid を作り直した版で、以前の版と次の点が異なります。
+
+- ラベルは SVG の文字で描きます。`<br/>` で改行でき、`<b>`・`<i>`・`<u>`・`<s>`・`<sub>`・`<sup>`（と `<strong>`・`<em>`・`<ins>`・`<del>`・`<strike>`）は装飾して描き、リンク（`<a href="…">`）も使えます。ほかの HTML タグは文字のまま表示します。
+- Font Awesome のアイコン（`fa:fa-car`）、`click` のコールバック、`look: handDrawn` は、ビューアに含めていない Mermaid のプラグインが要るため描かれません。数式（`$$...$$`）は文字のまま表示します。
+- 図の front matter の `config: look:` と `config: themeCSS:` は無視します。図の見た目は `mdDesignDoc.diagramLook`（`neo` は Mermaid の標準のテーマ、`classic` は Mermaid 12 の平坦な見た目と配色）でまとめて選び、図ごとのテーマは `config: theme:` で指定できます。

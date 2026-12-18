@@ -226,6 +226,7 @@ A project may have a `.mdddrc.json` (in the folder of the document or a folder a
 
 ## Other Markdown
 
+- The diagrams are drawn with Mermaid 13. Break a label into lines with `<br/>`, and do not use Font Awesome icons (`fa:`), `click` callbacks, `look: handDrawn`, math (`$$...$$`), or `config: look:` / `config: themeCSS:` in the front matter of a diagram: Mermaid 13 does not draw them in the preview.
 - Tables, code blocks with a language (` ```json `, ` ```sql `), GitHub alerts (`> [!NOTE]`, `> [!TIP]`, `> [!IMPORTANT]`, `> [!WARNING]`, `> [!CAUTION]`) and task lists (`- [ ]`, `- [x]`) are rendered.
 
 ## Check
