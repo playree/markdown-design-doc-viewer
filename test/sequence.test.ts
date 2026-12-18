@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { autonumberStartRange, isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber, type SequenceMessage } from '../src/diagrams/sequence';
+import { autonumberStartRange, compactLabel, isSequenceDiagram, normalizeLabel, parseSequence, stripStepNumber, withoutLabelFormatting, type SequenceMessage } from '../src/diagrams/sequence';
 
 /** The messages without their participants and the places of their labels, tested on their own. */
 const items = (messages: SequenceMessage[]): Omit<SequenceMessage, 'from' | 'to' | 'textFromLineEnd'>[] =>
@@ -357,6 +357,46 @@ describe('parseSequence notes', () => {
   it('counts the sections with the same condition before a labeled one', () => {
     const src = ['sequenceDiagram', 'alt エラー', 'end', 'alt 正常', '%% @anchor X', 'else エラー', 'end'].join('\n');
     expect(parseSequence(src, 0).anchors).toEqual([{ name: 'X', line: 5, markerLine: 4, title: 'エラー', occurrence: 1, firstMessage: 0, endMessage: 0 }]);
+  });
+
+  it('counts repeated conditions by the text Mermaid draws, regardless of formatting', () => {
+    const src = [
+      'sequenceDiagram',
+      'alt Error', 'end',
+      'alt OK',
+      '%% @anchor X', 'else <b>Error</b>', 'end',
+      '%% @anchor Y', 'alt Error', 'end',
+      '%% @anchor Z', 'alt #60;b#62;Error#60;/b#62;', 'end',
+    ].join('\n');
+    expect(parseSequence(src, 0).anchors.map(({ name, title, occurrence }) => ({ name, title, occurrence }))).toEqual([
+      { name: 'X', title: '<b>Error</b>', occurrence: 1 },
+      { name: 'Y', title: 'Error', occurrence: 2 },
+      { name: 'Z', title: '#60;b#62;Error#60;/b#62;', occurrence: 0 },
+    ]);
+  });
+
+  it('recognizes circled labels with Mermaid text formatting', () => {
+    const src = [
+      'sequenceDiagram',
+      'Note over A: <b>Go to Ⓐ</b>',
+      'alt <b>Ⓐ</b> <i>Error</i>', 'A->>B: Abort', 'end',
+      'Note over A: <strong>Ⓑ</strong>',
+      'Note over A: <i class="Ⓐ">Go to Ⓑ</i>',
+    ].join('\n');
+    const parsed = parseSequence(src, 0);
+    expect(parsed.anchors.map(({ name }) => name)).toEqual(['Ⓐ', 'Ⓑ']);
+    expect(parsed.notes.map(({ anchor, goto }) => ({ anchor, goto }))).toEqual([
+      { anchor: undefined, goto: 'Ⓐ' },
+      { anchor: 'Ⓑ', goto: undefined },
+      { anchor: undefined, goto: 'Ⓑ' },
+    ]);
+  });
+
+  it('keeps literal tags when comparing rendered labels', () => {
+    expect(compactLabel(withoutLabelFormatting('[Ⓐ <B>Error</B><br><em class="x">detail</em> x<sub>1</sub> y<sup>2</sup>]')))
+      .toBe(compactLabel('[Ⓐ Error detail x1 y2]'));
+    expect(withoutLabelFormatting('<span>text</span> List<Item> #60;b#62;')).toBe('<span>text</span> List<Item> #60;b#62;');
+    expect(withoutLabelFormatting('<strong>A</strong><i>B</i><u>C</u><ins>D</ins><s>E</s><strike>F</strike><del>G</del>')).toBe('ABCDEFG');
   });
 
   it('takes %% @anchor only on a section with a condition, which mermaid draws', () => {

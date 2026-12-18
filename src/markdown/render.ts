@@ -78,8 +78,8 @@ export interface DiagramMeta {
   notes?: { index: number; line: number; text: string; anchor?: string; goto?: string; gotoDiagram?: number }[];
   /**
    * The labels, with the step of the first linked arrow after them. Those of the sections of blocks have their condition
-   * (`title`), and the number of sections before them with the same one (`occurrence`). `jumpedFrom` is true for those a
-   * note of another diagram jumps to.
+   * (`title`), and the number of sections before them with the same displayed condition (`occurrence`). `jumpedFrom` is
+   * true for those a note of another diagram jumps to.
    */
   anchors?: { name: string; title?: string; occurrence?: number; firstTarget?: string; jumpedFrom?: boolean }[];
   /** The tooltip of a note that jumps (with `{0}` for the label), and of the button that goes back. */

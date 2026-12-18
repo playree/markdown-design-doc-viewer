@@ -79,7 +79,7 @@ export interface SequenceAnchor {
   note?: number;
   /** The condition of the section of a block that defines it, as written (`Ⓒ Error`). */
   title?: string;
-  /** The number of sections before it with the same condition (compared by `compactLabel`), to tell them apart. */
+  /** The number of sections before it with the same displayed condition, to tell them apart. */
   occurrence?: number;
   /** Index of the first message after the label. */
   firstMessage: number;
@@ -244,12 +244,12 @@ const LABEL_CHAR_RE = new RegExp(`[${LABEL_CHARS}]`, 'g');
 
 /** The label a note's text defines by itself: a single circled letter (`Ⓒ`). */
 export const labelOfNote = (text: string): string | undefined => {
-  const label = normalizeLabel(text);
+  const label = normalizeLabel(withoutLabelFormatting(text));
   return LABEL_ONLY_RE.test(label) ? label : undefined;
 };
 
 /** The label a block section's condition starts with (`Ⓒ Error`). */
-export const labelOfCondition = (text: string): string | undefined => LEADING_LABEL_RE.exec(normalizeLabel(text))?.[1];
+export const labelOfCondition = (text: string): string | undefined => LEADING_LABEL_RE.exec(normalizeLabel(withoutLabelFormatting(text)))?.[1];
 
 /** The circled letters of a text, in order. */
 export const labelsIn = (text: string): string[] => text.match(LABEL_CHAR_RE) ?? [];
@@ -435,7 +435,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       pendingGoto = undefined;
     }
   };
-  /** The conditions of the sections so far (`compactLabel`), for `SequenceAnchor.occurrence`. */
+  /** The displayed conditions of the sections so far, for `SequenceAnchor.occurrence`. */
   const conditions: string[] = [];
   /** Adds the label of a section that starts on `line`, if it has one. */
   const sectionLabel = (keyword: string, condition: string | undefined, line: number): void => {
@@ -445,7 +445,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (!labeled) {
       return;
     }
-    const key = compactLabel(condition);
+    const key = compactLabel(withoutLabelFormatting(condition));
     const occurrence = conditions.filter((c) => c === key).length;
     conditions.push(key);
     const name = pendingAnchor?.name ?? labelOfCondition(condition);
@@ -704,7 +704,7 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   const defined = new Set(anchors.map((a) => a.name));
   for (const note of notes) {
     if (note.goto === undefined && note.anchor === undefined) {
-      const name = labelsIn(note.text).find((label) => defined.has(label));
+      const name = labelsIn(withoutLabelFormatting(note.text)).find((label) => defined.has(label));
       if (name !== undefined) {
         note.goto = name;
       }
@@ -729,6 +729,13 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   }
   return parsed;
 }
+
+/**
+ * Removes the HTML formatting tags Mermaid 13 draws as styled SVG text. Use on Mermaid source labels before comparing
+ * them to drawn text. Preserve literal angle-bracket text and tags written with entity codes such as `#60;b#62;`.
+ */
+export const withoutLabelFormatting = (text: string): string =>
+  text.replace(/<\/?(?:b|strong|i|em|sub|sup|u|ins|s|strike|del)(?:\s[^<>]*)?\/?>/gi, '');
 
 /** A label without any whitespace: as mermaid draws it, which may break it into lines. */
 export const compactLabel = (text: string): string => normalizeLabel(text).replace(/\s+/g, '');

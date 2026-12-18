@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
 import type { DiagramMeta } from '../src/markdown/render';
-import { compactLabel, normalizeLabel } from '../src/diagrams/sequence';
+import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/sequence';
 import {
   detailColumnStates,
   detailStates,
@@ -319,7 +319,10 @@ export function createPreview(ctx: ViewerContext): Preview {
       // Parser and mermaid disagree on the message count: fall back to matching labels. Without their spaces when they
       // differ, as a label may be broken into lines anywhere (render.ts breaks the long ones).
       // Their labels normalized once, not for each group.
-      const unused = meta.messages.map((message) => ({ message, label: normalizeLabel(message.text), compact: compactLabel(message.text) }));
+      const unused = meta.messages.map((message) => {
+        const text = withoutLabelFormatting(message.text);
+        return { message, label: normalizeLabel(text), compact: compactLabel(text) };
+      });
       assigned = groups.map(({ texts }) => {
         const lines = texts.flatMap(textLines);
         const label = normalizeLabel(lines.join(' '));

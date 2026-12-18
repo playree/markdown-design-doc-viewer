@@ -4,7 +4,7 @@
  * `setupNoteJumps`, shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
 import type { DiagramMeta } from '../src/markdown/render';
-import { compactLabel as compact, normalizeLabel } from '../src/diagrams/sequence';
+import { compactLabel as compact, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/sequence';
 import { endsDrag, isSideBySide, scrollColumnTo, type Active } from './linking';
 import { textLines, textX, textY } from './svgText';
 import type { ScrollHost } from './viewerContext';
@@ -188,7 +188,7 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
     const unused = [...notes];
     assigned = groups.map((group) => {
       const text = compact(Array.from(group.querySelectorAll('text'), (t) => textLines(t).join('')).join(''));
-      const i = unused.findIndex((n) => compact(n.text) === text);
+      const i = unused.findIndex((n) => compact(withoutLabelFormatting(n.text)) === text);
       return i >= 0 ? unused.splice(i, 1)[0] : undefined;
     });
   }
@@ -226,7 +226,7 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
     if (anchor.title === undefined) {
       continue;
     }
-    const wanted = compact(`[${anchor.title}]`);
+    const wanted = compact(`[${withoutLabelFormatting(anchor.title)}]`);
     const els = conditions.filter((c) => c.texts.includes(wanted))[anchor.occurrence ?? 0]?.els;
     if (!els) {
       continue;
