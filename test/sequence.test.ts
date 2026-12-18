@@ -303,7 +303,7 @@ describe('parseSequence notes', () => {
     expect(parsed.messages.map((m) => m.text)).toEqual(['応答作成', '正常応答作成', '200', 'エラー応答作成', '再送', '400', '後処理']);
     expect(parsed.anchors).toEqual([
       { name: 'Ⓑ', line: 4, note: 1, firstMessage: 1, endMessage: 3 },
-      { name: 'Ⓒ', line: 7, title: 'Ⓒ エラー', occurrence: 0, firstMessage: 3, endMessage: 6 },
+      { name: 'Ⓒ', line: 7, title: 'Ⓒ エラー', occurrence: 0, section: { block: 0, index: 1 }, firstMessage: 3, endMessage: 6 },
     ]);
   });
 
@@ -338,7 +338,7 @@ describe('parseSequence notes', () => {
     const parsed = parseSequence(src, 0);
     expect(parsed.anchors).toEqual([
       { name: '認証エラー', line: 2, markerLine: 1, note: 0, firstMessage: 0, endMessage: 2 },
-      { name: 'リトライ', line: 5, markerLine: 4, title: '3 回まで', occurrence: 0, firstMessage: 1, endMessage: 2 },
+      { name: 'リトライ', line: 5, markerLine: 4, title: '3 回まで', occurrence: 0, section: { block: 0, index: 0 }, firstMessage: 1, endMessage: 2 },
     ]);
     expect(parsed.notes[1]).toEqual({ index: 1, line: 9, text: '401 の場合', goto: '認証エラー', gotoLine: 8 });
     expect(parsed.strayDirectives).toEqual([]);
@@ -356,7 +356,7 @@ describe('parseSequence notes', () => {
 
   it('counts the sections with the same condition before a labeled one', () => {
     const src = ['sequenceDiagram', 'alt エラー', 'end', 'alt 正常', '%% @anchor X', 'else エラー', 'end'].join('\n');
-    expect(parseSequence(src, 0).anchors).toEqual([{ name: 'X', line: 5, markerLine: 4, title: 'エラー', occurrence: 1, firstMessage: 0, endMessage: 0 }]);
+    expect(parseSequence(src, 0).anchors).toEqual([{ name: 'X', line: 5, markerLine: 4, title: 'エラー', occurrence: 1, section: { block: 1, index: 1 }, firstMessage: 0, endMessage: 0 }]);
   });
 
   it('counts repeated conditions by the text Mermaid draws, regardless of formatting', () => {
@@ -372,6 +372,26 @@ describe('parseSequence notes', () => {
       { name: 'X', title: '<b>Error</b>', occurrence: 1 },
       { name: 'Y', title: 'Error', occurrence: 2 },
       { name: 'Z', title: '#60;b#62;Error#60;/b#62;', occurrence: 0 },
+    ]);
+  });
+
+  it('records block and section positions even with empty, nested and formatted conditions', () => {
+    const src = [
+      'sequenceDiagram',
+      'box Group', 'participant A', 'end',
+      'rect rgb(0, 0, 0)',
+      'alt',
+      'loop Ⓐ Error\\nDetails', 'A->>B: first', 'end',
+      'else', 'A->>B: second',
+      'else Ⓑ **Error**', 'A->>B: third', 'end',
+      'end',
+      '%% @anchor X', 'opt "`**Error**`"', 'A->>B: fourth', 'end',
+    ].join('\n');
+    const parsed = parseSequence(src, 0);
+    expect(parsed.anchors.map(({ name, section, firstMessage, endMessage }) => ({ name, section, firstMessage, endMessage }))).toEqual([
+      { name: 'Ⓐ', section: { block: 3, index: 0 }, firstMessage: 0, endMessage: 1 },
+      { name: 'Ⓑ', section: { block: 2, index: 2 }, firstMessage: 2, endMessage: 3 },
+      { name: 'X', section: { block: 4, index: 0 }, firstMessage: 3, endMessage: 4 },
     ]);
   });
 

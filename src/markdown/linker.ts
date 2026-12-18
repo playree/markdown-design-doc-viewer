@@ -4,7 +4,7 @@ import type { ParsedNodeDiagram } from '../diagrams/diagramNodes';
 import { diagramWording, noteJumpWording, type DiagramKind, type LinkWording, type MermaidKind } from '../diagrams/diagramWording';
 import { isErDiagram, parseErDiagram } from '../diagrams/erDiagram';
 import { isFlowchart, parseFlowchart } from '../diagrams/flowchart';
-import { isSequenceDiagram, type DiagramItem, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
+import { hasSequenceCondition, isSequenceDiagram, type DiagramItem, normalizeLabel, parseSequence, roundNumber, stripStepNumber, type ParsedSequence, type SequenceAnchor, type SequenceMessage, type SequenceNote, type SequenceStartNumber, type StepNumber } from '../diagrams/sequence';
 import { isStateDiagram, parseStateDiagram } from '../diagrams/stateDiagram';
 import { RENDERED_HTML } from './htmlTags';
 import { itemRows } from './tables';
@@ -139,6 +139,8 @@ export interface DiagramInfo {
   notes?: LinkedNote[];
   /** The labels of the notes (and block sections) of a sequence diagram with a `%% @link-headings` marker; one per name. */
   anchors?: LinkedAnchor[];
+  /** The fragment blocks, in source order, with their indexes in the parsed blocks and counts of additional sections. */
+  fragments?: { block: number; kind: string; sectionCount: number }[];
   /** The `autonumber` numbers of a sequence diagram laid out with its overview (`paired`). */
   numbers?: DiagramNumbers;
 }
@@ -269,7 +271,7 @@ function noteJumps(
   marked: boolean,
   translate: Translate,
   warnings: LinkWarning[],
-): Pick<DiagramInfo, 'notes' | 'anchors'> {
+): Pick<DiagramInfo, 'notes' | 'anchors' | 'fragments'> {
   const wording = noteJumpWording(translate);
   const { notes, anchors, strayDirectives } = sequence;
   if (!marked) {
@@ -297,7 +299,11 @@ function noteJumps(
     }
   }
   // A `goto` to a label the diagram does not have is kept for `jumpsBetweenDiagrams`, which looks in the other diagrams.
-  return { notes, anchors: [...byName.values()] };
+  const linkedAnchors = [...byName.values()];
+  const fragments = linkedAnchors.some((anchor) => anchor.section !== undefined)
+    ? sequence.blocks.flatMap(({ kind, sections }, block) => hasSequenceCondition(kind) ? [{ block, kind, sectionCount: sections.length }] : [])
+    : undefined;
+  return { notes, anchors: linkedAnchors, fragments };
 }
 
 /**

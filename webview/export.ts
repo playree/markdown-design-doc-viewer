@@ -167,10 +167,13 @@ root.addEventListener('mouseleave', () => showActive(root, pinned));
 
 root.addEventListener('click', (e) => {
   const target = e.target as Element;
-  const link = target.closest('a[href^="#"]');
+  const link = target.closest('a[href]');
   if (link) {
-    e.preventDefault();
-    scrollToFragment(root, link.getAttribute('href')!, scroll);
+    const href = link.getAttribute('href')!;
+    if (href.startsWith('#')) {
+      e.preventDefault();
+      scrollToFragment(root, href, scroll);
+    }
     return;
   }
   const active = endsDrag(e) ? undefined : activeFor(linkTarget(e));

@@ -1202,10 +1202,30 @@ export function createPreview(ctx: ViewerContext): Preview {
     zoomClickTimer = undefined;
   }
 
+  /** SVG hyperlinks in the overlay use the same link handling as the preview. */
+  function followZoomLink(e: MouseEvent): boolean {
+    const link = (e.target as Element).closest('svg a[href]');
+    if (!link) {
+      return false;
+    }
+    e.preventDefault();
+    if (e.detail === 0 || (!zoomDragged && !endsDrag(e) && e.detail === 1)) {
+      const href = link.getAttribute('href')!;
+      if (href.startsWith('#')) {
+        closeZoom();
+      }
+      openLink(href);
+    }
+    return true;
+  }
+
   // A linked arrow in the overlay: close it and show the step, like a click on the arrow in the preview.
   // Not at the end of a selection of the text of a wireframe, nor on its form controls.
   zoomStage.addEventListener('click', (e) => {
     cancelZoomClick();
+    if (followZoomLink(e)) {
+      return;
+    }
     const message = zoomLinked(e);
     const pair = zoom?.kind === 'diagram' && zoomTargets('diagram')[zoom.index]?.closest('.seqnotes-pair');
     if (zoomDragged || endsDrag(e) || inFormControl(e) || !message || !pair || e.detail > 1) {
@@ -1220,6 +1240,11 @@ export function createPreview(ctx: ViewerContext): Preview {
       zoomClickTimer = setTimeout(show, DOUBLE_CLICK_WAIT);
     } else {
       show();
+    }
+  });
+  zoomStage.addEventListener('auxclick', (e) => {
+    if (e.button === 1) {
+      followZoomLink(e);
     }
   });
 

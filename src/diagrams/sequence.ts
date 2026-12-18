@@ -81,6 +81,8 @@ export interface SequenceAnchor {
   title?: string;
   /** The number of sections before it with the same displayed condition, to tell them apart. */
   occurrence?: number;
+  /** The block's index in `ParsedSequence.blocks` and the section's index in it (0 for the first section). */
+  section?: { block: number; index: number };
   /** Index of the first message after the label. */
   firstMessage: number;
   /** Index after the last message of the section (or diagram) of the label. */
@@ -450,7 +452,9 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     conditions.push(key);
     const name = pendingAnchor?.name ?? labelOfCondition(condition);
     if (name !== undefined) {
-      const anchor: SequenceAnchor = { name, line, title: condition, occurrence, firstMessage: messages.length, endMessage: messages.length };
+      const block = openBlocks.at(-1);
+      const section = block === undefined ? undefined : { block, index: sequenceBlocks[block].sections.length };
+      const anchor: SequenceAnchor = { name, line, title: condition, occurrence, section, firstMessage: messages.length, endMessage: messages.length };
       if (pendingAnchor) {
         anchor.markerLine = pendingAnchor.line;
       }

@@ -150,18 +150,43 @@ function focusable(el: Element, label: string): void {
 }
 
 /**
+ * Matches the parsed fragment blocks with their SVG groups, which Mermaid draws in source opening order, including
+ * every additional section (`g.loopSection`) even when its condition is empty. Compare the kinds and section counts
+ * before using their positions. If the parsers disagree, keep the condition text matching as a fallback.
+ */
+function matchingSections(svg: SVGSVGElement, fragments: DiagramMeta['fragments']): Map<number, (Element | null)[]> | undefined {
+  if (!fragments) {
+    return undefined;
+  }
+  const groups = Array.from(svg.querySelectorAll('g.fragments > g.fragment'));
+  if (groups.length !== fragments.length) {
+    return undefined;
+  }
+  const conditions = new Map<number, (Element | null)[]>();
+  for (const [i, group] of groups.entries()) {
+    const { block, kind, sectionCount } = fragments[i];
+    const sections = Array.from(group.querySelectorAll(':scope > g.loopSection'));
+    if (!group.classList.contains(`fragment-${kind}`) || sections.length !== sectionCount) {
+      return undefined;
+    }
+    conditions.set(block, [group.querySelector(':scope > text.loopText'), ...sections.map((s) => s.querySelector(':scope > text.sectionTitle'))]);
+  }
+  return conditions;
+}
+
+/**
  * The conditions of the sections of the blocks: the texts of the lines of each, in the order of the source (from the top).
  * A condition of several lines is compared as joined with and without a hyphen (`-`) at the end of its lines, as a long
  * word may be broken there (`compactLabel`).
  */
-function conditionTexts(svg: SVGSVGElement): { els: Element[]; texts: string[]; y: number }[] {
-  const conditions: { els: Element[]; texts: string[]; y: number }[] = [];
+function conditionTexts(svg: SVGSVGElement): { el: Element; texts: string[]; y: number }[] {
+  const conditions: { el: Element; texts: string[]; y: number }[] = [];
   for (const group of Array.from(svg.querySelectorAll('g.fragment'))) {
     // The condition of the first section (`loopText`), then those of the others (`sectionTitle`, in their groups).
     for (const text of Array.from(group.querySelectorAll(':scope > text.loopText, :scope > g.loopSection > text.sectionTitle'))) {
       const lines = textLines(text);
       const unbroken = lines.map((line, i) => (i < lines.length - 1 ? line.replace(/-$/, '') : line));
-      conditions.push({ els: [text], texts: [compact(lines.join('')), compact(unbroken.join(''))], y: textY(text) });
+      conditions.push({ el: text, texts: [compact(lines.join('')), compact(unbroken.join(''))], y: textY(text) });
     }
   }
   return conditions.sort((a, b) => a.y - b.y);
@@ -219,23 +244,27 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
     }
   });
 
-  // The conditions of the sections with a label, drawn as `[condition]`. The blocks are drawn from the inner ones, but
-  // from top to bottom in the order of the source.
-  const conditions = conditionTexts(svg);
+  // Find conditions by block and section position, so wrapping, Markdown and HTML formatting do not affect the match.
+  const sections = matchingSections(svg, meta.fragments);
+  let conditions: ReturnType<typeof conditionTexts> | undefined;
   for (const anchor of meta.anchors ?? []) {
     if (anchor.title === undefined) {
       continue;
     }
-    const wanted = compact(`[${withoutLabelFormatting(anchor.title)}]`);
-    const els = conditions.filter((c) => c.texts.includes(wanted))[anchor.occurrence ?? 0]?.els;
-    if (!els) {
+    let el: Element | null | undefined;
+    if (sections && anchor.section) {
+      el = sections.get(anchor.section.block)?.[anchor.section.index];
+    } else {
+      conditions ??= conditionTexts(svg);
+      const wanted = compact(`[${withoutLabelFormatting(anchor.title)}]`);
+      el = conditions.filter((c) => c.texts.includes(wanted))[anchor.occurrence ?? 0]?.el;
+    }
+    if (!el) {
       continue;
     }
-    for (const el of els) {
-      el.classList.add('seqnotes-anchor');
-      el.setAttribute('data-seqnotes-anchor', anchor.name);
-    }
-    labels.push({ els, name: anchor.name, fromLabel: false });
+    el.classList.add('seqnotes-anchor');
+    el.setAttribute('data-seqnotes-anchor', anchor.name);
+    labels.push({ els: [el], name: anchor.name, fromLabel: false });
   }
 
   const boxes = blockBoxes(svg);
@@ -453,7 +482,11 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
     'mouseover',
     (e) => {
       clearHover();
-      const el = (e.target as Element).closest?.(JUMP_ELEMENTS);
+      const target = e.target as Element;
+      if (target.closest?.('a[href]')) {
+        return;
+      }
+      const el = target.closest?.(JUMP_ELEMENTS);
       const svg = el && svgOf(el);
       if (!el || !svg) {
         return;
@@ -474,7 +507,11 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
   root.addEventListener(
     'click',
     (e) => {
-      const el = (e.target as Element).closest?.(JUMP_ELEMENTS);
+      const target = e.target as Element;
+      if (target.closest?.('a[href]')) {
+        return;
+      }
+      const el = target.closest?.(JUMP_ELEMENTS);
       // Not again for the second click of a double-click, which shows the line of the note in the editor.
       if (!el || endsDrag(e) || e.detail > 1) {
         return;
