@@ -1209,7 +1209,9 @@ export function createPreview(ctx: ViewerContext): Preview {
       return false;
     }
     e.preventDefault();
-    if (e.detail === 0 || (!zoomDragged && !endsDrag(e) && e.detail === 1)) {
+    // Only the left button pans (`zoomDragged`): a middle click after a pan still opens the link.
+    const panned = e.button === 0 && zoomDragged;
+    if (e.detail === 0 || (!panned && !endsDrag(e) && e.detail === 1)) {
       const href = link.getAttribute('href')!;
       if (href.startsWith('#')) {
         closeZoom();

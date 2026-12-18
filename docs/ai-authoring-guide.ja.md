@@ -226,6 +226,7 @@ ER 図（`erDiagram`）や状態遷移図（`stateDiagram-v2`）も同じよう�
 
 ## その他の Markdown
 
+- 図は Mermaid 13 で描きます。ラベルの改行には `<br/>` を使い、Font Awesome のアイコン（`fa:`）、`click` のコールバック、`look: handDrawn`、数式（`$$...$$`）、図の front matter の `config: look:`・`config: themeCSS:` は使わないでください。Mermaid 13 はプレビューでこれらを描きません。
 - 表、言語を指定したコードブロック（` ```json `、` ```sql `）、GitHub のアラート（`> [!NOTE]`、`> [!TIP]`、`> [!IMPORTANT]`、`> [!WARNING]`、`> [!CAUTION]`）、タスクリスト（`- [ ]`、`- [x]`）が表示される。
 
 ## 確認
