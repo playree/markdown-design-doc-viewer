@@ -16,7 +16,7 @@ import type { MarkdownIt, StateCore, Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
 import type { ItemRow, LinkWarning } from './linker';
 import type { RenderEnv } from './render';
-import { toAsciiDigits } from '../diagrams/sequence';
+import { toAsciiDigits } from '../diagrams/labels';
 import { ATTR_RE, RENDERED_HTML } from './htmlTags';
 
 const DIRECTIVE_RE = /^<!--\s*table:([^]*?)-->\s*$/;

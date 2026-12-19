@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
 import type { DiagramMeta } from '../src/markdown/render';
-import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/sequence';
+import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/labels';
 import {
   detailColumnStates,
   detailStates,

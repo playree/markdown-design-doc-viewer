@@ -14,7 +14,7 @@ import type { MarkdownIt, StateCore, Token } from 'markdown-it';
 import { ATTR_RE, decodeAttribute, RAW_TEXT } from './htmlTags';
 import { formatMessage, type Translate } from '../shared/l10n';
 import type { LinkWarning } from './linker';
-import { toAsciiDigits } from '../diagrams/sequence';
+import { toAsciiDigits } from '../diagrams/labels';
 import { parseTableOptions } from './tables';
 
 /** Type of the token that takes the place of the paragraph of a wireframe. */
