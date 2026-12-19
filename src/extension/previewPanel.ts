@@ -5,7 +5,7 @@ import { isExternalUrl, safeDecode, SCHEME_RE } from '../export/exportPage';
 import { markdownDocumentLink } from '../shared/documentLinks';
 import { renderDiff } from '../diff/diffRender';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWrap';
-import { createMarkdown, escapeHtml, renderDocument, type RenderEnv } from '../markdown/render';
+import { cloneParsed, createMarkdown, escapeHtml, renderTokenContent, type RenderEnv } from '../markdown/render';
 
 export const PREVIEW_VIEW_TYPE = 'mdDesignDoc.preview';
 /** Custom editor shown in "Reopen Editor With..." for Markdown files. */
@@ -554,12 +554,15 @@ export class Preview {
     const env: RenderEnv = { resolveResource: (src) => this.resolveResource(src), t: vscode.l10n.t, frontMatter, headingNumbers, messageWrapWidth,
       wireframes: additional ? { ...analysis.files, ...additional.files } : analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
     const reveal = this.pendingReveal ?? {};
-    // Rendered from its own tokens: rendering changes them, unlike those of the analysis, which are shared.
+    // Rendered from a copy of the tokens of the analysis: rendering changes them, and they are shared.
     if (comparison && before !== undefined) {
       const { html, old, stats } = renderDiff(this.md, before, source, env);
       this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } });
     } else {
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html: renderDocument(this.md, source, env), ...settings, ...reveal });
+      const parsed = cloneParsed(analysis);
+      // With what the diagnostics found (with the same `t` and `rules`), which is not found again.
+      const { html } = renderTokenContent(this.md, parsed.tokens, { ...parsed.env, ...env }, analysis.checks());
+      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal });
     }
   }
 

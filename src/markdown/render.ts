@@ -403,8 +403,19 @@ export function renderTokens(md: MarkdownIt, tokens: Token[], env: RenderEnv): s
   return renderTokenContent(md, tokens, env).html;
 }
 
-/** Renders the document and tells the exporter which tokens were left out of the body. */
-export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderEnv): { html: string; omitted?: ReadonlySet<number> } {
+/**
+ * What `renderTokenContent` finds in the tokens before it renders them: the diagrams and their links, the ranges of the
+ * detailed design, and the warnings shown above the document, sorted by line. Found by `renderChecks`, or with the other
+ * problems of the document for the diagnostics (`checkDocument` in src/authoring/issues.ts), which the preview can reuse.
+ */
+export interface RenderChecks {
+  diagrams: DiagramInfo[];
+  details: ReturnType<typeof findDetailRanges>;
+  warnings: { line: number; message: string }[];
+}
+
+/** The `RenderChecks` of a document parsed with `env`, which have the `rules` of `env`. */
+export function renderChecks(tokens: Token[], env: RenderEnv): RenderChecks {
   const t = env.t ?? formatMessage;
   const { diagrams, warnings: linkWarnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
@@ -413,6 +424,43 @@ export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderE
     .filter((issue) => issue.severity === 'warning')
     .map((issue) => ({ line: issue.line, message: `${issue.message} [${issue.rule}]` }));
   const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings, ...traceWarnings, ...ruleWarnings].sort((a, b) => a.line - b.line);
+  return { diagrams, details, warnings };
+}
+
+/**
+ * Copies tokens to be rendered (which changes them: `renderTokenContent` marks them, and `renderDiff` adds and marks
+ * some), so that those of a document parsed once can be rendered again, or read by others meanwhile. What a render
+ * changes is copied: the attributes, the inline children, the data of `meta` (not what it refers to, which is only
+ * read, but the wireframe, whose file is attached again: `attachWireframes`).
+ */
+export function cloneTokens(tokens: readonly Token[]): Token[] {
+  return tokens.map(cloneToken);
+}
+
+function cloneToken(token: Token): Token {
+  const copy = Object.assign(Object.create(Object.getPrototypeOf(token) as object) as Token, token);
+  copy.attrs = token.attrs && token.attrs.map(([name, value]) => [name, value]);
+  copy.children = token.children && cloneTokens(token.children);
+  if (token.meta) {
+    const wireframe = wireframeOf(token);
+    copy.meta = wireframe ? { ...token.meta, wireframe: { ...wireframe } } : { ...token.meta };
+  }
+  return copy;
+}
+
+/** A copy of a document parsed (`cloneTokens`), to be rendered with what its parse added to its env (the footnotes). */
+export function cloneParsed(parsed: ParsedDocument): ParsedDocument {
+  return { tokens: cloneTokens(parsed.tokens), env: { ...parsed.env } };
+}
+
+/**
+ * Renders the document and tells the exporter which tokens were left out of the body. With the `checks` of the tokens
+ * found already (with the same `t` and `rules` as `env`), they are not found again: not those of what `omitDetails`
+ * leaves out, which changes them.
+ */
+export function renderTokenContent(md: MarkdownIt, tokens: Token[], env: RenderEnv, checks?: RenderChecks): { html: string; omitted?: ReadonlySet<number> } {
+  const t = env.t ?? formatMessage;
+  const { diagrams, details, warnings } = checks && !env.omitDetails ? checks : renderChecks(tokens, env);
   // Found in the whole document, as the warnings and links are: what is left out does not change them.
   const omitted = env.omitDetails
     ? omitDetailRanges(

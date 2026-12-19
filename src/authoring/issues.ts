@@ -9,6 +9,7 @@ import { traceabilityOf } from '../markdown/traceability';
 import type { WireframeFiles } from '../markdown/wireframe';
 import { checkRules } from '../rules/check';
 import type { RulesConfig } from '../rules/config';
+import type { RenderChecks } from '../markdown/render';
 
 export interface Issue {
   /** 0-based line in the Markdown document. */
@@ -33,6 +34,20 @@ export function collectIssues(md: MarkdownIt, source: string, t: Translate = for
  * with the problems by the `rules` of its `.mdddrc.json` read by the host.
  */
 export function issuesOf(tokens: Token[], t: Translate = formatMessage, rules?: RulesConfig): Issue[] {
+  return checkDocument(tokens, t, rules).issues;
+}
+
+/**
+ * The problems of a document (`issuesOf`), with what was found to find them: what the preview needs to render the
+ * document parsed with `{ t, rules }` (`RenderChecks`, to be given to `renderTokenContent` with a copy of the tokens), so
+ * that it is not found again for it.
+ */
+export interface DocumentChecks extends RenderChecks {
+  issues: Issue[];
+}
+
+/** The `DocumentChecks` of a document parsed with `{ t, wireframes }` (or with its wireframes attached), which it does not change. */
+export function checkDocument(tokens: Token[], t: Translate = formatMessage, rules?: RulesConfig): DocumentChecks {
   const { diagrams, warnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
   const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
@@ -86,5 +101,10 @@ export function issuesOf(tokens: Token[], t: Translate = formatMessage, rules?: 
     }
   }
 
-  return issues.concat(traceabilityOf(tokens).issues, checkRules(tokens, rules, t, details.ranges)).sort((a, b) => a.line - b.line);
+  const all = issues.concat(traceabilityOf(tokens).issues, checkRules(tokens, rules, t, details.ranges)).sort((a, b) => a.line - b.line);
+  // Those the preview shows, in the same order (`renderChecks`): those of the rules with their rule.
+  const shown = all
+    .filter((issue) => issue.severity === 'warning')
+    .map(({ line, message, rule }) => ({ line, message: rule === undefined ? message : `${message} [${rule}]` }));
+  return { diagrams, details, warnings: shown, issues: all };
 }

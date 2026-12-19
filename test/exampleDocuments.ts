@@ -5,12 +5,15 @@ import type { MarkdownIt } from 'markdown-it';
 import { traceSourcePaths } from '../src/markdown/traceability';
 import { loadTraceSources, type TraceSourceFiles } from '../src/markdown/traceSources';
 import { loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
+import { parseRulesConfig, type RulesConfig } from '../src/rules/config';
 
 export interface ExampleDocument {
   name: string;
   source: string;
   wireframes: WireframeFiles;
   traceSources: TraceSourceFiles;
+  /** The rules of the `.mdddrc.json` of its folder, if it has one. */
+  rules?: RulesConfig;
 }
 
 const EXAMPLES = resolve(__dirname, '..', 'examples');
@@ -37,7 +40,9 @@ export async function exampleDocuments(md: MarkdownIt): Promise<ExampleDocument[
       const from = (relative: string): string => resolve(dirname(path), relative);
       const wireframes = await loadWireframes(md, wireframeSources(tokens), async (src) => read(from(src)));
       const traceSources = await loadTraceSources(traceSourcePaths(tokens), async (src) => read(from(src)));
-      return { name, source, wireframes, traceSources };
+      const config = read(join(dirname(path), '.mdddrc.json'));
+      const rules = config === undefined ? undefined : parseRulesConfig(config, '.mdddrc.json');
+      return { name, source, wireframes, traceSources, rules };
     }),
   );
 }

@@ -290,9 +290,24 @@ export function attachTraceSources(tokens: Token[], files: TraceSourceFiles, t: 
           : t('Source {0} ({1})', id, path));
       }
     }
-    if (tooltip.length > 0) {
-      headings.get(trace.heading.id)?.attrSet('title', tooltip.join('\n'));
+    const heading = headings.get(trace.heading.id);
+    if (heading && tooltip.length > 0) {
+      setTitle(heading, tooltip.join('\n'));
     }
+  }
+}
+
+/**
+ * Sets the title of a heading where the parse would have put it, given the ledgers (`RenderEnv.traceSources`): before its
+ * source line (`data-line`, set at the end of the parse), so that the document is rendered the same when they are
+ * attached after (`attachTraceSources`).
+ */
+function setTitle(heading: Token, title: string): void {
+  const line = heading.attrIndex('data-line');
+  if (line >= 0 && heading.attrIndex('title') < 0) {
+    heading.attrs!.splice(line, 0, ['title', title]);
+  } else {
+    heading.attrSet('title', title);
   }
 }
 
