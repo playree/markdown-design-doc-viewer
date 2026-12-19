@@ -14,9 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  # 拡張・CLI の Release（タグ v*）とデスクトップアプリの Release（タグ desktop-v*）はどちらもこのワークフローを起動するので、
-  # 何もしない側の実行が待っている実行を取り消さないよう、グループを分ける
-  group: ${{ github.workflow }}-${{ startsWith(github.event.release.tag_name, 'desktop-v') && 'desktop' || 'extension' }}
+  # 1 つのグループには待機中の実行が 1 つしか残らず（cancel-in-progress: false でも、後から来た実行が待機中の実行を取り消す）、
+  # 続けて作った Release の公開が飛ばされるので、タグごとにグループを分ける（拡張とデスクトップアプリの Release も別のグループになる）。
+  # そのため続けて作った Release の実行は並行して進む（docs/releasing.md）
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:

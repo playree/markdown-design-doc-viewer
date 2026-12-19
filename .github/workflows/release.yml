@@ -21,9 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  # 拡張・CLI の Release（タグ v*）とデスクトップアプリの Release（タグ desktop-v*）はどちらもこのワークフローを起動するので、
-  # 何もしない側の実行が待っている実行を取り消さないよう、グループを分ける
-  group: ${{ github.workflow }}-${{ startsWith(github.event.release.tag_name, 'desktop-v') && 'desktop' || 'extension' }}
+  # 1 つのグループには待機中の実行が 1 つしか残らず（cancel-in-progress: false でも、後から来た実行が待機中の実行を取り消す）、
+  # 続けて作った Release の公開が飛ばされるので、タグごとにグループを分ける（拡張とデスクトップアプリの Release も別のグループになる）。
+  # そのため続けて作った Release の実行は並行して進む（docs/releasing.md）
+  group: ${{ github.workflow }}-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
@@ -60,8 +61,9 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # プレリリース（1.7.0-rc.1 など）は npm の latest にせず、Marketplace にも公開しない
-          if [[ "$version" == *-* ]]; then
+          # プレリリース（1.7.0-rc.1 など）は npm の latest にせず、Marketplace にも公開しない。
+          # ビルドメタデータ（1.7.0+build-1 の + から後ろ）の - はプレリリースではないので、+ から後ろを除いて判定する
+          if [[ "${version%%+*}" == *-* ]]; then
             echo "dist-tag=next" >> "$GITHUB_OUTPUT"
           else
             echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
