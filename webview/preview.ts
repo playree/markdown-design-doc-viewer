@@ -308,13 +308,16 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-  ): Promise<{ content: HTMLElement; cache: Map<string, string> } | undefined> {
-    const restricted = isRestricted();
+  ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean } | undefined> {
     return queueRender(async () => {
       // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
       if (!isCurrent()) {
         return undefined;
       }
+      // As it is when the render starts, not when it was queued: a host that restricted the raw HTML meanwhile (e.g.
+      // while the update that follows waits for its files) does not have the wireframes of this one add the rules
+      // that only work in the document (`@font-face`, `@property`) to its page.
+      const restricted = isRestricted();
       const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
       const content = document.createElement('div');
       content.append(sanitizeContent(html));
@@ -325,7 +328,7 @@ export function createPreview(ctx: ViewerContext): Preview {
       }
       renderWireframes(content, restricted);
       const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent);
-      return { content, cache };
+      return { content, cache, restricted };
     });
   }
 
@@ -534,7 +537,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // Set before rendering, so that other class changes of the body do not start another update meanwhile.
     const dark = (renderedDark = isDarkTheme());
     // The font of the diagrams (`renderDiagrams`), which a host may change.
-    const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, restricted: isRestricted(), dark, font: getComputedStyle(el).fontFamily };
+    const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
     const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
     if (!built || !isCurrent()) {
@@ -642,7 +645,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     if (currentLine !== undefined) {
       markLine(currentLine, false);
     }
-    shownContent = content;
+    // Restricted or not as it was when the render started (`buildContent`).
+    shownContent = { ...content, restricted: built.restricted };
     saveTabSelection();
   }
 
