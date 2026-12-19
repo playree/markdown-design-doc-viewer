@@ -4,6 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- The extension is also published on [Open VSX](https://open-vsx.org/extension/playree/markdown-design-doc-viewer), to install it in Cursor, Windsurf, VSCodium and other editors based on VS Code.
 - Updated Mermaid to 13.0.0, a rewrite of Mermaid that makes the scripts of the extension, the desktop app and exported HTML smaller. The diagrams look different:
   - `mdDesignDoc.diagramLook` (and `--diagram-look` on the command line) chooses a theme of Mermaid, as Mermaid 13 has no `look` any more: `neo`, the default, draws with Mermaid's new default theme (rounder shapes with shadows, and a color for each participant of a sequence diagram), and `classic` with the colors and flat shapes of Mermaid 12. A diagram can still choose its own theme with `config: theme:` in its front matter, but `config: look:` is ignored.
   - Labels are drawn as SVG text: a label can still be broken with `<br/>`, and `<b>`, `<i>` and the like are drawn. Links (`<a href="…">`) work in labels, and unsupported HTML tags are shown as text. Mermaid 13 does not draw Font Awesome icons (`fa:fa-car`), `click` callbacks or `look: handDrawn` without its plugins, which the viewer does not include. Math labels (`$$...$$`) are shown as plain text, and `config: themeCSS:` is ignored.

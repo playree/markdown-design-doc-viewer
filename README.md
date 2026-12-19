@@ -3,6 +3,7 @@
 [![CI](https://github.com/playree/markdown-design-doc-viewer/actions/workflows/ci.yml/badge.svg)](https://github.com/playree/markdown-design-doc-viewer/actions/workflows/ci.yml)
 [![Visual Studio Marketplace Version](https://vsmarketplacebadges.dev/version/playree.markdown-design-doc-viewer.svg)](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer)
 [![Visual Studio Marketplace Installs](https://vsmarketplacebadges.dev/installs/playree.markdown-design-doc-viewer.svg)](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer)
+[![Open VSX Version](https://img.shields.io/open-vsx/v/playree/markdown-design-doc-viewer)](https://open-vsx.org/extension/playree/markdown-design-doc-viewer)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 English | [日本語](README.ja.md) | [Website](https://playree.github.io/markdown-design-doc-viewer/)
@@ -16,7 +17,7 @@ Each arrow (or flowchart node) in the diagram is linked to a heading in the desc
 
 ## Quick start with AI
 
-1. Install the extension from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer).
+1. Install the extension from the [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=playree.markdown-design-doc-viewer), or from [Open VSX](https://open-vsx.org/extension/playree/markdown-design-doc-viewer) in Cursor, Windsurf, VSCodium and other editors based on VS Code.
 2. Run **Markdown Design Doc Viewer: Install Agent Skill for AI...** from the Command Palette, and choose `~/.claude/skills` (for Claude Code). GitHub Copilot in VS Code needs no setup: the extension comes with the skill.
 3. Ask the AI assistant to write a design document, for example "Write a design document of the login feature". Open it in the preview to see its diagrams beside their steps.
 
