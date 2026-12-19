@@ -88,6 +88,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   let renderSeq = 0;
   let pinned: Active | undefined;
   let currentLine: number | undefined;
+  /** The elements marked with the editor's cursor (`markLine`). */
+  let currentElements: Element[] = [];
   /** `data-seqnotes-key` of the warnings the user closed. The panel is hidden while the warnings are the same. */
   let dismissedWarnings: string | undefined;
   /** `uri` of the last update. */
@@ -557,6 +559,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     // Unknown until the content is set up (`shownContent`).
     shownContent = undefined;
     root.replaceChildren(...Array.from(next.childNodes));
+    lineIndex = undefined;
+    currentElements = [];
     const metadata = root.querySelector<HTMLDetailsElement>('.seqnotes-doc-more');
     if (metadata) {
       metadata.open = metadataOpen;
@@ -1284,13 +1288,63 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   /**
-   * Block elements carrying source lines, in document order, usable for page scrolling. Those of a folded range of the
-   * detailed design are not, which its bar (with the line of its start) stands for.
+   * The block elements carrying source lines (`data-line`), in document order, with their lines: found once for the
+   * content shown (`update` drops them), as the editor's cursor and scrolling are followed. `sorted` when their lines
+   * are in order, as the renderer writes them: they are then searched by halves.
    */
-  function lineElements(): HTMLElement[] {
-    return Array.from(root.querySelectorAll<HTMLElement>('[data-line]')).filter(
-      (el) => !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null && !isHiddenByDetails(el),
-    );
+  let lineIndex: { elements: HTMLElement[]; lines: number[]; sorted: boolean } | undefined;
+
+  function lineIndexOf(): { elements: HTMLElement[]; lines: number[]; sorted: boolean } {
+    if (!lineIndex) {
+      const elements = Array.from(root.querySelectorAll<HTMLElement>('[data-line]'));
+      const lines = elements.map(lineOf);
+      lineIndex = { elements, lines, sorted: lines.every((n, i) => i === 0 || lines[i - 1] <= n) };
+    }
+    return lineIndex;
+  }
+
+  /** How many of the sorted `lines` are at most `line`. */
+  function countAtMost(lines: number[], line: number): number {
+    let low = 0;
+    let high = lines.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (lines[mid] <= line) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  /**
+   * Whether an element carrying a source line is usable for page scrolling. Those of a folded range of the detailed
+   * design are not, which its bar (with the line of its start) stands for.
+   */
+  function scrollsPage(el: HTMLElement): boolean {
+    return !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null && !isHiddenByDetails(el);
+  }
+
+  /** The last element carrying a line at most `line`, and the first after it, of those `usable`; with the first of all. */
+  function elementsAround(line: number, usable: (el: HTMLElement) => boolean): { prev?: HTMLElement; next?: HTMLElement; first?: HTMLElement } {
+    const { elements, lines, sorted } = lineIndexOf();
+    if (!sorted) {
+      const shown = elements.filter(usable);
+      const at = shown.findIndex((el) => !(lineOf(el) <= line));
+      const end = at < 0 ? shown.length : at;
+      return { prev: shown[end - 1], next: shown[end], first: shown[0] };
+    }
+    const at = countAtMost(lines, line);
+    let prev: HTMLElement | undefined;
+    for (let i = at - 1; i >= 0 && !prev; i--) {
+      prev = usable(elements[i]) ? elements[i] : undefined;
+    }
+    let next: HTMLElement | undefined;
+    for (let i = at; i < elements.length && !next; i++) {
+      next = usable(elements[i]) ? elements[i] : undefined;
+    }
+    return { prev, next, first: prev && elements.find(usable) };
   }
 
   /** The arrow or node defined on `line`. */
@@ -1307,24 +1361,14 @@ export function createPreview(ctx: ViewerContext): Preview {
       scrollColumnTo(message, false, scroll);
       return;
     }
-    const elements = lineElements();
-    let prev: HTMLElement | undefined;
-    let next: HTMLElement | undefined;
-    for (const el of elements) {
-      if (lineOf(el) <= line) {
-        prev = el;
-      } else {
-        next = el;
-        break;
-      }
-    }
+    const { prev, next, first } = elementsAround(line, scrollsPage);
     if (!prev) {
       scroll.scrollTo(0);
       return;
     }
     // The first element from the top of the page, so that the margin above it is not scrolled out of view.
     const offset = scroll.top() - scroll.viewport().top;
-    const top = (element: Element): number => (element === elements[0] ? 0 : element.getBoundingClientRect().top + offset);
+    const top = (element: Element): number => (element === first ? 0 : element.getBoundingClientRect().top + offset);
     let y = top(prev);
     const folded = prev instanceof HTMLDetailsElement && !prev.open && line <= Number(prev.dataset.seqnotesEndLine);
     if (!folded && next && lineOf(next) > lineOf(prev)) {
@@ -1343,11 +1387,13 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   function markLine(line: number, reveal: boolean): void {
     currentLine = line;
-    root.querySelectorAll(`.${CURRENT}`).forEach((el) => el.classList.remove(CURRENT));
+    currentElements.forEach((el) => el.classList.remove(CURRENT));
+    currentElements = [];
 
     const message = messageAt(line);
     if (message) {
-      root.querySelectorAll(`[data-seqnotes-line="${line}"]`).forEach((el) => el.classList.add(CURRENT));
+      currentElements = Array.from(root.querySelectorAll(`[data-seqnotes-line="${line}"]`));
+      currentElements.forEach((el) => el.classList.add(CURRENT));
       const active = activeFor(message);
       if (active) {
         pinned = { pair: active.pair, target: active.target };
@@ -1363,21 +1409,13 @@ export function createPreview(ctx: ViewerContext): Preview {
       return;
     }
 
-    let found: Element | undefined;
-    for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
-      if (!reveal && isHiddenByDetails(el)) {
-        // In a folded range of the detailed design, left folded when the preview is updated: its bar is marked instead.
-        // The cursor moved into it opens it (below).
-        continue;
-      }
-      if (lineOf(el) <= line) {
-        // Highlight the group heading or tree parent if the row at the cursor is folded away.
-        found = tableRowShownAt(el);
-      } else {
-        break;
-      }
-    }
+    // One in a folded range of the detailed design, left folded when the preview is updated, is not: its bar is marked
+    // instead. The cursor moved into it opens it (below).
+    const { prev } = elementsAround(line, (el) => reveal || !isHiddenByDetails(el));
+    // Highlight the group heading or tree parent if the row at the cursor is folded away.
+    const found = prev && tableRowShownAt(prev);
     if (found) {
+      currentElements = [found];
       found.classList.add(CURRENT);
       if (reveal) {
         revealHidden(found);
