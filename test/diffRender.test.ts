@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { renderDiff } from '../src/diff/diffRender';
-import { createMarkdown, renderDocument } from '../src/markdown/render';
-import { loadWireframes, wireframeSources } from '../src/markdown/wireframe';
+import { parseRevision, renderDiff } from '../src/diff/diffRender';
+import { createMarkdown, renderDocument, type RenderEnv } from '../src/markdown/render';
+import { attachTraceSources } from '../src/markdown/traceability';
+import { attachWireframes, loadWireframes, wireframeSources } from '../src/markdown/wireframe';
+import { formatMessage, type Translate } from '../src/shared/l10n';
+import { exampleDocuments } from './exampleDocuments';
 
 const md = createMarkdown();
 const doc = (...lines: string[]): string => lines.join('\n');
@@ -188,5 +191,32 @@ describe('renderDiff around the blocks that show nothing', () => {
   it('gives the footnotes of the revision ids of their own', () => {
     const { html } = renderDiff(md, doc('Old text here[^1].', '', '[^1]: old note'), doc('Different words entirely[^1].', '', '[^1]: new note'));
     expect(html.match(/id="fnref1"/g)).toHaveLength(1);
+  });
+});
+
+describe('renderDiff of documents parsed before', () => {
+  it('renders the revision parsed once (parseRevision) and the document parsed with its files as their sources', async () => {
+    const t: Translate = (message, ...args) => `[${formatMessage(message, ...args)}]`;
+    const docs = await exampleDocuments(md);
+    // Each document compared with itself edited (every 5th line left out, with others changed), and with another one.
+    const edited = (source: string): string => source.split('\n').filter((_, i) => i % 5 !== 3).map((line, i) => (i % 9 === 4 ? `${line} changed` : line)).join('\n');
+    for (const [i, doc] of docs.entries()) {
+      const other = docs[(i + 1) % docs.length];
+      for (const before of [edited(doc.source), other.source, doc.source]) {
+        const wireframes = { ...other.wireframes, ...doc.wireframes };
+        const env: RenderEnv = { t, wireframes, traceSources: doc.traceSources, rules: doc.rules, frontMatter: i % 2 === 0, messageWrapWidth: 24, resolveResource: (src) => `res:${src}` };
+        const expected = renderDiff(md, before, doc.source, env);
+        const afterEnv: RenderEnv = { t };
+        const after = { tokens: md.parse(doc.source, afterEnv), env: afterEnv };
+        attachWireframes(md, after.tokens, doc.wireframes);
+        attachTraceSources(after.tokens, doc.traceSources, t);
+        const revision = parseRevision(md, before, t);
+        const snapshot = JSON.stringify([revision.tokens, after.tokens]);
+        for (let k = 0; k < 2; k++) {
+          expect(renderDiff(md, before, doc.source, env, { before: revision, after }), doc.name).toEqual(expected);
+        }
+        expect(JSON.stringify([revision.tokens, after.tokens]), doc.name).toBe(snapshot);
+      }
+    }
   });
 });

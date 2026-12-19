@@ -3,9 +3,9 @@ import { readComparedFile, resolveDocumentPath, WireframeWatcher, type DocumentA
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type PreviewTheme, type ToWebview, type WebviewState } from '../shared/protocol';
 import { isExternalUrl, safeDecode, SCHEME_RE } from '../export/exportPage';
 import { markdownDocumentLink } from '../shared/documentLinks';
-import { renderDiff } from '../diff/diffRender';
+import { parseRevision, renderDiff } from '../diff/diffRender';
 import { DEFAULT_MESSAGE_WRAP_WIDTH, isWrapWidth } from '../diagrams/sequenceWrap';
-import { cloneParsed, createMarkdown, escapeHtml, renderTokenContent, type RenderEnv } from '../markdown/render';
+import { cloneParsed, createMarkdown, escapeHtml, renderTokenContent, type ParsedDocument, type RenderEnv } from '../markdown/render';
 
 export const PREVIEW_VIEW_TYPE = 'mdDesignDoc.preview';
 /** Custom editor shown in "Reopen Editor With..." for Markdown files. */
@@ -329,6 +329,8 @@ export class Preview {
   private exportId = 0;
   /** The revision or file whose differences are shown, if any. */
   private compared: Comparison | undefined;
+  /** The revision or file compared with, parsed once for the renders while it does not change (`parseRevision`). */
+  private revision: { source: string; parsed: ParsedDocument } | undefined;
   /** The last reading of the file compared with, so that an earlier one that ends later does not replace it. */
   private comparedReads = 0;
   /** Follows the files of the wireframes shown. */
@@ -465,6 +467,7 @@ export class Preview {
       return;
     }
     this.compared = comparison;
+    this.revision = undefined;
     this.comparedReads++;
     this.comparedWatcher.watch(new Set(comparison?.file ? [comparison.file.toString()] : []));
     if (comparison?.file) {
@@ -556,7 +559,10 @@ export class Preview {
     const reveal = this.pendingReveal ?? {};
     // Rendered from a copy of the tokens of the analysis: rendering changes them, and they are shared.
     if (comparison && before !== undefined) {
-      const { html, old, stats } = renderDiff(this.md, before, source, env);
+      if (this.revision?.source !== before) {
+        this.revision = { source: before, parsed: parseRevision(this.md, before, vscode.l10n.t) };
+      }
+      const { html, old, stats } = renderDiff(this.md, before, source, env, { before: this.revision.parsed, after: analysis });
       this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } });
     } else {
       const parsed = cloneParsed(analysis);

@@ -6,7 +6,8 @@ import { diffArrays } from 'diff';
 import markdownit, { type MarkdownIt, type Token } from 'markdown-it';
 import { columnBoundaries, DELETED_DETAIL_OWNER, findDetailRanges, isDetailStart, type DetailRange } from '../markdown/detail';
 import { isMermaidFence, linkDiagrams } from '../markdown/linker';
-import { RENDERED_HTML, renderTokens, type RenderEnv } from '../markdown/render';
+import { cloneParsed, RENDERED_HTML, renderTokens, type ParsedDocument, type RenderEnv } from '../markdown/render';
+import { attachWireframes } from '../markdown/wireframe';
 import { alignDetailCells, tableDetailLayout, type TableDetailLayout } from '../markdown/tables';
 import { similarity, wordSegmenter } from './textDiff';
 
@@ -186,14 +187,40 @@ function align(before: Unit[], after: Unit[], alike: (a: Unit, b: Unit, compareT
   return ops;
 }
 
-export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: string, env: RenderEnv = {}): DiffRender {
+/** The ids of the footnotes of a revision, which would be taken for those of the document. */
+const REVISION_DOC_ID = 'seqnotes-old';
+
+/** The env a revision is parsed with (`parseRevision`), the options of the parse only. */
+const revisionParseEnv = (t: RenderEnv['t']): RenderEnv => ({ t, forExport: true, docId: REVISION_DOC_ID });
+
+/**
+ * Parses a revision for `renderDiff` (with the `t` of its env), without its wireframes, which `renderDiff` attaches to
+ * a copy: to be kept while the document is compared with the same revision, which is then not parsed at each render.
+ */
+export function parseRevision(md: MarkdownIt, source: string, t?: RenderEnv['t']): ParsedDocument {
+  const env = revisionParseEnv(t);
+  return { tokens: md.parse(source, env), env };
+}
+
+/**
+ * Renders the document `afterSource` with its differences from the revision `beforeSource`. Either of them may be given
+ * parsed already (`parsed`), which is not changed (a copy of it is rendered): the revision by `parseRevision`, the
+ * document with its files as with `env` (e.g. the tokens of the analysis of the extension host).
+ */
+export function renderDiff(
+  md: MarkdownIt,
+  beforeSource: string,
+  afterSource: string,
+  env: RenderEnv = {},
+  parsed: { before?: ParsedDocument; after?: ParsedDocument } = {},
+): DiffRender {
   const segmenter = wordSegmenter();
   const alike = (a: Unit, b: Unit, compareText: boolean): boolean =>
     a.kind === b.kind && (CONTAINERS.has(a.kind) || a.kind === 'mermaid' || (compareText && similarity(a.key, b.key, segmenter) >= SIMILAR));
   // Without source lines (`forExport`), so that the revision's blocks do not take part in the editor sync, and with
   // other ids for its footnotes (`docId`), which would be taken for those of the document.
   // Both versions use the same wireframe assets supplied by the host. The assets themselves are not compared.
-  const beforeEnv: RenderEnv = {
+  const beforeOptions: RenderEnv = {
     resolveResource: env.resolveResource,
     resolveLink: env.resolveLink,
     t: env.t,
@@ -201,11 +228,27 @@ export function renderDiff(md: MarkdownIt, beforeSource: string, afterSource: st
     headingNumbers: env.headingNumbers,
     messageWrapWidth: env.messageWrapWidth,
     wireframes: env.wireframes,
-    forExport: true,
-    docId: 'seqnotes-old',
+    ...revisionParseEnv(env.t),
   };
-  const beforeTokens = md.parse(beforeSource, beforeEnv);
-  const afterTokens = md.parse(afterSource, env);
+  let beforeEnv: RenderEnv;
+  let beforeTokens: Token[];
+  if (parsed.before) {
+    const copy = cloneParsed(parsed.before);
+    attachWireframes(md, copy.tokens, env.wireframes ?? {});
+    beforeEnv = { ...copy.env, ...beforeOptions };
+    beforeTokens = copy.tokens;
+  } else {
+    beforeEnv = beforeOptions;
+    beforeTokens = md.parse(beforeSource, beforeEnv);
+  }
+  let afterTokens: Token[];
+  if (parsed.after) {
+    const copy = cloneParsed(parsed.after);
+    env = { ...copy.env, ...env };
+    afterTokens = copy.tokens;
+  } else {
+    afterTokens = md.parse(afterSource, env);
+  }
   for (const token of beforeTokens) {
     // Not targets of links nor of the contents, and not in conflict with the ids of the document.
     if (token.type === 'heading_open' && token.attrs) {
