@@ -405,11 +405,10 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
           const uri = manager.activeUri() ?? doc.uri;
           if (!manager.isShown(uri)) {
             // Before it is ready: also closed when it does not respond.
-            opened = manager.show(uri, vscode.ViewColumn.Beside);
-            opened.exportOnly = true;
+            opened = manager.show(uri, vscode.ViewColumn.Beside, { exportOnly: true });
           }
           try {
-            preview = await manager.readyPreview(uri);
+            preview = await manager.readyPreview(uri, { exportOnly: true });
           } catch (error) {
             // Not waited for again for each of the others.
             const message = error instanceof Error ? error.message : String(error);

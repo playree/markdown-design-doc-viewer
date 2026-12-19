@@ -383,8 +383,8 @@ export class DocumentAnalyzer implements vscode.Disposable {
   }
 
   /** Reads wireframes used only by a compared file, relative to the current document. */
-  async readAdditionalWireframes(document: vscode.Uri, source: string, loaded: WireframeFiles): Promise<DocumentWireframes> {
-    const srcs = wireframeSources(this.md.parse(source, {})).filter((src) => !Object.hasOwn(loaded, src));
+  async readAdditionalWireframes(document: vscode.Uri, tokens: Token[], loaded: WireframeFiles): Promise<DocumentWireframes> {
+    const srcs = wireframeSources(tokens).filter((src) => !Object.hasOwn(loaded, src));
     // Read again when its files change meanwhile, as they may not be followed yet (like `analyze`).
     const { value, stale } = await this.computations.run(
       () => loadDocumentWireframes(this.md, document, srcs, (uri) => this.readText(uri)),

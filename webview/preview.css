@@ -133,6 +133,18 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   word-wrap: break-word;
 }
 
+.seqnotes-open-preview {
+  margin-top: 12px;
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--seqnotes-border);
+  cursor: pointer;
+}
+.seqnotes-open-preview:hover { background: var(--vscode-toolbar-hoverBackground); }
+.seqnotes-open-preview:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+
 /* ---------------------------------------------------------------- Markdown */
 
 :where(.seqnotes-viewer) :is(h1, h2, h3, h4, h5, h6) {

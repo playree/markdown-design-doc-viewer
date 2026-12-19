@@ -27,4 +27,6 @@ const preview = createPreview({
 
 window.addEventListener('message', (event: MessageEvent<ToWebview>) => void preview.handle(event.data));
 
+document.getElementById('seqnotes-open-preview')?.addEventListener('click', () => vscode.postMessage({ type: 'showDocument' }));
+
 vscode.postMessage({ type: 'ready' });

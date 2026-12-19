@@ -63,7 +63,7 @@ function readTheme(value: string | undefined): PreviewTheme {
  * The page of a webview that shows the preview (webview/main.ts): the document is sent to it with `update` once it
  * is `ready`. Also that of the list of the design documents (designDocsPanel.ts).
  */
-export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, theme: PreviewTheme): string {
+export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, theme: PreviewTheme, exportOnly = false): string {
   const dist = vscode.Uri.joinPath(extensionUri, 'dist');
   const script = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.js'));
   const style = webview.asWebviewUri(vscode.Uri.joinPath(dist, 'webview.css'));
@@ -80,6 +80,9 @@ export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, 
   const titles = Object.entries(WEBVIEW_TITLES)
     .map(([name, title]) => ` data-seqnotes-${name}="${escapeHtml(vscode.l10n.t(title))}"`)
     .join('');
+  const openPreview = exportOnly
+    ? `<button type="button" id="seqnotes-open-preview" class="seqnotes-open-preview">${escapeHtml(vscode.l10n.t('Open Preview'))}</button>`
+    : '';
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -89,7 +92,7 @@ export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, 
 <link rel="stylesheet" href="${style}">
 </head>
 <body class="seqnotes-viewer" data-seqnotes-theme="${theme}"${titles}>
-<div id="seqnotes-root" class="seqnotes-viewer-root"></div>
+<div id="seqnotes-root" class="seqnotes-viewer-root">${openPreview}</div>
 <script nonce="${n}" src="${script}"></script>
 </body>
 </html>`;
@@ -174,14 +177,16 @@ export class PreviewManager implements vscode.Disposable {
     );
   }
 
-  show(uri: vscode.Uri, column: vscode.ViewColumn, { reuseCustomEditor = false, preserveFocus = true } = {}): Preview {
+  show(uri: vscode.Uri, column: vscode.ViewColumn, { reuseCustomEditor = false, preserveFocus = true, exportOnly = false } = {}): Preview {
     const previews = [...(this.previews.get(uri.toString()) ?? [])];
     const existing = reuseCustomEditor
       ? previews.find((p) => p.panel.viewColumn === column) ?? previews[0]
       : previews.find((p) => p.kind === 'panel');
     if (existing) {
       // Shown to be read: no longer closed after the export it was opened for.
-      existing.exportOnly = false;
+      if (!exportOnly) {
+        existing.showDocument();
+      }
       existing.panel.reveal(column);
       return existing;
     }
@@ -190,7 +195,7 @@ export class PreviewManager implements vscode.Disposable {
       retainContextWhenHidden: true,
       enableFindWidget: true,
     });
-    return this.attach(panel, uri, 'panel');
+    return this.attach(panel, uri, 'panel', exportOnly);
   }
 
   /** Whether a preview (panel or custom editor) of the document is open. */
@@ -207,7 +212,7 @@ export class PreviewManager implements vscode.Disposable {
   activePreview(): Preview | undefined {
     for (const set of this.previews.values()) {
       for (const preview of set) {
-        if (preview.panel.active) {
+        if (preview.panel.active && !preview.exportOnly) {
           return preview;
         }
       }
@@ -215,9 +220,12 @@ export class PreviewManager implements vscode.Disposable {
     return undefined;
   }
 
-  /** A preview of the document that has loaded, opened to the side if there is none. */
-  async readyPreview(uri: vscode.Uri): Promise<Preview> {
-    const preview = this.previews.get(uri.toString())?.values().next().value ?? this.show(uri, vscode.ViewColumn.Beside);
+  /** A loaded preview, opened to the side if there is none. An export-only preview loads just its webview. */
+  async readyPreview(uri: vscode.Uri, { exportOnly = false } = {}): Promise<Preview> {
+    const preview = this.previews.get(uri.toString())?.values().next().value ?? this.show(uri, vscode.ViewColumn.Beside, { exportOnly });
+    if (!exportOnly) {
+      preview.showDocument();
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error(vscode.l10n.t('The preview did not respond.'))), EXPORT_TIMEOUT_MS);
@@ -234,14 +242,19 @@ export class PreviewManager implements vscode.Disposable {
     this.previews.get(uri.toString())?.forEach(fn);
   }
 
-  private attach(panel: vscode.WebviewPanel, uri: vscode.Uri, kind: PreviewKind): Preview {
+  private attach(panel: vscode.WebviewPanel, uri: vscode.Uri, kind: PreviewKind, exportOnly = false): Preview {
     const key = uri.toString();
     const preview = new Preview(panel, uri, kind, this.extensionUri, this.md, this.analyzer, {
       settings: () => this.settings,
       // A custom editor occupies the document's tab, so the source opens beside it.
       revealLine: (line) => this.revealLine(uri, line, kind === 'editor' ? vscode.ViewColumn.Beside : vscode.ViewColumn.One),
       show: (document, column) => this.show(document, column, { reuseCustomEditor: true, preserveFocus: false }),
-    });
+      didShowDocument: () => {
+        if (panel.active) {
+          this.activePreviewChanged.fire();
+        }
+      },
+    }, exportOnly);
     let set = this.previews.get(key);
     if (!set) {
       set = new Set();
@@ -306,11 +319,11 @@ interface PreviewHost {
   revealLine(line: number): void;
   /** Shows the preview panel of another document (a link to it), or of the same one. */
   show(uri: vscode.Uri, column: vscode.ViewColumn): Preview;
+  /** An export-only panel became a normal preview. */
+  didShowDocument(): void;
 }
 
 export class Preview {
-  /** Opened to render the documents of an export (`exportAllHtml`), which closes it after them unless it was shown meanwhile. */
-  exportOnly = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private ready = false;
   private disposed = false;
@@ -321,7 +334,7 @@ export class Preview {
   private readonly listeners: vscode.Disposable;
   private setReady!: () => void;
   private setClosed!: (error: Error) => void;
-  /** Resolved once the webview has loaded and received the document, rejected when it is closed before. */
+  /** Resolved once the webview has loaded and, for a regular preview, received the document, rejected if closed first. */
   readonly whenReady = new Promise<void>((resolve, reject) => {
     this.setReady = resolve;
     this.setClosed = reject;
@@ -354,6 +367,8 @@ export class Preview {
     private readonly md: ReturnType<typeof createMarkdown>,
     private readonly analyzer: DocumentAnalyzer,
     private readonly host: PreviewHost,
+    /** Opened to render an export, which closes it after the export unless it is shown meanwhile. */
+    public exportOnly = false,
   ) {
     this.wireframeWatcher = new WireframeWatcher(analyzer, () => this.scheduleUpdate());
     this.comparedWatcher = new WireframeWatcher(analyzer, () => { void this.readCompared(); });
@@ -372,11 +387,17 @@ export class Preview {
       ],
     };
     panel.webview.html = this.shell();
+    let active = panel.active;
     this.listeners = vscode.Disposable.from(
       panel.webview.onDidReceiveMessage((message: FromWebview) => {
         this.onMessage(message).catch((error: unknown) => console.error('Could not handle a message of the preview', error));
       }),
       panel.onDidChangeViewState(() => {
+        // A temporary panel can be active when it is created, before the user selects it.
+        if (!active && panel.active) {
+          this.showDocument();
+        }
+        active = panel.active;
         if (panel.visible && (this.outdated || this.pendingReveal)) {
           this.refresh();
         }
@@ -401,6 +422,18 @@ export class Preview {
   /** Whether the preview was closed. */
   get closed(): boolean {
     return this.disposed;
+  }
+
+  /** Turns an export-only renderer into a normal preview when the user opens it. */
+  showDocument(): void {
+    if (this.exportOnly) {
+      this.exportOnly = false;
+      if (this.ready) {
+        this.refresh();
+        this.markEditorLine();
+      }
+      this.host.didShowDocument();
+    }
   }
 
   /** The revision or file whose differences are shown, if any (exported with the document). */
@@ -526,6 +559,9 @@ export class Preview {
   async update(): Promise<void> {
     clearTimeout(this.timer);
     this.outdated = false;
+    if (this.exportOnly) {
+      return;
+    }
     const update = ++this.updates;
     const document = await vscode.workspace.openTextDocument(this.uri);
     const source = document.getText();
@@ -535,16 +571,23 @@ export class Preview {
     }
     const comparison = this.compared;
     const before = comparison?.source;
-    const additional = comparison?.file && before !== undefined
-      ? await this.analyzer.readAdditionalWireframes(this.uri, before, analysis.files)
+    let revision: ParsedDocument | undefined;
+    if (before !== undefined) {
+      if (this.revision?.source !== before) {
+        this.revision = { source: before, parsed: parseRevision(this.md, before, vscode.l10n.t) };
+      }
+      revision = this.revision.parsed;
+    }
+    const additional = comparison?.file && revision
+      ? await this.analyzer.readAdditionalWireframes(this.uri, revision.tokens, analysis.files)
       : undefined;
     if (this.disposed || update !== this.updates || comparison !== this.compared || before !== comparison?.source) {
       return;
     }
     const followed = this.wireframeWatcher.watch(additional ? new Set([...analysis.dependencies, ...additional.dependencies]) : analysis.dependencies);
-    if (additional && before !== undefined && followed.some((file) => additional.dependencies.has(file))) {
+    if (additional && revision && followed.some((file) => additional.dependencies.has(file))) {
       // Read before they were followed: a change on the disk meanwhile was not seen (`retain`), so read again.
-      void this.analyzer.readAdditionalWireframes(this.uri, before, analysis.files).then(
+      void this.analyzer.readAdditionalWireframes(this.uri, revision.tokens, analysis.files).then(
         (again) => {
           if (!this.disposed && update === this.updates && JSON.stringify(again.files) !== JSON.stringify(additional.files)) {
             this.scheduleUpdate();
@@ -558,11 +601,8 @@ export class Preview {
       wireframes: additional ? { ...analysis.files, ...additional.files } : analysis.files, traceSources: analysis.traceSources, rules: analysis.rules };
     const reveal = this.pendingReveal ?? {};
     // Rendered from a copy of the tokens of the analysis: rendering changes them, and they are shared.
-    if (comparison && before !== undefined) {
-      if (this.revision?.source !== before) {
-        this.revision = { source: before, parsed: parseRevision(this.md, before, vscode.l10n.t) };
-      }
-      const { html, old, stats } = renderDiff(this.md, before, source, env, { before: this.revision.parsed, after: analysis });
+    if (comparison && before !== undefined && revision) {
+      const { html, old, stats } = renderDiff(this.md, before, source, env, { before: revision, after: analysis });
       this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } });
     } else {
       const parsed = cloneParsed(analysis);
@@ -587,6 +627,14 @@ export class Preview {
     }
   }
 
+  /** Marks the cursor of the visible editor when the preview starts showing its document. */
+  private markEditorLine(): void {
+    const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === this.uri.toString());
+    if (editor && this.host.settings().syncEditor) {
+      this.post({ type: 'markLine', line: editor.selection.active.line });
+    }
+  }
+
   private async onMessage(message: FromWebview): Promise<void> {
     switch (message.type) {
       case 'ready': {
@@ -599,12 +647,14 @@ export class Preview {
           // Also when the document could not be shown: an export does not wait for it.
           this.setReady();
         }
-        const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === this.uri.toString());
-        if (editor && this.host.settings().syncEditor) {
-          this.post({ type: 'markLine', line: editor.selection.active.line });
+        if (!this.exportOnly) {
+          this.markEditorLine();
         }
         break;
       }
+      case 'showDocument':
+        this.showDocument();
+        break;
       case 'revealLine':
         this.host.revealLine(message.line);
         break;
@@ -666,6 +716,6 @@ export class Preview {
   }
 
   private shell(): string {
-    return webviewShell(this.panel.webview, this.extensionUri, this.host.settings().theme);
+    return webviewShell(this.panel.webview, this.extensionUri, this.host.settings().theme, this.exportOnly);
   }
 }

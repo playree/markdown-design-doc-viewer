@@ -376,19 +376,36 @@ export function createPreview(ctx: ViewerContext): Preview {
       sanitized.set(source, html);
       pre.textContent = html;
       const key = [restricted, html, ...WIREFRAME_ATTRS.map((name) => block.getAttribute(name))].join('\n');
+      const mount = (): HTMLElement => {
+        const frame = mountWireframe(block, html, metaOf(block), { restricted, pages: wireframePages });
+        diagramSources.set(frame, html);
+        const shadow = frame.querySelector(':scope > .seqnotes-wireframe-screen')?.shadowRoot;
+        // A preview update resets the state of its mock-up. Reuse untouched pages (even those with form controls),
+        // but mount them afresh after interaction. Media can change state on its own.
+        if (shadow && !shadow.querySelector('audio, video')) {
+          shownKeys.set(frame, key);
+          const forget = (): void => { shownKeys.delete(frame); };
+          for (const type of ['pointerdown', 'keydown', 'focusin', 'input', 'change', 'toggle', 'scroll']) {
+            shadow.addEventListener(type, forget, true);
+          }
+        }
+        return frame;
+      };
       const shown = reuse?.shown.get(key)?.shift();
       if (shown instanceof HTMLElement) {
         wireframePages.keep(html, restricted);
         reuse!.moves.push(() => {
+          // It could have been interacted with while this update waited for its diagrams to render.
+          if (shownKeys.get(shown) !== key) {
+            return mount();
+          }
           const notes = shown.parentElement ? Array.from(shown.parentElement.querySelectorAll(':scope > .seqnotes-wireframe-note')) : [];
           adoptWireframe(block, shown, notes, restricted);
           return shown;
         });
         continue;
       }
-      const frame = mountWireframe(block, html, metaOf(block), { restricted, pages: wireframePages });
-      diagramSources.set(frame, html);
-      shownKeys.set(frame, key);
+      mount();
     }
     // Those of this render only, which the next one likely has too.
     sanitizedWireframes = sanitized;
@@ -641,7 +658,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: true });
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: !pendingScroll?.newDocument });
     if (!built || !isCurrent()) {
       // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
       // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
