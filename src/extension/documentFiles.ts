@@ -80,8 +80,10 @@ async function readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | u
 }
 
 /**
- * The text of a Markdown file a document is compared with: that of its editor when it is open (with the changes not
- * saved yet), or else read in its encoding (`files.encoding`), without a BOM. Rejected when it cannot be read.
+ * The text of a Markdown file a document is compared with, or exported with others: that of its editor when it is open
+ * (with the changes not saved yet), or else read in its encoding (`files.encoding`), without a BOM, as the text of a
+ * document opened (`openTextDocument`) would be, but without opening one (which the diagnostics would analyze).
+ * Rejected when it cannot be read.
  */
 export async function readComparedFile(uri: vscode.Uri): Promise<string> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
@@ -121,7 +123,12 @@ async function loadDocumentWireframes(
 
 /** Reads the wireframes in `sources` and their style sheets, relative to `document` and within `embeddableFolders`. */
 export function readWireframes(md: MarkdownIt, document: vscode.Uri, ...sources: string[]): Promise<DocumentWireframes> {
-  return loadDocumentWireframes(md, document, wireframeSources(...sources.map((source) => md.parse(source, {}))), readText);
+  return readTokenWireframes(md, document, ...sources.map((source) => md.parse(source, {})));
+}
+
+/** `readWireframes` of documents parsed. */
+export function readTokenWireframes(md: MarkdownIt, document: vscode.Uri, ...documents: Token[][]): Promise<DocumentWireframes> {
+  return loadDocumentWireframes(md, document, wireframeSources(...documents), readText);
 }
 
 /** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
@@ -168,8 +175,13 @@ async function loadDocumentTraceSources(
   return { traceSources, dependencies };
 }
 
-export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, source: string): Promise<TraceSourceFiles> {
-  const { traceSources } = await loadDocumentTraceSources(document, traceSourcePaths(md.parse(source, {})), (uri) => readText(uri, true));
+export function readTraceSources(md: MarkdownIt, document: vscode.Uri, source: string): Promise<TraceSourceFiles> {
+  return readTokenTraceSources(document, md.parse(source, {}));
+}
+
+/** `readTraceSources` of a document parsed. */
+export async function readTokenTraceSources(document: vscode.Uri, tokens: Token[]): Promise<TraceSourceFiles> {
+  const { traceSources } = await loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => readText(uri, true));
   return traceSources;
 }
 

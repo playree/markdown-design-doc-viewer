@@ -8,7 +8,7 @@ import type { Translate } from '../shared/l10n';
 import { headingText } from '../markdown/linker';
 import { frontMatterValue, parseFrontMatter, type FrontMatterEntry } from '../markdown/markdownExtras';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
-import { escapeHtml, renderTokenContent, type RenderEnv } from '../markdown/render';
+import { escapeHtml, renderTokenContent, type ParsedDocument, type RenderEnv } from '../markdown/render';
 import { wireframeOf } from '../markdown/wireframe';
 import { safeDecode, SCHEME_RE } from '../shared/documentLinks';
 
@@ -96,20 +96,30 @@ async function withImages<T>(
 }
 
 /**
- * Renders the document and finds its title among the tokens kept. The local images (not `isExternalUrl`) are given to
+ * Parses a document to be rendered by `renderForExport` with `env` (the same options, `omitDetails` among them), e.g. to
+ * read the files it uses from its tokens and attach them (`attachWireframes`, `attachTraceSources`) before.
+ */
+export function parseForExport(md: MarkdownIt, source: string, env: Omit<RenderEnv, 'forExport' | 'resolveResource'>): ParsedDocument {
+  const exportEnv: RenderEnv = { ...env, forExport: true };
+  return { tokens: md.parse(source, exportEnv), env: exportEnv };
+}
+
+/**
+ * Renders the document (or the one `parseForExport` parsed with the same `env`) and finds its title among the tokens kept. The local images (not `isExternalUrl`) are given to
  * `resolveImage`, which returns their data URI or a link to them. A link keeps the query and fragment of `src`
  * (such as `icons.svg#save`). The CLI can also request the omitted wireframes with part selectors for validation.
  */
 export async function renderForExport(
   md: MarkdownIt,
-  source: string,
+  source: string | ParsedDocument,
   env: Omit<RenderEnv, 'forExport' | 'resolveResource'>,
   resolveImage: (src: string) => Promise<string>,
   { checkOmittedWireframes = false } = {},
 ): Promise<{ html: string; title: string; omittedWireframes: string }> {
   const { result, resolve } = await withImages((resolveResource) => {
-    const exportEnv: RenderEnv = { ...env, forExport: true, resolveResource };
-    const tokens = md.parse(source, exportEnv);
+    // With what the parse added to its env (the footnotes, the reference definitions).
+    const exportEnv: RenderEnv = { ...(typeof source === 'string' ? {} : source.env), ...env, forExport: true, resolveResource };
+    const tokens = typeof source === 'string' ? md.parse(source, exportEnv) : source.tokens;
     const { html, omitted } = renderTokenContent(md, tokens, exportEnv);
     const title = titleOf(tokens, '', omitted);
     const wireframes = checkOmittedWireframes && omitted?.size

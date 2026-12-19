@@ -385,6 +385,15 @@ export function createMarkdown(): MarkdownIt {
   return md;
 }
 
+/**
+ * A document parsed: its tokens, and the env they were parsed with, which holds what the renderer needs of the parse
+ * (the footnotes and the reference definitions) besides the options.
+ */
+export interface ParsedDocument {
+  tokens: Token[];
+  env: RenderEnv;
+}
+
 export function renderDocument(md: MarkdownIt, source: string, env: RenderEnv = {}): string {
   return renderTokens(md, md.parse(source, env), env);
 }
