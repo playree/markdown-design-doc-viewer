@@ -3,6 +3,7 @@
  * rendering the mermaid diagrams of an exported file (cli.ts) and the README screenshots (scripts/screenshots.ts).
  */
 import { existsSync, globSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import type { Browser, BrowserType, Page } from 'playwright-core';
 import { formatMessage, type Translate } from '../shared/l10n';
@@ -88,37 +89,20 @@ export interface ExportedBody {
 }
 
 /** One page of the webview in headless Chrome, which renders the bodies of exported files one after another. */
-export class HeadlessRenderer {
-  private nextId = 0;
+class WebviewPage {
   private readonly pending = new Map<number, { resolve: (body: ExportedBody) => void; reject: (error: Error) => void }>();
   private page!: Page;
 
-  private constructor(
+  constructor(
     private readonly browser: Browser,
     private readonly dist: string,
     private readonly lang: string,
     private readonly t: Translate,
   ) {}
 
-  /**
-   * Opens the webview with the styles of an exported file, so that the diagrams are measured with its fonts.
-   * `dist` is the folder of webview.js, webview.css and export.css; `lang` the language of the documents, and `t` that
-   * of the texts the webview adds (e.g. above the diagram before a change).
-   */
-  static async open(dist: string, options: { lang: string; chrome?: string; t?: Translate }): Promise<HeadlessRenderer> {
-    const browser = await launchChrome(options.chrome);
-    const renderer = new HeadlessRenderer(browser, dist, options.lang, options.t ?? formatMessage);
-    try {
-      await renderer.openPage();
-    } catch (error) {
-      await browser.close();
-      throw error;
-    }
-    return renderer;
-  }
-
   /** Loads the webview into a new page, and waits for it to be ready. */
-  private async openPage(): Promise<void> {
+  async open(): Promise<void> {
+    // A page of its own context, which Chrome renders in a process of its own: the pages render at the same time.
     const page = await this.browser.newPage();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -161,9 +145,8 @@ export class HeadlessRenderer {
     this.page = page;
   }
 
-  /** Renders `html` (from `renderForExport`, or `renderDiffForExport` with `diff`) like the preview does for the export command. */
-  render(html: string, diagramLook: DiagramLook, diff?: DiffView): Promise<ExportedBody> {
-    const id = ++this.nextId;
+  /** Renders `html` with the message `id` (unique among the pages). */
+  render(id: number, html: string, diagramLook: DiagramLook, diff?: DiffView): Promise<ExportedBody> {
     return new Promise<ExportedBody>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id);
@@ -171,7 +154,7 @@ export class HeadlessRenderer {
         const page = this.page;
         void page
           .close()
-          .then(() => this.openPage())
+          .then(() => this.open())
           .then(
             () => reject(new Error('The diagrams were not rendered in time.')),
             (error: unknown) => reject(error instanceof Error ? error : new Error(String(error))),
@@ -194,6 +177,70 @@ export class HeadlessRenderer {
       pending?.resolve({ body: message.body, diagramErrors: message.diagramErrors ?? [], warnings: message.warnings ?? [] });
     } else {
       pending?.reject(new Error(message.error ?? 'The diagrams could not be rendered.'));
+    }
+  }
+}
+
+/** The number of pages that render at the same time: up to 4, fewer with fewer processors. */
+export function renderPageCount(): number {
+  return Math.max(1, Math.min(4, availableParallelism()));
+}
+
+/**
+ * Pages of the webview in headless Chrome (`renderPageCount`), which render the bodies of exported files: each one
+ * after another, the pages at the same time.
+ */
+export class HeadlessRenderer {
+  private nextId = 0;
+  /** The pages that render nothing now, and the renders that wait for one. */
+  private readonly idle: WebviewPage[];
+  private readonly waiting: ((page: WebviewPage) => void)[] = [];
+  /** The number of pages: the renders done at the same time. */
+  readonly size: number;
+
+  private constructor(
+    private readonly browser: Browser,
+    pages: WebviewPage[],
+  ) {
+    this.idle = [...pages];
+    this.size = pages.length;
+  }
+
+  /**
+   * Opens the webview with the styles of an exported file in `pages` pages, so that the diagrams are measured with its
+   * fonts. `dist` is the folder of webview.js, webview.css and export.css; `lang` the language of the documents, and `t`
+   * that of the texts the webview adds (e.g. above the diagram before a change).
+   */
+  static async open(dist: string, options: { lang: string; chrome?: string; t?: Translate; pages?: number }): Promise<HeadlessRenderer> {
+    const browser = await launchChrome(options.chrome);
+    try {
+      const pages = Array.from({ length: options.pages ?? renderPageCount() }, () => new WebviewPage(browser, dist, options.lang, options.t ?? formatMessage));
+      await Promise.all(pages.map((page) => page.open()));
+      return new HeadlessRenderer(browser, pages);
+    } catch (error) {
+      await browser.close();
+      throw error;
+    }
+  }
+
+  /**
+   * Renders `html` (from `renderForExport`, or `renderDiffForExport` with `diff`) like the preview does for the export
+   * command, in the first page that is free. The body is the same whichever page renders it: its ids follow the order the
+   * renders were asked for in.
+   */
+  async render(html: string, diagramLook: DiagramLook, diff?: DiffView): Promise<ExportedBody> {
+    // In the order of the calls: the ids of the elements of the body (`seqnotes-export-<id>-…`) follow the renders asked for.
+    const id = ++this.nextId;
+    const page = this.idle.pop() ?? (await new Promise<WebviewPage>((resolve) => this.waiting.push(resolve)));
+    try {
+      return await page.render(id, html, diagramLook, diff);
+    } finally {
+      const next = this.waiting.shift();
+      if (next) {
+        next(page);
+      } else {
+        this.idle.push(page);
+      }
     }
   }
 

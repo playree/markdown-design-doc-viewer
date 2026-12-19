@@ -8,7 +8,7 @@ import type { Translate } from '../shared/l10n';
 import { headingText } from '../markdown/linker';
 import { frontMatterValue, parseFrontMatter, type FrontMatterEntry } from '../markdown/markdownExtras';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
-import { escapeHtml, renderTokenContent, type ParsedDocument, type RenderEnv } from '../markdown/render';
+import { escapeHtml, renderTokenContent, type ParsedDocument, type RenderChecks, type RenderEnv } from '../markdown/render';
 import { wireframeOf } from '../markdown/wireframe';
 import { safeDecode, SCHEME_RE } from '../shared/documentLinks';
 
@@ -107,20 +107,21 @@ export function parseForExport(md: MarkdownIt, source: string, env: Omit<RenderE
 /**
  * Renders the document (or the one `parseForExport` parsed with the same `env`) and finds its title among the tokens kept. The local images (not `isExternalUrl`) are given to
  * `resolveImage`, which returns their data URI or a link to them. A link keeps the query and fragment of `src`
- * (such as `icons.svg#save`). The CLI can also request the omitted wireframes with part selectors for validation.
+ * (such as `icons.svg#save`). The CLI can also request the omitted wireframes with part selectors for validation, and
+ * give what it found in the tokens parsed (`checks`, `renderTokenContent`), which are not found again.
  */
 export async function renderForExport(
   md: MarkdownIt,
   source: string | ParsedDocument,
   env: Omit<RenderEnv, 'forExport' | 'resolveResource'>,
   resolveImage: (src: string) => Promise<string>,
-  { checkOmittedWireframes = false } = {},
+  { checkOmittedWireframes = false, checks }: { checkOmittedWireframes?: boolean; checks?: RenderChecks } = {},
 ): Promise<{ html: string; title: string; omittedWireframes: string }> {
   const { result, resolve } = await withImages((resolveResource) => {
     // With what the parse added to its env (the footnotes, the reference definitions).
     const exportEnv: RenderEnv = { ...(typeof source === 'string' ? {} : source.env), ...env, forExport: true, resolveResource };
     const tokens = typeof source === 'string' ? md.parse(source, exportEnv) : source.tokens;
-    const { html, omitted } = renderTokenContent(md, tokens, exportEnv);
+    const { html, omitted } = renderTokenContent(md, tokens, exportEnv, checks);
     const title = titleOf(tokens, '', omitted);
     const wireframes = checkOmittedWireframes && omitted?.size
       ? tokens.filter((token, i) => {

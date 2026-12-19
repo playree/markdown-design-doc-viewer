@@ -74,6 +74,23 @@ describe('renderForExport', () => {
     expect(links.finish(html)).toContain('<a href="b.md">raw</a> <a href="https://example.com">web</a>');
   });
 
+  it('decides a link when the page is prepared, not when the document is rendered', async () => {
+    const saved = new Set<string>();
+    const decisions: string[] = [];
+    const links = exportLinks((path) => {
+      const link = { fallback: `../src/${path}`, destinations: [{ target: path, href: path.replace('.md', '.html') }] };
+      return { ...link, decide: () => (decisions.push(path), saved.has(path) ? link.destinations[0].href : link) };
+    });
+    const { html } = await renderForExport(md, '[b](b.md) [c](c.md#x) [b again](b.md)', { resolveLink: links.resolveLink }, async (path) => path);
+    expect(decisions).toEqual([]);
+    // Saved after the document was rendered, before its page is.
+    saved.add('b.md');
+    const page = links.prepare(html);
+    expect(decisions).toEqual(['b.md', 'c.md']);
+    expect(page.html).toContain('<a href="b.html">b</a> <a href="../src/c.md#x">c</a> <a href="b.html">b again</a>');
+    expect(page.updates.map((update) => update.destinations.map((d) => d.target))).toEqual([['c.md']]);
+  });
+
   it('updates only the Markdown links to documents that were saved in the batch', async () => {
     const links = exportLinks((path) => ({ fallback: `../src/${path}`, destinations: [{ target: path, href: path.replace('.md', '.html') }] }));
     const source = '設計書 [saved](b.md?view=1#overview) [missing](c.md) <a href="../src/b.md">raw</a> [saved again](b.md)';
