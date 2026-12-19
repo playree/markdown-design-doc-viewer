@@ -1,7 +1,8 @@
 /**
  * The design documents of the workspace (Markdown files with `type: design_doc` in their front matter), for their
  * list (designDocsPanel.ts) and the tree of the Explorer (designDocsView.ts). Read once one of them asks for them,
- * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed.
+ * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed,
+ * reading only the files it did not have.
  */
 import * as vscode from 'vscode';
 import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
@@ -27,12 +28,6 @@ export interface DesignDoc extends Omit<DocumentInfo, 'designDoc'> {
   file: string;
   /** Its open questions, omissions, changes and requirements, for their list (traceView.ts) and their numbers. */
   trace: TraceSummary;
-}
-
-/** A Markdown file of the workspace, and the design document it is (none for the others, or until it is read). */
-interface MarkdownFile {
-  uri: vscode.Uri;
-  doc?: DesignDoc;
 }
 
 /** Whether a path from the folder of the list is in node_modules or in a folder starting with a dot, as the desktop app and the command line skip them. */
@@ -89,9 +84,16 @@ export class DesignDocIndex implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private readonly disposables: vscode.Disposable[] = [this.changed];
   /** The Markdown files of the workspace by URI; undefined until the workspace is looked through (again). */
-  private files: Map<string, MarkdownFile> | undefined;
-  /** The files of `files` changed since they were read. */
-  private readonly changedFiles = new Set<string>();
+  private files: Map<string, vscode.Uri> | undefined;
+  /**
+   * The design document each Markdown file read is (undefined for the others), by URI: until the file changes, also
+   * when the workspace is looked through again, so that only the files added are read then.
+   */
+  private readonly docs = new Map<string, DesignDoc | undefined>();
+  /** Counts the changes of each file, so that a file read while it changed is not kept in `docs`. */
+  private readonly changes = new Map<string, number>();
+  /** Counts the times all the files are to be read again (`forgetDocs`), likewise. */
+  private docsGeneration = 0;
   /** The list read, or being read; undefined once a file changed. */
   private reading: Promise<DesignDoc[]> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -104,27 +106,40 @@ export class DesignDocIndex implements vscode.Disposable {
       this.forgetFiles();
       this.scheduleChange();
     };
+    // The paths of the documents change with the folder of the list and the workspace folders: read them all again.
+    const readAgain = () => {
+      this.forgetDocs();
+      lookAgain();
+    };
     this.disposables.push(
       watcher,
       watcher.onDidChange((uri) => {
-        if (this.files?.has(uri.toString())) {
-          this.changedFiles.add(uri.toString());
+        const key = uri.toString();
+        this.forgetDoc(key);
+        if (this.files?.has(key)) {
           this.scheduleChange();
         }
       }),
       // A file added may be one of `files.exclude`, which only a search tells.
-      watcher.onDidCreate(lookAgain),
+      watcher.onDidCreate((uri) => {
+        this.forgetDoc(uri.toString());
+        lookAgain();
+      }),
       watcher.onDidDelete((uri) => {
-        if (this.files?.delete(uri.toString())) {
+        const key = uri.toString();
+        this.forgetDoc(key);
+        if (this.files?.delete(key)) {
           this.scheduleChange();
         }
       }),
       // Also the folders deleted or renamed in VS Code, which the watcher of the Markdown files does not see.
       vscode.workspace.onDidDeleteFiles(lookAgain),
       vscode.workspace.onDidRenameFiles(lookAgain),
-      vscode.workspace.onDidChangeWorkspaceFolders(lookAgain),
+      vscode.workspace.onDidChangeWorkspaceFolders(readAgain),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('files.exclude') || e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
+        if (e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
+          readAgain();
+        } else if (e.affectsConfiguration('files.exclude')) {
           lookAgain();
         }
       }),
@@ -150,6 +165,7 @@ export class DesignDocIndex implements vscode.Disposable {
   refresh(): void {
     clearTimeout(this.timer);
     this.forgetFiles();
+    this.forgetDocs();
     this.reading = undefined;
     this.changed.fire();
   }
@@ -158,6 +174,23 @@ export class DesignDocIndex implements vscode.Disposable {
   private forgetFiles(): void {
     this.generation++;
     this.files = undefined;
+  }
+
+  /** Reads the file again when it is listed. */
+  private forgetDoc(key: string): void {
+    this.docs.delete(key);
+    this.changes.set(key, (this.changes.get(key) ?? 0) + 1);
+  }
+
+  /** Reads all the files again. */
+  private forgetDocs(): void {
+    this.docs.clear();
+    this.docsGeneration++;
+  }
+
+  /** Changes once the file changes, or all the files are to be read again. */
+  private stampOf(key: string): string {
+    return `${this.docsGeneration}:${this.changes.get(key) ?? 0}`;
   }
 
   private scheduleChange(): void {
@@ -170,10 +203,7 @@ export class DesignDocIndex implements vscode.Disposable {
 
   private async read(): Promise<DesignDoc[]> {
     let files = this.files;
-    let toRead: MarkdownFile[];
-    if (files) {
-      toRead = [...this.changedFiles].flatMap((key) => files!.get(key) ?? []);
-    } else {
+    if (!files) {
       const generation = this.generation;
       // Search from each workspace folder so `files.exclude` matches paths relative to that folder.
       const found = await Promise.all(
@@ -191,24 +221,37 @@ export class DesignDocIndex implements vscode.Disposable {
           });
         }),
       );
-      files = new Map(found.flat().map((uri) => [uri.toString(), { uri }]));
+      files = new Map(found.flat().map((uri) => [uri.toString(), uri]));
       // Unless files were added or deleted meanwhile: they may be missing from this search, which the next read
       // (scheduled by that change) does again.
       if (generation === this.generation) {
         this.files = files;
+        // The files no longer in the workspace (in a folder deleted, or excluded).
+        for (const key of this.docs.keys()) {
+          if (!files.has(key)) {
+            this.docs.delete(key);
+          }
+        }
       }
-      toRead = [...files.values()];
     }
-    this.changedFiles.clear();
+    // Those read before, as they are now: one that changes meanwhile is listed as it was, until the next read.
+    const listed = new Map([...files.keys()].filter((key) => this.docs.has(key)).map((key) => [key, this.docs.get(key)]));
+    const toRead = [...files].filter(([key]) => !listed.has(key));
     const roots = rootNames();
     for (let i = 0; i < toRead.length; i += READ_BATCH) {
       await Promise.all(
-        toRead.slice(i, i + READ_BATCH).map(async (file) => {
-          file.doc = await this.readDoc(file.uri, roots);
+        toRead.slice(i, i + READ_BATCH).map(async ([key, uri]) => {
+          const stamp = this.stampOf(key);
+          const doc = await this.readDoc(uri, roots);
+          listed.set(key, doc);
+          // Unless it changed meanwhile: read again then, by the read that change scheduled.
+          if (this.stampOf(key) === stamp) {
+            this.docs.set(key, doc);
+          }
         }),
       );
     }
-    return [...files.values()].flatMap((file) => file.doc ?? []).sort((a, b) => a.path.localeCompare(b.path));
+    return [...files.keys()].flatMap((key) => listed.get(key) ?? []).sort((a, b) => a.path.localeCompare(b.path));
   }
 
   /** The design document a file is, if any. */
