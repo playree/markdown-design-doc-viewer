@@ -1,8 +1,9 @@
 import * as vscode from 'vscode';
-import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixesByLine, refCandidates, type QuickFix, type TextEdit } from '../authoring/authoring';
+import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, prepareQuickFixes, quickFixesByLine, refCandidates, type QuickFix, type QuickFixDocument, type TextEdit } from '../authoring/authoring';
 import { vocabularyFixesByLine, type AliasFix } from '../authoring/vocabularyFixes';
 import { DIAGNOSTIC_SOURCE } from './diagnostics';
 import type { DocumentAnalyzer } from './documentFiles';
+import { DocumentCache } from './documentCache';
 import { diagramWording, noteJumpWording } from '../diagrams/diagramWording';
 import { createMarkdown } from '../markdown/render';
 
@@ -35,6 +36,21 @@ function codeAction(document: vscode.TextDocument, fix: QuickFix, diagnostics: v
  */
 export function registerAuthoringProviders(analyzer: DocumentAnalyzer): vscode.Disposable {
   const md = createMarkdown();
+  /**
+   * What the quick fixes of each version of a document are found from, parsed once: VS Code asks for the actions of the
+   * line of the cursor each time it moves, which would parse the whole document each time.
+   */
+  const quickFixDocuments = new DocumentCache<QuickFixDocument>();
+  const quickFixDocument = (document: vscode.TextDocument): QuickFixDocument => {
+    const key = document.uri.toString();
+    const kept = quickFixDocuments.get(key, document.version);
+    if (kept) {
+      return kept;
+    }
+    const prepared = prepareQuickFixes(md, document.getText(), vscode.l10n.t);
+    quickFixDocuments.set(key, document.version, prepared);
+    return prepared;
+  };
 
   const completion: vscode.CompletionItemProvider = {
     provideCompletionItems(document, position) {
@@ -122,7 +138,7 @@ export function registerAuthoringProviders(analyzer: DocumentAnalyzer): vscode.D
       const actions: vscode.CodeAction[] = [];
       if (diagnostics.length > 0) {
         const lines = [...new Set(diagnostics.map((d) => d.range.start.line))];
-        const fixes = quickFixesByLine(md, document.getText(), lines, vscode.l10n.t);
+        const fixes = quickFixesByLine(md, quickFixDocument(document), lines);
         for (const line of lines) {
           for (const fix of fixes.get(line) ?? []) {
             const action = codeAction(document, fix, diagnostics.filter((d) => d.range.start.line === line));
@@ -165,6 +181,8 @@ export function registerAuthoringProviders(analyzer: DocumentAnalyzer): vscode.D
   };
 
   return vscode.Disposable.from(
+    // Opened again, its versions start over.
+    vscode.workspace.onDidCloseTextDocument((document) => quickFixDocuments.delete(document.uri.toString())),
     vscode.languages.registerCompletionItemProvider(SELECTOR, completion, ' ', '@'),
     vscode.languages.registerCodeActionsProvider(SELECTOR, codeActions, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }),
   );

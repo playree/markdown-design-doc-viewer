@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, quickFixes, quickFixesByLine, refCandidates, type TextEdit } from '../src/authoring/authoring';
+import { detailMarkerCompletions, gotoCandidates, linkableDiagramAt, prepareQuickFixes, quickFixes, quickFixesByLine, refCandidates, type TextEdit } from '../src/authoring/authoring';
 import { collectIssues } from '../src/authoring/issues';
 import { createMarkdown } from '../src/markdown/render';
 import { fragmentName, headingForFragment } from '../src/shared/slug';
@@ -384,6 +384,24 @@ describe('quickFixes', () => {
     }
     // The original document and the marked link scan are the only full-document parses.
     expect(parse.mock.calls.filter(([text]) => text.includes('```mermaid'))).toHaveLength(2);
+  });
+
+  it('finds the fixes of other lines of a prepared document without parsing it again', () => {
+    const steps = [0, 1, 2];
+    const source = doc('```mermaid', '%% @link-headings', 'sequenceDiagram', '    autonumber', '    A->>B: Login', '    A->>B: Logout',
+      ...steps.map((i) => `    A->>B: Step ${i}`), '```', '',
+      ...steps.flatMap((i) => [`## ${i + 3}. Step ${i}`, '']), '## Orphan', '', '[Step 0](#3-step-0)');
+    const lines = Array.from({ length: source.split('\n').length }, (_, i) => i);
+    const expected = quickFixesByLine(md, source, lines);
+    const parser = createMarkdown();
+    const prepared = prepareQuickFixes(parser, source);
+    const parse = vi.spyOn(parser, 'parse');
+    // Asked for line by line (as the cursor moves), and twice: the same fixes as all the lines at once.
+    for (const line of [...lines, ...lines]) {
+      expect(quickFixesByLine(parser, prepared, [line]).get(line)).toEqual(expected.get(line));
+    }
+    expect(expected.get(source.split('\n').indexOf('## Orphan'))?.length).toBeGreaterThan(0);
+    expect(parse.mock.calls.filter(([text]) => text.includes('```mermaid'))).toHaveLength(0);
   });
 
   it('withholds a fix when a link to an id written in HTML would go to a heading', () => {

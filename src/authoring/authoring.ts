@@ -327,13 +327,39 @@ export function quickFixes(md: MarkdownIt, source: string, line: number, t: Tran
   return quickFixesByLine(md, source, [line], t).get(line) ?? [];
 }
 
-/** `quickFixes` for several lines, parsing the document once. */
-export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[], t: Translate = formatMessage): Map<number, QuickFix[]> {
-  const sourceLines = source.split(/\r?\n/);
+/**
+ * What the quick fixes of a version of a document are found from (`quickFixesByLine`): parsed once, so that the fixes of
+ * its lines can be asked for again (e.g. as the cursor moves) without parsing it again. Not changed by the fixes.
+ */
+export interface QuickFixDocument {
+  readonly source: string;
+  readonly sourceLines: string[];
+  readonly tokens: Token[];
+  readonly referenceDefinitionLines: [number, number][];
+  readonly diagrams: (DiagramInfo & { kind: MermaidKind })[];
+  readonly mismatches: { diagram: DiagramInfo & { kind: MermaidKind }; headings: OverviewHeading[] }[];
+  readonly t: Translate;
+  /** The `#fragment` links of the document, found once when needed. */
+  links?: FragmentLinks;
+}
+
+/** Parses `source` for its quick fixes (`quickFixesByLine`). */
+export function prepareQuickFixes(md: MarkdownIt, source: string, t: Translate = formatMessage): QuickFixDocument {
   const referenceDefinitionLines: [number, number][] = [];
   const tokens = md.parse(source, { referenceDefinitionLines });
   const diagrams = mermaidDiagrams(tokens, t).filter((d) => d.paired);
   const mismatches = diagrams.map((diagram) => ({ diagram, headings: numberMismatches(diagram, diagrams).map(({ heading }) => heading) }));
+  return { source, sourceLines: source.split(/\r?\n/), tokens, referenceDefinitionLines, diagrams, mismatches, t };
+}
+
+/** `quickFixes` for several lines, parsing the document once (or not at all, given what `prepareQuickFixes` found). */
+export function quickFixesByLine(md: MarkdownIt, source: string | QuickFixDocument, lines: number[], t: Translate = formatMessage): Map<number, QuickFix[]> {
+  const document = typeof source === 'string' ? prepareQuickFixes(md, source, t) : source;
+  return fixesByLine(md, document, lines);
+}
+
+function fixesByLine(md: MarkdownIt, document: QuickFixDocument, lines: number[]): Map<number, QuickFix[]> {
+  const { sourceLines, tokens, referenceDefinitionLines, diagrams, mismatches, t } = document;
   const requested = new Set(lines);
   const removals = new Map<number, TextEdit>();
   if (mismatches.some(({ headings }) => headings.some((heading) => requested.has(heading.line)))) {
@@ -345,9 +371,8 @@ export function quickFixesByLine(md: MarkdownIt, source: string, lines: number[]
       }
     }
   }
-  let links: FragmentLinks | undefined;
   const linkEdits = (edits: TextEdit[]): TextEdit[] | undefined =>
-    linkEditsFor(md, sourceLines, (links ??= fragmentLinksOf(md, sourceLines, tokens, referenceDefinitionLines)), edits);
+    linkEditsFor(md, sourceLines, (document.links ??= fragmentLinksOf(md, sourceLines, tokens, referenceDefinitionLines)), edits);
   // The fix that removes them all goes with the first line that has one only, not repeated for a range of several.
   const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
   const removeAllLinks = firstRemoval !== undefined ? linkEdits([...removals.values()]) : undefined;
