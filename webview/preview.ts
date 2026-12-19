@@ -96,6 +96,11 @@ export function createPreview(ctx: ViewerContext): Preview {
   let renderSeq = 0;
   let pinned: Active | undefined;
   let currentLine: number | undefined;
+  /**
+   * The editor's cursor moved (`markLine`) while the content of the last update was not shown yet (before the first, or
+   * while it renders): its line is revealed once it is, rather than in the content about to be replaced.
+   */
+  let revealLineShown = false;
   /** The elements marked with the editor's cursor (`markLine`). */
   let currentElements: Element[] = [];
   /** `data-seqnotes-key` of the warnings the user closed. The panel is hidden while the warnings are the same. */
@@ -764,8 +769,10 @@ export function createPreview(ctx: ViewerContext): Preview {
     pinned = pair && pair.querySelector(`[data-seqnotes-section="${CSS.escape(pinnedState.target)}"]`) ? { pair, target: pinnedState.target } : undefined;
     showActive(pinned);
     if (currentLine !== undefined) {
-      markLine(currentLine, false);
+      // Not when the update scrolls to a heading: the link followed is shown.
+      markLine(currentLine, revealLineShown && !pending?.headingId && !pending?.fragment);
     }
+    revealLineShown = false;
     // Restricted or not as it was when the render started (`buildContent`).
     shownContent = { ...content, restricted: built.restricted };
     saveTabSelection();
@@ -1657,7 +1664,13 @@ export function createPreview(ctx: ViewerContext): Preview {
         scrollToLine(message.line);
         break;
       case 'markLine':
-        markLine(message.line, true);
+        if (shownContent?.seq === renderSeq) {
+          markLine(message.line, true);
+        } else {
+          // Marked and revealed by the update under way (`update`).
+          currentLine = message.line;
+          revealLineShown = true;
+        }
         break;
       case 'export':
         exportBody(message.id, message.html, message.diagramLook, message.diff).then(

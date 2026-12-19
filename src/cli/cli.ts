@@ -91,12 +91,17 @@ function resolveImage(src: string, document: string, target: string, root: strin
   return fileHref(dirname(target), image);
 }
 
+/** The file of `path` of a wireframe of `document` (as in `loadWireframes`): relative to it, or to `root` with a leading `/`. */
+function wireframeFile(path: string, document: string, root: string): string {
+  return path.startsWith('/') ? join(root, path) : resolve(dirname(document), path);
+}
+
 /**
  * The text of a file of a wireframe of `document` (`path` as in `loadWireframes`), when it is in the document's folder or
  * in `root`, like the images embedded.
  */
 function readWireframeFile(path: string, document: string, root: string): string | undefined {
-  const file = path.startsWith('/') ? join(root, path) : resolve(dirname(document), path);
+  const file = wireframeFile(path, document, root);
   try {
     const real = realpathSync(file);
     if ([dirname(document), root].some((folder) => isInFolder(real, realpathSync(folder)))) {
@@ -219,11 +224,13 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     error?: unknown;
   };
   /**
-   * Renders a document, with its problems kept for its turn. Its renders are asked for once those of the documents
-   * before it are (`previous`), and then `asked` is called: their ids, and so the body, are those of the documents
-   * rendered one by one.
+   * Renders the `i`-th document, with its problems kept for its turn. It is read once the renders of the documents
+   * before it are asked for (`previous`), and calls `asked` once its own are: their ids, and so the body, are those of
+   * the documents rendered one by one. A file of a document before it that it reads is read once that one is saved.
    */
-  const renderDocument = async (document: string, target: string, previous: Promise<void>, asked: () => void): Promise<Rendered> => {
+  const renderDocument = async (i: number, previous: Promise<void>, asked: () => void): Promise<Rendered> => {
+    const document = documents[i];
+    const target = targets[i];
     const problems: Problem[] = [];
     await previous;
     try {
@@ -232,7 +239,14 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       const parsed = parseForExport(md, source, { t, omitDetails: options.omitDetails });
       const { tokens } = parsed;
       const beforeTokens = diffWith ? md.parse(diffWith.source, { t }) : [];
-      const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => readWireframeFile(path, document, options.root));
+      const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => {
+        // A file exported before it (e.g. a page used as a wireframe): read once it is written, as one by one.
+        const before = exportedBefore(wireframeFile(path, document, options.root), i);
+        if (before !== undefined) {
+          await saving[before].promise;
+        }
+        return readWireframeFile(path, document, options.root);
+      });
       const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
       attachWireframes(md, tokens, wireframes);
       attachTraceSources(tokens, traceSources, t);
@@ -266,13 +280,15 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         ? { html: diff.html, title: info.title, omittedWireframes: '' }
         : await renderForExport(md, parsed, { ...env, omitDetails: options.omitDetails }, image, { checkOmittedWireframes: true, checks });
       const rendering = renderer.render(html, options.diagramLook, diff?.view);
-      // Use the same browser and wireframe renderer to check the selectors of the excluded blocks.
-      const checking = omittedWireframes ? renderer.render(omittedWireframes, options.diagramLook) : undefined;
-      // Not left unhandled when the body fails first.
-      checking?.catch(() => undefined);
-      asked();
+      if (!omittedWireframes) {
+        asked();
+      }
       const { body, diagramErrors, warnings } = await rendering;
-      if (checking) {
+      if (omittedWireframes) {
+        // Use the same browser and wireframe renderer to check the selectors of the excluded blocks: once the body is
+        // rendered, as one by one (not when it fails), before the documents after it ask for theirs.
+        const checking = renderer.render(omittedWireframes, options.diagramLook);
+        asked();
         warnings.push(...(await checking).warnings);
       }
       for (const warning of warnings) {
@@ -287,6 +303,20 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     } finally {
       asked();
     }
+  };
+
+  /** Until each document is saved (or could not be), in its turn. */
+  const saving = documents.map(() => {
+    let done!: () => void;
+    const promise = new Promise<void>((resolve) => (done = resolve));
+    return { promise, done };
+  });
+  /** The documents by the file they are exported to, compared without case, as a file system may not tell them apart. */
+  const byTarget = new Map(targets.map((target, i) => [resolve(target).toLowerCase(), i]));
+  /** The document before the `i`-th one that is exported to `file`, if any. */
+  const exportedBefore = (file: string, i: number): number | undefined => {
+    const j = byTarget.get(resolve(file).toLowerCase());
+    return j !== undefined && j < i ? j : undefined;
   };
 
   /** Reports the problems of a rendered document and saves it, in its turn. */
@@ -334,7 +364,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
         const previous = turn;
         let asked!: () => void;
         turn = new Promise<void>((resolve) => (asked = resolve));
-        rendering[i] = renderDocument(documents[i], targets[i], previous, asked);
+        rendering[i] = renderDocument(i, previous, asked);
       }
     };
     for (let i = 0; i < ahead; i++) {
@@ -345,6 +375,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       delete rendering[i];
       start(i + ahead);
       save(rendered, document, targets[i]);
+      saving[i].done();
     }
   } finally {
     await renderer.close();
