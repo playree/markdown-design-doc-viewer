@@ -7,7 +7,6 @@ import * as vscode from 'vscode';
 import { designDocOf, rootNames, type DesignDoc, type DesignDocIndex } from './designDocs';
 import type { DocumentAnalyzer } from './documentFiles';
 import { EDITOR_VIEW_TYPE, PREVIEW_VIEW_TYPE, type PreviewManager } from './previewPanel';
-import { createMarkdown } from '../markdown/render';
 import type { TraceHeading } from '../markdown/traceability';
 
 export const TRACE_VIEW_ID = 'mdDesignDoc.traceability';
@@ -124,7 +123,6 @@ function requirementNodes(docs: DesignDoc[]): Extract<Node, { kind: 'requirement
 }
 
 export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposable {
-  private readonly md = createMarkdown();
   private readonly changed = new vscode.EventEmitter<void>();
   readonly onDidChangeTreeData = this.changed.event;
   private readonly disposables: vscode.Disposable[] = [this.changed];
@@ -199,9 +197,9 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
     } catch {
       return [];
     }
-    // The tokens of the preview or the diagnostics when they analyzed it, else parsed here.
-    const tokens = (await this.analyzer.analyzed(document)?.catch(() => undefined))?.tokens;
-    const doc = designDocOf(this.md, uri, document.getText(), rootNames(), { requireDesignDoc: false, tokens });
+    // Use the current version's tokens without waiting for files that the preview or the diagnostics need.
+    const tokens = this.analyzer.parsedTokens(document);
+    const doc = designDocOf(uri, tokens, rootNames(), { requireDesignDoc: false });
     return doc ? [doc] : [];
   }
 

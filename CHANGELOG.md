@@ -14,7 +14,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
   - Exported HTML files are about 45 KB smaller: the script they include no longer bundles a YAML parser it does not use. So is the script of the preview.
   - A paragraph with many inline HTML tags is no longer slow to render (it took seconds with thousands of tags).
   - In long documents, the preview follows the cursor and the scrolling of the editor with less work, and it keeps the diagrams it has drawn when the document changes again while it draws them.
-  - When files are added, deleted or renamed, the design doc list and the **Design Docs** and **Traceability** views read only the files added or changed, instead of all the Markdown files of the workspace. The **Traceability** view of the current file uses the analysis of the preview and the diagnostics, instead of parsing the document again on each edit.
+  - When files are added, deleted or renamed, the design doc list and the **Design Docs** and **Traceability** views read only the files added or changed, instead of all the Markdown files of the workspace. The **Traceability** view of the current file shares parsed tokens with the preview and diagnostics, and updates without waiting for referenced files to be read.
   - On the command line, `trace`, `new` and `--version` start faster, as the browser automation library is loaded only to launch Chrome, and `export` parses each document once less.
 
 ## 1.6.3

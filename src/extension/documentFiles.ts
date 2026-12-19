@@ -258,6 +258,12 @@ export interface DocumentAnalysis extends DocumentWireframes {
   tokens: Token[];
 }
 
+/** The source parsed for its version, and the analysis with its files once requested. */
+interface CachedAnalysis {
+  tokens: Token[];
+  analysis?: Promise<DocumentAnalysis>;
+}
+
 /**
  * Parses the documents and reads their wireframes and source ledgers once for the preview and the diagnostics.
  * Keeps the analyses until the document or a dependency changes. Keeps the text of those files too while something follows
@@ -266,7 +272,7 @@ export interface DocumentAnalysis extends DocumentWireframes {
  */
 export class DocumentAnalyzer implements vscode.Disposable {
   private readonly md = createMarkdown();
-  private readonly analyses = new DocumentCache<Promise<DocumentAnalysis>>();
+  private readonly analyses = new DocumentCache<CachedAnalysis>();
   /** The analyses under way, done again when one of their files changes meanwhile. */
   private readonly computations = new FreshComputations();
   /**
@@ -305,12 +311,17 @@ export class DocumentAnalyzer implements vscode.Disposable {
     );
   }
 
-  /**
-   * The analysis of `document` as it is now if it is at hand (done or under way, for the preview or the diagnostics),
-   * without reading its files: for what needs only its tokens.
-   */
-  analyzed(document: vscode.TextDocument): Promise<DocumentAnalysis> | undefined {
-    return this.analyses.get(document.uri.toString(), document.version);
+  /** The current version's tokens, for reading source information without waiting for its files. */
+  parsedTokens(document: vscode.TextDocument): Token[] {
+    const key = document.uri.toString();
+    const { version } = document;
+    const kept = this.analyses.get(key, version);
+    if (kept) {
+      return kept.tokens;
+    }
+    const tokens = this.md.parse(document.getText(), { t: vscode.l10n.t });
+    this.analyses.set(key, version, { tokens });
+    return tokens;
   }
 
   /** The analysis of `document` as it is now. */
@@ -320,25 +331,35 @@ export class DocumentAnalyzer implements vscode.Disposable {
     const kept = this.analyses.get(key, version);
     const dependencies = this.analyses.dependencies(key, version);
     // Unless its files may have changed unseen: not all followed (e.g. those of an update that was replaced).
-    if (kept && (!dependencies || [...dependencies].every((file) => this.texts.isRetained(file)))) {
-      return kept;
+    if (kept?.analysis && (!dependencies || [...dependencies].every((file) => this.texts.isRetained(file)))) {
+      return kept.analysis;
     }
     const source = document.getText();
+    // Reuse the source tokens if only the trace view has parsed them. Parse afresh when analyzing a version again:
+    // attaching its files changes the tokens, so the same tokens must not be attached twice.
+    const entry: CachedAnalysis = { tokens: kept && !kept.analysis ? kept.tokens : this.md.parse(source, { t: vscode.l10n.t }) };
+    let initial: Token[] | undefined = entry.tokens;
     const analysis: Promise<DocumentAnalysis> = this.computations
-      .run(() => this.read(document.uri, source), (result) => result.dependencies)
+      .run(() => {
+        const tokens = initial ?? this.md.parse(source, { t: vscode.l10n.t });
+        initial = undefined;
+        return this.read(document.uri, tokens);
+      }, (result) => result.dependencies)
       .then(({ value, stale }) => {
         if (stale.length > 0) {
           // Its files kept changing: not kept, and its callers told once they follow the files of the result (after
           // their `await`), so that they analyze it again.
-          this.analyses.delete(key, analysis);
+          this.analyses.delete(key, entry);
           setTimeout(() => stale.forEach((file) => this.fileChanged.fire(file)));
         }
+        entry.tokens = value.tokens;
         return value;
       });
-    this.analyses.set(key, version, analysis);
+    entry.analysis = analysis;
+    this.analyses.set(key, version, entry);
     analysis.then(
-      ({ dependencies }) => this.analyses.setDependencies(key, analysis, dependencies),
-      () => this.analyses.delete(key, analysis),
+      ({ dependencies }) => this.analyses.setDependencies(key, entry, dependencies),
+      () => this.analyses.delete(key, entry),
     );
     return analysis;
   }
@@ -386,8 +407,7 @@ export class DocumentAnalyzer implements vscode.Disposable {
     this.listeners.dispose();
   }
 
-  private async read(document: vscode.Uri, source: string): Promise<DocumentAnalysis> {
-    const tokens = this.md.parse(source, { t: vscode.l10n.t });
+  private async read(document: vscode.Uri, tokens: Token[]): Promise<DocumentAnalysis> {
     const [wireframes, sources, rules] = await Promise.all([
       loadDocumentWireframes(this.md, document, wireframeSources(tokens), (uri) => this.readText(uri)),
       loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => this.readText(uri, true)),
