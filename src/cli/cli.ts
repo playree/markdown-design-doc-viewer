@@ -14,7 +14,7 @@ import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
 import { writeNewDocument } from './newDocument';
-import { documentInfo, indexBody, type IndexEntry } from '../export/exportIndex';
+import { documentInfoOf, indexBody, type IndexEntry } from '../export/exportIndex';
 import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
 import { replaceLocalExport } from '../export/replaceLocalExport';
 import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
@@ -240,7 +240,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
           resolveLink: documentLinks.resolveLink };
         const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
         const file = basename(document);
-        const info = documentInfo(md, source, file, options.frontMatter);
+        const info = documentInfoOf(tokens, file, options.frontMatter);
         const diff = diffWith
           ? await renderWithFileDiff(diffWith, source, env, image)
           : options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
