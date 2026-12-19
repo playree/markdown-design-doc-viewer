@@ -420,6 +420,18 @@ describe('renderDocument', () => {
     expect(html).toContain('<textarea><img src="m.png"></textarea> <img src="res:n.png">');
   });
 
+  it('tells the images inside a textarea of a long paragraph with many inline tags, in linear time', () => {
+    const spans = Array.from({ length: 4000 }, (_, i) => `<span>${i}</span>`).join(' ');
+    const src = `${spans} <textarea><img src="m.png"></textarea> <img src="n.png"> <textarea>x</textarea> <img src="o.png">`;
+    const seen: string[] = [];
+    const started = performance.now();
+    const html = renderDocument(md, src, { resolveResource: (s) => (seen.push(s), `res:${s}`) });
+    expect(seen).toEqual(['n.png', 'o.png']);
+    expect(html).toContain('<textarea><img src="m.png"></textarea> <img src="res:n.png">');
+    // Quadratic in the number of inline tags, it took about three seconds.
+    expect(performance.now() - started).toBeLessThan(500);
+  });
+
   it('renders footnotes at the end, outside the pairs and without data-line', () => {
     const html = renderDocument(md, doc('```mermaid', '%% @link-headings', 'sequenceDiagram', 'A->>B: 一', '```', '## 一', '', '本文[^1]', '', '[^1]: 注釈', '', 'その後'));
     expect(html).toContain('<sup class="footnote-ref"><a href="#fn1" id="fnref1">[1]</a></sup>');

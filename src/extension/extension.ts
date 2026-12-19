@@ -56,7 +56,7 @@ export function activate(context: vscode.ExtensionContext): void {
     designDocs,
     designDocsPanel,
     new DesignDocsView(designDocs),
-    new TraceView(designDocs, manager),
+    new TraceView(designDocs, manager, analyzer),
     new DiagnosticsManager(analyzer),
     registerAuthoringProviders(analyzer),
     registerSkillInstaller(context),

@@ -2,7 +2,7 @@ import DOMPurify from 'dompurify';
 import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
 import type { DiagramMeta } from '../src/markdown/render';
-import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/sequence';
+import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/labels';
 import {
   detailColumnStates,
   detailStates,
@@ -88,6 +88,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   let renderSeq = 0;
   let pinned: Active | undefined;
   let currentLine: number | undefined;
+  /** The elements marked with the editor's cursor (`markLine`). */
+  let currentElements: Element[] = [];
   /** `data-seqnotes-key` of the warnings the user closed. The panel is hidden while the warnings are the same. */
   let dismissedWarnings: string | undefined;
   /** `uri` of the last update. */
@@ -182,23 +184,38 @@ export function createPreview(ctx: ViewerContext): Preview {
       return cache;
     }
     const fontFamily = getComputedStyle(el).fontFamily;
-    // Resets the settings of the previous render, as mermaid.initialize starts from its defaults.
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: themeOf(look, dark),
-      fontFamily,
-      // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
-      // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
-      output: { cssVariables: false },
-    });
+    let initialized = false;
+    // Before the first diagram that is not kept, if any: resets the settings of the previous render (of any viewer),
+    // as mermaid.initialize starts from its defaults.
+    const initialize = (): void => {
+      if (initialized) {
+        return;
+      }
+      initialized = true;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: themeOf(look, dark),
+        fontFamily,
+        // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
+        // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
+        output: { cssVariables: false },
+      });
+    };
     // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
-    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent);
+    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent, initialize);
     return cache;
   }
 
   /** Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. */
-  async function renderBlocks(container: HTMLElement, idPrefix: string, settings: string, cache: Map<string, string>, isCurrent: () => boolean): Promise<void> {
+  async function renderBlocks(
+    container: HTMLElement,
+    idPrefix: string,
+    settings: string,
+    cache: Map<string, string>,
+    isCurrent: () => boolean,
+    initialize: () => void,
+  ): Promise<void> {
     const blocks = Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-mermaid'));
     for (const [i, block] of blocks.entries()) {
       if (!isCurrent()) {
@@ -212,6 +229,9 @@ export function createPreview(ctx: ViewerContext): Preview {
       try {
         // A cached SVG carries the element ids of its first render, so reuse it only once per document.
         const cached = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
+        if (cached === undefined) {
+          initialize();
+        }
         const svg = cached ?? (await mermaid.render(id, source)).svg;
         cache.set(key, svg);
         const holder = document.createElement('div');
@@ -277,29 +297,36 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   /**
-   * Sanitizes the HTML from the extension host and renders its diagrams into a new element. The diagrams are not all
-   * rendered once `isCurrent` is false (`renderDiagrams`): by default, once the preview is destroyed.
+   * Sanitizes the HTML from the extension host and renders its diagrams into a new element, in its turn (`queueRender`).
+   * Not when `isCurrent` is false by then (undefined), and the diagrams are not all rendered once it is
+   * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed.
    */
-  async function buildContent(
+  function buildContent(
     html: string,
     idPrefix: string,
     dark: boolean,
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-  ): Promise<{ content: HTMLElement; cache: Map<string, string> }> {
+  ): Promise<{ content: HTMLElement; cache: Map<string, string> } | undefined> {
     const restricted = isRestricted();
-    const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
-    const content = document.createElement('div');
-    content.append(sanitizeContent(html));
-    if (diff) {
-      markChanges(content, diff, sanitizeContent, titles);
-      markDetailChanges(content, titles);
-      markTabChanges(content);
-    }
-    renderWireframes(content, restricted);
-    const cache = await queueRender(() => renderDiagrams(content, idPrefix, dark, look, isCurrent));
-    return { content, cache };
+    return queueRender(async () => {
+      // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
+      if (!isCurrent()) {
+        return undefined;
+      }
+      const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
+      const content = document.createElement('div');
+      content.append(sanitizeContent(html));
+      if (diff) {
+        markChanges(content, diff, sanitizeContent, titles);
+        markDetailChanges(content, titles);
+        markTabChanges(content);
+      }
+      renderWireframes(content, restricted);
+      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent);
+      return { content, cache };
+    });
   }
 
   /**
@@ -509,13 +536,16 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, restricted: isRestricted(), dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const { content: next, cache } = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
-    if (!isCurrent()) {
-      // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one, so that
-      // they do not pile up while typing goes faster than the renders.
-      spareSvgs = cache;
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
+    if (!built || !isCurrent()) {
+      // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
+      // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
+      if (built && built.cache.size > 0) {
+        spareSvgs = built.cache;
+      }
       return;
     }
+    const { content: next, cache } = built;
     svgCache = cache;
     spareSvgs = new Map();
 
@@ -557,6 +587,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     // Unknown until the content is set up (`shownContent`).
     shownContent = undefined;
     root.replaceChildren(...Array.from(next.childNodes));
+    lineIndex = undefined;
+    currentElements = [];
     const metadata = root.querySelector<HTMLDetailsElement>('.seqnotes-doc-more');
     if (metadata) {
       metadata.open = metadataOpen;
@@ -745,7 +777,11 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
   ): Promise<{ body: string; diagramErrors: string[]; warnings: { line?: number; message: string }[] }> {
-    const { content } = await buildContent(html, `${ctx.idPrefix}-export-${id}`, false, look, diff);
+    const built = await buildContent(html, `${ctx.idPrefix}-export-${id}`, false, look, diff);
+    if (!built) {
+      throw new Error('The preview was closed.');
+    }
+    const { content } = built;
     content.querySelectorAll('.seqnotes-pair').forEach(wrapSections);
     // The selectors of the parts of the wireframes that match nothing: reported, not exported, like the other warnings.
     const warnings = Array.from(content.querySelectorAll<HTMLElement>('.seqnotes-wireframe-note')).flatMap((note) => {
@@ -1284,13 +1320,63 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   /**
-   * Block elements carrying source lines, in document order, usable for page scrolling. Those of a folded range of the
-   * detailed design are not, which its bar (with the line of its start) stands for.
+   * The block elements carrying source lines (`data-line`), in document order, with their lines: found once for the
+   * content shown (`update` drops them), as the editor's cursor and scrolling are followed. `sorted` when their lines
+   * are in order, as the renderer writes them: they are then searched by halves.
    */
-  function lineElements(): HTMLElement[] {
-    return Array.from(root.querySelectorAll<HTMLElement>('[data-line]')).filter(
-      (el) => !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null && !isHiddenByDetails(el),
-    );
+  let lineIndex: { elements: HTMLElement[]; lines: number[]; sorted: boolean } | undefined;
+
+  function lineIndexOf(): { elements: HTMLElement[]; lines: number[]; sorted: boolean } {
+    if (!lineIndex) {
+      const elements = Array.from(root.querySelectorAll<HTMLElement>('[data-line]'));
+      const lines = elements.map(lineOf);
+      lineIndex = { elements, lines, sorted: lines.every((n, i) => i === 0 || lines[i - 1] <= n) };
+    }
+    return lineIndex;
+  }
+
+  /** How many of the sorted `lines` are at most `line`. */
+  function countAtMost(lines: number[], line: number): number {
+    let low = 0;
+    let high = lines.length;
+    while (low < high) {
+      const mid = (low + high) >> 1;
+      if (lines[mid] <= line) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low;
+  }
+
+  /**
+   * Whether an element carrying a source line is usable for page scrolling. Those of a folded range of the detailed
+   * design are not, which its bar (with the line of its start) stands for.
+   */
+  function scrollsPage(el: HTMLElement): boolean {
+    return !(el.closest('.seqnotes-seq-col') && isSideBySide(el)) && el.offsetParent !== null && !isHiddenByDetails(el);
+  }
+
+  /** The last element carrying a line at most `line`, and the first after it, of those `usable`; with the first of all. */
+  function elementsAround(line: number, usable: (el: HTMLElement) => boolean): { prev?: HTMLElement; next?: HTMLElement; first?: HTMLElement } {
+    const { elements, lines, sorted } = lineIndexOf();
+    if (!sorted) {
+      const shown = elements.filter(usable);
+      const at = shown.findIndex((el) => !(lineOf(el) <= line));
+      const end = at < 0 ? shown.length : at;
+      return { prev: shown[end - 1], next: shown[end], first: shown[0] };
+    }
+    const at = countAtMost(lines, line);
+    let prev: HTMLElement | undefined;
+    for (let i = at - 1; i >= 0 && !prev; i--) {
+      prev = usable(elements[i]) ? elements[i] : undefined;
+    }
+    let next: HTMLElement | undefined;
+    for (let i = at; i < elements.length && !next; i++) {
+      next = usable(elements[i]) ? elements[i] : undefined;
+    }
+    return { prev, next, first: prev && elements.find(usable) };
   }
 
   /** The arrow or node defined on `line`. */
@@ -1307,24 +1393,14 @@ export function createPreview(ctx: ViewerContext): Preview {
       scrollColumnTo(message, false, scroll);
       return;
     }
-    const elements = lineElements();
-    let prev: HTMLElement | undefined;
-    let next: HTMLElement | undefined;
-    for (const el of elements) {
-      if (lineOf(el) <= line) {
-        prev = el;
-      } else {
-        next = el;
-        break;
-      }
-    }
+    const { prev, next, first } = elementsAround(line, scrollsPage);
     if (!prev) {
       scroll.scrollTo(0);
       return;
     }
     // The first element from the top of the page, so that the margin above it is not scrolled out of view.
     const offset = scroll.top() - scroll.viewport().top;
-    const top = (element: Element): number => (element === elements[0] ? 0 : element.getBoundingClientRect().top + offset);
+    const top = (element: Element): number => (element === first ? 0 : element.getBoundingClientRect().top + offset);
     let y = top(prev);
     const folded = prev instanceof HTMLDetailsElement && !prev.open && line <= Number(prev.dataset.seqnotesEndLine);
     if (!folded && next && lineOf(next) > lineOf(prev)) {
@@ -1343,11 +1419,13 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   function markLine(line: number, reveal: boolean): void {
     currentLine = line;
-    root.querySelectorAll(`.${CURRENT}`).forEach((el) => el.classList.remove(CURRENT));
+    currentElements.forEach((el) => el.classList.remove(CURRENT));
+    currentElements = [];
 
     const message = messageAt(line);
     if (message) {
-      root.querySelectorAll(`[data-seqnotes-line="${line}"]`).forEach((el) => el.classList.add(CURRENT));
+      currentElements = Array.from(root.querySelectorAll(`[data-seqnotes-line="${line}"]`));
+      currentElements.forEach((el) => el.classList.add(CURRENT));
       const active = activeFor(message);
       if (active) {
         pinned = { pair: active.pair, target: active.target };
@@ -1363,21 +1441,13 @@ export function createPreview(ctx: ViewerContext): Preview {
       return;
     }
 
-    let found: Element | undefined;
-    for (const el of root.querySelectorAll<HTMLElement>('[data-line]')) {
-      if (!reveal && isHiddenByDetails(el)) {
-        // In a folded range of the detailed design, left folded when the preview is updated: its bar is marked instead.
-        // The cursor moved into it opens it (below).
-        continue;
-      }
-      if (lineOf(el) <= line) {
-        // Highlight the group heading or tree parent if the row at the cursor is folded away.
-        found = tableRowShownAt(el);
-      } else {
-        break;
-      }
-    }
+    // One in a folded range of the detailed design, left folded when the preview is updated, is not: its bar is marked
+    // instead. The cursor moved into it opens it (below).
+    const { prev } = elementsAround(line, (el) => reveal || !isHiddenByDetails(el));
+    // Highlight the group heading or tree parent if the row at the cursor is folded away.
+    const found = prev && tableRowShownAt(prev);
     if (found) {
+      currentElements = [found];
       found.classList.add(CURRENT);
       if (reveal) {
         revealHidden(found);
