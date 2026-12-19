@@ -184,23 +184,38 @@ export function createPreview(ctx: ViewerContext): Preview {
       return cache;
     }
     const fontFamily = getComputedStyle(el).fontFamily;
-    // Resets the settings of the previous render, as mermaid.initialize starts from its defaults.
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: 'strict',
-      theme: themeOf(look, dark),
-      fontFamily,
-      // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
-      // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
-      output: { cssVariables: false },
-    });
+    let initialized = false;
+    // Before the first diagram that is not kept, if any: resets the settings of the previous render (of any viewer),
+    // as mermaid.initialize starts from its defaults.
+    const initialize = (): void => {
+      if (initialized) {
+        return;
+      }
+      initialized = true;
+      mermaid.initialize({
+        startOnLoad: false,
+        securityLevel: 'strict',
+        theme: themeOf(look, dark),
+        fontFamily,
+        // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
+        // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
+        output: { cssVariables: false },
+      });
+    };
     // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
-    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent);
+    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent, initialize);
     return cache;
   }
 
   /** Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. */
-  async function renderBlocks(container: HTMLElement, idPrefix: string, settings: string, cache: Map<string, string>, isCurrent: () => boolean): Promise<void> {
+  async function renderBlocks(
+    container: HTMLElement,
+    idPrefix: string,
+    settings: string,
+    cache: Map<string, string>,
+    isCurrent: () => boolean,
+    initialize: () => void,
+  ): Promise<void> {
     const blocks = Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-mermaid'));
     for (const [i, block] of blocks.entries()) {
       if (!isCurrent()) {
@@ -214,6 +229,9 @@ export function createPreview(ctx: ViewerContext): Preview {
       try {
         // A cached SVG carries the element ids of its first render, so reuse it only once per document.
         const cached = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
+        if (cached === undefined) {
+          initialize();
+        }
         const svg = cached ?? (await mermaid.render(id, source)).svg;
         cache.set(key, svg);
         const holder = document.createElement('div');
@@ -279,29 +297,36 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   /**
-   * Sanitizes the HTML from the extension host and renders its diagrams into a new element. The diagrams are not all
-   * rendered once `isCurrent` is false (`renderDiagrams`): by default, once the preview is destroyed.
+   * Sanitizes the HTML from the extension host and renders its diagrams into a new element, in its turn (`queueRender`).
+   * Not when `isCurrent` is false by then (undefined), and the diagrams are not all rendered once it is
+   * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed.
    */
-  async function buildContent(
+  function buildContent(
     html: string,
     idPrefix: string,
     dark: boolean,
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-  ): Promise<{ content: HTMLElement; cache: Map<string, string> }> {
+  ): Promise<{ content: HTMLElement; cache: Map<string, string> } | undefined> {
     const restricted = isRestricted();
-    const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
-    const content = document.createElement('div');
-    content.append(sanitizeContent(html));
-    if (diff) {
-      markChanges(content, diff, sanitizeContent, titles);
-      markDetailChanges(content, titles);
-      markTabChanges(content);
-    }
-    renderWireframes(content, restricted);
-    const cache = await queueRender(() => renderDiagrams(content, idPrefix, dark, look, isCurrent));
-    return { content, cache };
+    return queueRender(async () => {
+      // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
+      if (!isCurrent()) {
+        return undefined;
+      }
+      const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
+      const content = document.createElement('div');
+      content.append(sanitizeContent(html));
+      if (diff) {
+        markChanges(content, diff, sanitizeContent, titles);
+        markDetailChanges(content, titles);
+        markTabChanges(content);
+      }
+      renderWireframes(content, restricted);
+      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent);
+      return { content, cache };
+    });
   }
 
   /**
@@ -511,13 +536,16 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, restricted: isRestricted(), dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const { content: next, cache } = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
-    if (!isCurrent()) {
-      // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one, so that
-      // they do not pile up while typing goes faster than the renders.
-      spareSvgs = cache;
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
+    if (!built || !isCurrent()) {
+      // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
+      // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
+      if (built && built.cache.size > 0) {
+        spareSvgs = built.cache;
+      }
       return;
     }
+    const { content: next, cache } = built;
     svgCache = cache;
     spareSvgs = new Map();
 
@@ -749,7 +777,11 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
   ): Promise<{ body: string; diagramErrors: string[]; warnings: { line?: number; message: string }[] }> {
-    const { content } = await buildContent(html, `${ctx.idPrefix}-export-${id}`, false, look, diff);
+    const built = await buildContent(html, `${ctx.idPrefix}-export-${id}`, false, look, diff);
+    if (!built) {
+      throw new Error('The preview was closed.');
+    }
+    const { content } = built;
     content.querySelectorAll('.seqnotes-pair').forEach(wrapSections);
     // The selectors of the parts of the wireframes that match nothing: reported, not exported, like the other warnings.
     const warnings = Array.from(content.querySelectorAll<HTMLElement>('.seqnotes-wireframe-note')).flatMap((note) => {
