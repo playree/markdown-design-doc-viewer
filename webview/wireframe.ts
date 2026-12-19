@@ -148,7 +148,15 @@ export class PreparedPages {
   set(key: string, page: PreparedPage): void {
     this.current.set(key, page);
   }
+
+  /** Keeps the page of a wireframe shown again without preparing it (`adoptWireframe`), e.g. for the zoom overlay. */
+  keep(html: string, restricted: boolean): void {
+    this.get(pageKey(html, restricted));
+  }
 }
+
+/** The key of a page in `PreparedPages`. */
+const pageKey = (html: string, restricted: boolean): string => `${restricted ? 1 : 0}${html}`;
 
 /**
  * The page of a wireframe, parsed as a document, so that it keeps its <html> and <body>, which its styles may select.
@@ -156,7 +164,7 @@ export class PreparedPages {
  * apart, unless `restricted`, as the rules they import cannot be seen before they are loaded (`:host`, `@font-face`).
  */
 function preparePage(html: string, restricted: boolean, pages: PreparedPages | undefined): PreparedPage {
-  const key = `${restricted ? 1 : 0}${html}`;
+  const key = pageKey(html, restricted);
   const kept = pages?.get(key);
   if (kept) {
     return kept;
@@ -309,6 +317,20 @@ export function mountWireframe(block: HTMLElement, html: string, meta: DiagramMe
     block.append(p);
   }
   return frame;
+}
+
+/**
+ * Puts the frame of a wireframe mounted in another block (`mountWireframe`, with the same HTML, data and options) and its
+ * notes into `block`, as `mountWireframe` would have mounted them: without the layout of the other block, which
+ * `watchWireframes` does again once it is in the page.
+ */
+export function adoptWireframe(block: HTMLElement, frame: HTMLElement, notes: Element[], restricted: boolean): void {
+  block.toggleAttribute(RESTRICTED_ATTR, restricted);
+  for (const el of [frame, ...Array.from(frame.querySelectorAll<HTMLElement>(':scope > .seqnotes-wireframe-screen, :scope > .seqnotes-wireframe-parts > .seqnotes-part'))]) {
+    el.removeAttribute('style');
+    el.hidden = false;
+  }
+  block.append(frame, ...notes);
 }
 
 /**

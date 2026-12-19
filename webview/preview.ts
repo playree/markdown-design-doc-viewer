@@ -26,10 +26,18 @@ import { setupToc } from './toc';
 import type { ViewerContext } from './viewerContext';
 import { annotateNotes, setupNoteJumps } from './noteJumps';
 import { sanitizeRestricted } from './restrictHtml';
-import { linkTarget, mountWireframe, PreparedPages, unwatchWireframes, watchWireframe, watchWireframes } from './wireframe';
+import { adoptWireframe, linkTarget, mountWireframe, PreparedPages, unwatchWireframes, watchWireframe, watchWireframes } from './wireframe';
 import { textLines } from './svgText';
 
 const CURRENT = 'seqnotes-current';
+/**
+ * The classes of the state of the elements of a diagram shown, which its next content does not have yet (`resetShown`):
+ * the cursor's line (`markLine`), the notes hovered and flashed (noteJumps.ts). Not the highlighted step, which
+ * `showActive` clears and sets again in the whole content.
+ */
+const SHOWN_STATES = [CURRENT, 'seqnotes-jump-hover', 'seqnotes-flash'];
+/** The attributes of a wireframe's block that its frame and notes are mounted with (`mountWireframe`), besides its HTML. */
+const WIREFRAME_ATTRS = ['data-seqnotes-meta', 'data-seqnotes-items', 'data-seqnotes-item-unmatched', 'data-seqnotes-item-invalid'];
 const HEADING_RE = /^H([1-6])$/;
 
 /** mermaid is configured globally, so renders run one at a time, those of all the viewers of the page. */
@@ -167,6 +175,44 @@ export function createPreview(ctx: ViewerContext): Preview {
   const diagramSources = new WeakMap<Element, string>();
 
   /**
+   * What each diagram (`.seqnotes-diagram`) and wireframe (`.seqnotes-wireframe-frame`) rendered was drawn from: an
+   * update that draws the same one takes the element shown into its content (`Reuse`), rather than parsing its SVG (or
+   * its page) and annotating it again.
+   */
+  const shownKeys = new WeakMap<Element, string>();
+
+  /**
+   * The elements of the content shown that an update can take (`shownKeys`), and where it puts them once its content
+   * is shown (`adopt`): until then, they stay where they are shown, and the update may be replaced by a newer one.
+   */
+  interface Reuse {
+    shown: Map<string, Element[]>;
+    moves: (() => Element)[];
+  }
+
+  function reusable(): Reuse {
+    const shown = new Map<string, Element[]>();
+    for (const element of Array.from(root.querySelectorAll('.seqnotes-diagram, .seqnotes-wireframe-frame'))) {
+      const key = shownKeys.get(element);
+      if (key !== undefined) {
+        shown.set(key, [...(shown.get(key) ?? []), element]);
+      }
+    }
+    return { shown, moves: [] };
+  }
+
+  /** Puts the elements taken into the content of the update, which is about to be shown, without what was shown with them. */
+  function adopt(reuse: Reuse | undefined): void {
+    for (const move of reuse?.moves ?? []) {
+      const element = move();
+      element.querySelectorAll(':scope > .seqnotes-zoom-button, .seqnotes-jump-back').forEach((button) => button.remove());
+      for (const name of SHOWN_STATES) {
+        element.querySelectorAll(`.${name}`).forEach((el) => el.classList.remove(name));
+      }
+    }
+  }
+
+  /**
    * The mermaid theme of `diagramLook`: the look of a diagram comes with its theme since mermaid 13. `neo` is mermaid's
    * default theme (with shadows), `classic` the flat theme mermaid 12 had by default.
    */
@@ -178,7 +224,14 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Renders the mermaid blocks of `container` and returns the SVGs it used, keyed like `svgCache`. Stops (leaving the
    * remaining blocks as they are) once `isCurrent` is false: the render was replaced by a newer one, or the preview destroyed.
    */
-  async function renderDiagrams(container: HTMLElement, idPrefix: string, dark: boolean, look: DiagramLook, isCurrent: () => boolean): Promise<Map<string, string>> {
+  async function renderDiagrams(
+    container: HTMLElement,
+    idPrefix: string,
+    dark: boolean,
+    look: DiagramLook,
+    isCurrent: () => boolean,
+    reuse: Reuse | undefined,
+  ): Promise<Map<string, string>> {
     const cache = new Map<string, string>();
     if (!isCurrent()) {
       return cache;
@@ -203,11 +256,14 @@ export function createPreview(ctx: ViewerContext): Preview {
       });
     };
     // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
-    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent, initialize);
+    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent, initialize, reuse);
     return cache;
   }
 
-  /** Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. */
+  /**
+   * Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. Those shown already with the same
+   * data are taken from the content shown (`reuse`).
+   */
   async function renderBlocks(
     container: HTMLElement,
     idPrefix: string,
@@ -215,6 +271,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     cache: Map<string, string>,
     isCurrent: () => boolean,
     initialize: () => void,
+    reuse: Reuse | undefined,
   ): Promise<void> {
     const blocks = Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-mermaid'));
     for (const [i, block] of blocks.entries()) {
@@ -229,6 +286,20 @@ export function createPreview(ctx: ViewerContext): Preview {
       try {
         // A cached SVG carries the element ids of its first render, so reuse it only once per document.
         const cached = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
+        // Its annotations are those of its data. Also a diagram drawn again for another one with the same source (its
+        // ids are its own).
+        const shownKey = `${key}\n${block.getAttribute('data-seqnotes-meta') ?? ''}`;
+        const shown = pre ? reuse?.shown.get(shownKey)?.shift() : undefined;
+        if (shown && pre) {
+          if (cached !== undefined) {
+            cache.set(key, cached);
+          }
+          reuse!.moves.push(() => {
+            pre.replaceWith(shown);
+            return shown;
+          });
+          continue;
+        }
         if (cached === undefined) {
           initialize();
         }
@@ -248,6 +319,7 @@ export function createPreview(ctx: ViewerContext): Preview {
             annotateNodes(svgEl, meta);
           }
         }
+        shownKeys.set(holder, shownKey);
       } catch (error) {
         const message = document.createElement('div');
         message.className = 'seqnotes-error-message';
@@ -276,7 +348,7 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Shows the wireframes of `container` with their HTML sanitized like the document's (webview/wireframe.ts), and their
    * styles kept from the page around them when the raw HTML is `restricted`.
    */
-  function renderWireframes(container: HTMLElement, restricted: boolean): void {
+  function renderWireframes(container: HTMLElement, restricted: boolean, reuse: Reuse | undefined): void {
     const sanitized = new Map<string, string>();
     wireframePages.nextRender();
     for (const block of Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-wireframe'))) {
@@ -290,7 +362,20 @@ export function createPreview(ctx: ViewerContext): Preview {
       const html = sanitized.get(source) ?? sanitizedWireframes.get(source) ?? DOMPurify.sanitize(source, { WHOLE_DOCUMENT: true, FORBID_ATTR: ['autofocus'] });
       sanitized.set(source, html);
       pre.textContent = html;
-      diagramSources.set(mountWireframe(block, html, metaOf(block), { restricted, pages: wireframePages }), html);
+      const key = [restricted, html, ...WIREFRAME_ATTRS.map((name) => block.getAttribute(name))].join('\n');
+      const shown = reuse?.shown.get(key)?.shift();
+      if (shown instanceof HTMLElement) {
+        wireframePages.keep(html, restricted);
+        reuse!.moves.push(() => {
+          const notes = shown.parentElement ? Array.from(shown.parentElement.querySelectorAll(':scope > .seqnotes-wireframe-note')) : [];
+          adoptWireframe(block, shown, notes, restricted);
+          return shown;
+        });
+        continue;
+      }
+      const frame = mountWireframe(block, html, metaOf(block), { restricted, pages: wireframePages });
+      diagramSources.set(frame, html);
+      shownKeys.set(frame, key);
     }
     // Those of this render only, which the next one likely has too.
     sanitizedWireframes = sanitized;
@@ -299,7 +384,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   /**
    * Sanitizes the HTML from the extension host and renders its diagrams into a new element, in its turn (`queueRender`).
    * Not when `isCurrent` is false by then (undefined), and the diagrams are not all rendered once it is
-   * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed.
+   * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed. With `reuse`, the
+   * diagrams and wireframes shown already are taken from the content shown when the content is (`reuse` of the result).
    */
   function buildContent(
     html: string,
@@ -308,7 +394,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-  ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean } | undefined> {
+    { reuse = false } = {},
+  ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean; reuse?: Reuse } | undefined> {
     return queueRender(async () => {
       // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
       if (!isCurrent()) {
@@ -326,9 +413,11 @@ export function createPreview(ctx: ViewerContext): Preview {
         markDetailChanges(content, titles);
         markTabChanges(content);
       }
-      renderWireframes(content, restricted);
-      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent);
-      return { content, cache, restricted };
+      // Not those of another theme or look, nor restricted otherwise, which the keys tell apart.
+      const shown = reuse ? reusable() : undefined;
+      renderWireframes(content, restricted, shown);
+      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent, shown);
+      return { content, cache, restricted, reuse: shown };
     });
   }
 
@@ -539,7 +628,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent);
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: true });
     if (!built || !isCurrent()) {
       // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
       // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
@@ -589,6 +678,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     unwatchWireframes(root);
     // Unknown until the content is set up (`shownContent`).
     shownContent = undefined;
+    // Before the content shown is replaced, which has them.
+    adopt(built.reuse);
     root.replaceChildren(...Array.from(next.childNodes));
     lineIndex = undefined;
     currentElements = [];
