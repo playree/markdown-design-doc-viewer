@@ -83,13 +83,26 @@ export function webviewShell(webview: vscode.Webview, extensionUri: vscode.Uri, 
   const openPreview = exportOnly
     ? `<button type="button" id="seqnotes-open-preview" class="seqnotes-open-preview">${escapeHtml(vscode.l10n.t('Open Preview'))}</button>`
     : '';
+  const openPreviewStyle = exportOnly ? `<style>
+.seqnotes-open-preview {
+  margin-top: 12px;
+  padding: 4px 12px;
+  font: inherit;
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--seqnotes-border);
+  cursor: pointer;
+}
+.seqnotes-open-preview:hover { background: var(--vscode-toolbar-hoverBackground); }
+.seqnotes-open-preview:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+</style>` : '';
   return `<!DOCTYPE html>
 <html>
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="${csp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<link rel="stylesheet" href="${style}">
+<link rel="stylesheet" href="${style}">${openPreviewStyle}
 </head>
 <body class="seqnotes-viewer" data-seqnotes-theme="${theme}"${titles}>
 <div id="seqnotes-root" class="seqnotes-viewer-root">${openPreview}</div>
