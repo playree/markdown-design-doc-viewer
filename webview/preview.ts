@@ -180,6 +180,8 @@ export function createPreview(ctx: ViewerContext): Preview {
    * its page) and annotating it again.
    */
   const shownKeys = new WeakMap<Element, string>();
+  /** The SVG each diagram rendered was made from, whose ids it has: not to be in a content twice. */
+  const shownSvgs = new WeakMap<Element, string>();
 
   /**
    * The elements of the content shown that an update can take (`shownKeys`), and where it puts them once its content
@@ -188,6 +190,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   interface Reuse {
     shown: Map<string, Element[]>;
     moves: (() => Element)[];
+    /** The SVGs in the content, taken from the content shown or from the cache, which another diagram cannot have. */
+    svgs: Set<string>;
   }
 
   function reusable(): Reuse {
@@ -198,7 +202,7 @@ export function createPreview(ctx: ViewerContext): Preview {
         shown.set(key, [...(shown.get(key) ?? []), element]);
       }
     }
-    return { shown, moves: [] };
+    return { shown, moves: [], svgs: new Set() };
   }
 
   /** Puts the elements taken into the content of the update, which is about to be shown, without what was shown with them. */
@@ -285,14 +289,21 @@ export function createPreview(ctx: ViewerContext): Preview {
       const key = `${settings}\n${source}`;
       try {
         // A cached SVG carries the element ids of its first render, so reuse it only once per document.
-        const cached = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
+        const kept = cache.has(key) ? undefined : (svgCache.get(key) ?? spareSvgs.get(key));
+        // Not one that the content has already (from the content shown).
+        const cached = kept !== undefined && !reuse?.svgs.has(kept) ? kept : undefined;
         // Its annotations are those of its data. Also a diagram drawn again for another one with the same source (its
-        // ids are its own).
+        // ids are its own), but not one whose SVG the content has already (from the cache).
         const shownKey = `${key}\n${block.getAttribute('data-seqnotes-meta') ?? ''}`;
-        const shown = pre ? reuse?.shown.get(shownKey)?.shift() : undefined;
-        if (shown && pre) {
-          if (cached !== undefined) {
-            cache.set(key, cached);
+        const candidates = pre ? reuse?.shown.get(shownKey) : undefined;
+        const at = candidates?.findIndex((el) => !reuse!.svgs.has(shownSvgs.get(el)!)) ?? -1;
+        if (candidates && at >= 0 && pre) {
+          const [shown] = candidates.splice(at, 1);
+          const svg = shownSvgs.get(shown)!;
+          reuse!.svgs.add(svg);
+          // So that another diagram of the source is drawn again, as the cached SVG would be used only once.
+          if (!cache.has(key)) {
+            cache.set(key, svg);
           }
           reuse!.moves.push(() => {
             pre.replaceWith(shown);
@@ -305,6 +316,7 @@ export function createPreview(ctx: ViewerContext): Preview {
         }
         const svg = cached ?? (await mermaid.render(id, source)).svg;
         cache.set(key, svg);
+        reuse?.svgs.add(svg);
         const holder = document.createElement('div');
         holder.className = 'seqnotes-diagram';
         holder.innerHTML = svg;
@@ -320,6 +332,7 @@ export function createPreview(ctx: ViewerContext): Preview {
           }
         }
         shownKeys.set(holder, shownKey);
+        shownSvgs.set(holder, svg);
       } catch (error) {
         const message = document.createElement('div');
         message.className = 'seqnotes-error-message';
