@@ -5,6 +5,12 @@ import { SCHEME_RE } from '../shared/documentLinks';
 export interface PendingExportLink<T> {
   destinations: { target: T; href: string }[];
   fallback: string;
+  /**
+   * Decides the link when the page is prepared (`prepare`) rather than when the document is rendered (e.g. by the
+   * documents saved before it, while it is rendered with others): one of the `href` of the destinations or the fallback,
+   * or the link still pending with one of them as its fallback.
+   */
+  decide?: () => string | PendingExportLink<T>;
 }
 
 export interface ExportLinkUpdate<T> {
@@ -29,9 +35,14 @@ export function exportLinks<T = never>(resolve: (path: string, originalPath: str
     const updates: ExportLinkUpdate<T>[] = [];
     let delta = 0;
     const page = html.replace(marker, (match, id: string, offset: number) => {
-      const link = links[Number(id)];
+      const index = Number(id);
+      let link = links[index];
       if (link === undefined) {
         return match;
+      }
+      if (typeof link !== 'string' && link.decide) {
+        // Once for the page: the same link may be written several times.
+        link = links[index] = link.decide();
       }
       const from = hrefPrefix(typeof link === 'string' ? link : link.fallback);
       if (typeof link !== 'string') {

@@ -16,6 +16,10 @@ This changelog covers the extension, the command line and the embeddable viewer 
   - In long documents, the preview follows the cursor and the scrolling of the editor with less work, and it keeps the diagrams it has drawn when the document changes again while it draws them.
   - When files are added, deleted or renamed, the design doc list and the **Design Docs** and **Traceability** views read only the files added or changed, instead of all the Markdown files of the workspace. The **Traceability** view of the current file shares parsed tokens with the preview and diagnostics, and updates without waiting for referenced files to be read.
   - On the command line, `trace`, `new` and `--version` start faster, as the browser automation library is loaded only to launch Chrome, and `export` parses each document once less.
+  - The preview and the diagnostics (the Problems panel) parse each version of a document once together, and check its links and rules once. While the preview compares the document with a revision or another file, that version is parsed only when it changes. The quick fixes no longer parse the document each time the cursor moves to a problem.
+  - When the document changes, the preview reuses unchanged diagrams and untouched wireframes, while resetting the state of wireframes that have been interacted with.
+  - `export` on the command line renders several documents at the same time in Chrome (up to 4, fewer with fewer processors). The exported files, the messages and their order are the same as before.
+  - **Export Design Docs as HTML...** reads each document without opening it in VS Code (so the diagnostics do not check each of them) and parses it once.
 
 ## 1.6.3
 

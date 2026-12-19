@@ -3,8 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
-import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
-import { embeddableFile, readTraceSources, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
+import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { embeddableFile, readComparedFile, readTokenTraceSources, readTokenWireframes, readTraceSources, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
+import { attachTraceSources } from '../markdown/traceability';
+import { attachWireframes } from '../markdown/wireframe';
 import { readSettings, type Comparison, type Preview, type PreviewManager, type Settings } from './previewPanel';
 import type { DesignDoc } from './designDocs';
 import { indexBody, isDesignDocSource, type IndexEntry } from '../export/exportIndex';
@@ -46,16 +48,12 @@ async function renderWithImages(
   resolveLink: RenderEnv['resolveLink'],
 ): Promise<{ html: string; title: string; diff?: DiffView }> {
   const before = comparison?.source;
-  const sources = comparison?.file && before !== undefined ? [source, before] : [source];
   const folders = await realEmbeddableFolders(uri);
-  const [{ files: wireframes }, traceSources] = await Promise.all([readWireframes(md, uri, ...sources), readTraceSources(md, uri, source)]);
-  const env = {
+  const options = {
     t: vscode.l10n.t,
     frontMatter: settings.frontMatter,
     headingNumbers: settings.headingNumbers,
     messageWrapWidth: settings.messageWrapWidth,
-    wireframes,
-    traceSources,
     resolveLink,
   };
   const resolveImage = async (src: string): Promise<string> => {
@@ -75,8 +73,16 @@ async function renderWithImages(
     return linkFrom(target, image);
   };
   if (!comparison || before === undefined) {
-    return renderForExport(md, source, { ...env, omitDetails }, resolveImage);
+    // Parsed once: the files it uses are found in its tokens, and given to them.
+    const parsed = parseForExport(md, source, { ...options, omitDetails });
+    const [{ files: wireframes }, traceSources] = await Promise.all([readTokenWireframes(md, uri, parsed.tokens), readTokenTraceSources(uri, parsed.tokens)]);
+    attachWireframes(md, parsed.tokens, wireframes);
+    attachTraceSources(parsed.tokens, traceSources, vscode.l10n.t);
+    return renderForExport(md, parsed, { ...options, omitDetails, wireframes, traceSources }, resolveImage);
   }
+  const sources = comparison.file ? [source, before] : [source];
+  const [{ files: wireframes }, traceSources] = await Promise.all([readWireframes(md, uri, ...sources), readTraceSources(md, uri, source)]);
+  const env = { ...options, wireframes, traceSources };
   const { html, old, stats } = await renderDiffForExport(md, before, source, env, resolveImage);
   return { html, title: documentTitle(md, source, ''), diff: { label: comparison.exportLabel, old, stats } };
 }
@@ -399,11 +405,10 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
           const uri = manager.activeUri() ?? doc.uri;
           if (!manager.isShown(uri)) {
             // Before it is ready: also closed when it does not respond.
-            opened = manager.show(uri, vscode.ViewColumn.Beside);
-            opened.exportOnly = true;
+            opened = manager.show(uri, vscode.ViewColumn.Beside, { exportOnly: true });
           }
           try {
-            preview = await manager.readyPreview(uri);
+            preview = await manager.readyPreview(uri, { exportOnly: true });
           } catch (error) {
             // Not waited for again for each of the others.
             const message = error instanceof Error ? error.message : String(error);
@@ -422,7 +427,8 @@ export async function exportAllHtml(manager: PreviewManager, extensionUri: vscod
             const fallback = relativeLink(target, file) ?? originalPath;
             return output ? { destinations: [{ href: linkFrom(target, output), target: output }], fallback } : fallback;
           });
-          const source = await readSource(doc.uri);
+          // Not opened as a text document, which would have the diagnostics analyze it too.
+          const source = await readComparedFile(doc.uri);
           const { page, title: docTitle } = await exportDocumentPage(md, preview, doc.uri, source, target, settings, assets, {
             omitDetails: choice.omitDetails, resolveLink: links.resolveLink,
           });

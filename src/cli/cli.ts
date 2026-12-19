@@ -15,13 +15,13 @@ import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
 import { writeNewDocument } from './newDocument';
 import { documentInfoOf, indexBody, type IndexEntry } from '../export/exportIndex';
-import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate } from '../export/exportLinks';
+import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate, type PendingExportLink } from '../export/exportLinks';
 import { replaceLocalExport } from '../export/replaceLocalExport';
-import { detailsTitles, exportDiff, exportPage, imagePath, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { detailsTitles, exportDiff, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
 import { HeadlessRenderer } from './headless';
-import { issuesOf } from '../authoring/issues';
+import { checkDocument } from '../authoring/issues';
 import { formatMessage, translatorFor, type Translate } from '../shared/l10n';
 import { WEBVIEW_TITLES, type DiffView } from '../shared/protocol';
 import { createMarkdown, type RenderEnv } from '../markdown/render';
@@ -91,12 +91,17 @@ function resolveImage(src: string, document: string, target: string, root: strin
   return fileHref(dirname(target), image);
 }
 
+/** The file of `path` of a wireframe of `document` (as in `loadWireframes`): relative to it, or to `root` with a leading `/`. */
+function wireframeFile(path: string, document: string, root: string): string {
+  return path.startsWith('/') ? join(root, path) : resolve(dirname(document), path);
+}
+
 /**
  * The text of a file of a wireframe of `document` (`path` as in `loadWireframes`), when it is in the document's folder or
  * in `root`, like the images embedded.
  */
 function readWireframeFile(path: string, document: string, root: string): string | undefined {
-  const file = path.startsWith('/') ? join(root, path) : resolve(dirname(document), path);
+  const file = wireframeFile(path, document, root);
   try {
     const real = realpathSync(file);
     if ([dirname(document), root].some((folder) => isInFolder(real, realpathSync(folder)))) {
@@ -210,76 +215,167 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     const { html, old, stats } = await renderDiffForExport(md, file.source, source.replace(/^\uFEFF/, ''), env, image);
     return { html, view: { label: t('Compared with {0}', file.name), old, stats }, isNew: false };
   };
-  try {
-    for (const [i, document] of documents.entries()) {
-      const target = targets[i];
-      try {
-        const source = readFileSync(document, 'utf8');
-        const tokens = md.parse(source, { t });
-        const beforeTokens = diffWith ? md.parse(diffWith.source, { t }) : [];
-        const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => readWireframeFile(path, document, options.root));
-        const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
-        attachWireframes(md, tokens, wireframes);
-        attachTraceSources(tokens, traceSources, t);
-        const rules = rulesConfigs.configOf(document);
-        for (const issue of issuesOf(tokens, t, rules).filter((issue) => issue.severity === 'warning')) {
-          report('warning', document, issue.rule ? `${issue.message} [${issue.rule}]` : issue.message, issue.line + 1);
-          ok &&= !options.strict;
+  /** A problem of a document, reported when its turn comes (in the order of the documents). */
+  type Problem = { severity: 'warning' | 'error'; message: string; line?: number };
+  /** What is done for a document before its turn: up to its body rendered in the browser, or the problem that stopped it. */
+  type Rendered = {
+    problems: Problem[];
+    result?: { title: string; body: string; diff?: DocumentDiff; info: ReturnType<typeof documentInfoOf>; documentLinks: ReturnType<typeof exportLinks<string>> };
+    error?: unknown;
+  };
+  /**
+   * Renders the `i`-th document, with its problems kept for its turn. It is read once the renders of the documents
+   * before it are asked for (`previous`), and calls `asked` once its own are: their ids, and so the body, are those of
+   * the documents rendered one by one. A file of a document before it that it reads is read once that one is saved.
+   */
+  const renderDocument = async (i: number, previous: Promise<void>, asked: () => void): Promise<Rendered> => {
+    const document = documents[i];
+    const target = targets[i];
+    const problems: Problem[] = [];
+    await previous;
+    try {
+      const source = readFileSync(document, 'utf8');
+      // Parsed once, for its problems and its exported page (which has the same problems), unless with its differences.
+      const parsed = parseForExport(md, source, { t, omitDetails: options.omitDetails });
+      const { tokens } = parsed;
+      const beforeTokens = diffWith ? md.parse(diffWith.source, { t }) : [];
+      const wireframes = await loadWireframes(md, wireframeSources(tokens, beforeTokens), async (path) => {
+        // A file exported before it (e.g. a page used as a wireframe): read once it is written, as one by one.
+        const before = exportedBefore(wireframeFile(path, document, options.root), i);
+        if (before !== undefined) {
+          await saving[before].promise;
         }
-        // Without the rules: their warnings are reported above, and the exported page has none.
-        const resolveLink = links(document, target);
-        const documentLinks = exportLinks((path) => {
-          const link = resolveLink(path);
-          if (typeof link === 'string') {
-            return link;
-          }
+        return readWireframeFile(path, document, options.root);
+      });
+      const traceSources = readTraceFiles(traceSourcePaths(tokens), document, options.root);
+      attachWireframes(md, tokens, wireframes);
+      attachTraceSources(tokens, traceSources, t);
+      const rules = rulesConfigs.configOf(document);
+      const checks = checkDocument(tokens, t, rules);
+      for (const issue of checks.issues.filter((issue) => issue.severity === 'warning')) {
+        problems.push({ severity: 'warning', message: issue.rule ? `${issue.message} [${issue.rule}]` : issue.message, line: issue.line + 1 });
+      }
+      // Without the rules: their warnings are reported above, and the exported page has none.
+      const resolveLink = links(document, target);
+      const documentLinks = exportLinks((path) => {
+        const link = resolveLink(path);
+        if (typeof link === 'string') {
+          return link;
+        }
+        // When the page is saved, in its turn: with the documents saved before it, as when they are rendered one by one.
+        const decide = (): string | PendingExportLink<string> => {
           const available = link.destinations.find((destination) => destination.target === target || exported.has(destination.target));
           return available && available === link.destinations[0] ? available.href : { ...link, fallback: available?.href ?? link.fallback };
-        });
-        const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources,
-          resolveLink: documentLinks.resolveLink };
-        const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
-        const file = basename(document);
-        const info = documentInfoOf(tokens, file, options.frontMatter);
-        const diff = diffWith
-          ? await renderWithFileDiff(diffWith, source, env, image)
-          : options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
-        const { html, title: renderedTitle, omittedWireframes } = diff
-          ? { html: diff.html, title: info.title, omittedWireframes: '' }
-          : await renderForExport(md, source, { ...env, omitDetails: options.omitDetails }, image, { checkOmittedWireframes: true });
-        const { body, diagramErrors, warnings } = await renderer.render(html, options.diagramLook, diff?.view);
-        if (omittedWireframes) {
-          // Use the same browser and wireframe renderer to check the selectors of the excluded blocks.
-          const result = await renderer.render(omittedWireframes, options.diagramLook);
-          warnings.push(...result.warnings);
-        }
-        for (const warning of warnings) {
-          report('warning', document, warning.message, warning.line === undefined ? undefined : warning.line + 1);
-          ok &&= !options.strict;
-        }
-        for (const error of diagramErrors) {
-          report('error', document, error);
-          ok = false;
-        }
-        const title = renderedTitle || file;
-        const page = exportPage({ lang: options.lang, title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
-        const saved = documentLinks.prepare(page);
-        mkdirSync(dirname(target), { recursive: true });
-        writeFileSync(target, saved.html);
-        exported.add(target);
-        if (saved.updates.length > 0) {
-          forwardLinks.push({ target, document, updates: saved.updates });
-        }
-        console.log(`${display(document)} -> ${display(target)}`);
-        if (index !== undefined && (info.designDoc || !options.indexDesignDocs)) {
-          const folder = relative(dirname(index), dirname(target)).split(sep).join('/');
-          const changes = diff && { stats: diff.view.stats, isNew: diff.isNew };
-          indexEntries.push({ title, meta: info.meta, href: fileHref(dirname(index), target), folder, file, ...(changes ? { changes } : {}) });
-        }
-      } catch (error) {
-        report('error', document, error instanceof Error ? error.message : String(error));
-        ok = false;
+        };
+        return { ...link, decide };
+      });
+      const env = { t, frontMatter: options.frontMatter, headingNumbers: options.headingNumbers, messageWrapWidth: options.messageWrapWidth, wireframes, traceSources,
+        resolveLink: documentLinks.resolveLink };
+      const image = async (src: string): Promise<string> => resolveImage(src, document, target, options.root);
+      const info = documentInfoOf(tokens, basename(document), options.frontMatter);
+      const diff = diffWith
+        ? await renderWithFileDiff(diffWith, source, env, image)
+        : options.diffBase === undefined ? undefined : await renderWithDiff(options.diffBase, document, source, env, image);
+      const { html, title, omittedWireframes } = diff
+        ? { html: diff.html, title: info.title, omittedWireframes: '' }
+        : await renderForExport(md, parsed, { ...env, omitDetails: options.omitDetails }, image, { checkOmittedWireframes: true, checks });
+      const rendering = renderer.render(html, options.diagramLook, diff?.view);
+      if (!omittedWireframes) {
+        asked();
       }
+      const { body, diagramErrors, warnings } = await rendering;
+      if (omittedWireframes) {
+        // Use the same browser and wireframe renderer to check the selectors of the excluded blocks: once the body is
+        // rendered, as one by one (not when it fails), before the documents after it ask for theirs.
+        const checking = renderer.render(omittedWireframes, options.diagramLook);
+        asked();
+        warnings.push(...(await checking).warnings);
+      }
+      for (const warning of warnings) {
+        problems.push({ severity: 'warning', message: warning.message, line: warning.line === undefined ? undefined : warning.line + 1 });
+      }
+      for (const error of diagramErrors) {
+        problems.push({ severity: 'error', message: error });
+      }
+      return { problems, result: { title, body, diff, info, documentLinks } };
+    } catch (error) {
+      return { problems, error };
+    } finally {
+      asked();
+    }
+  };
+
+  /** Until each document is saved (or could not be), in its turn. */
+  const saving = documents.map(() => {
+    let done!: () => void;
+    const promise = new Promise<void>((resolve) => (done = resolve));
+    return { promise, done };
+  });
+  /** The documents by the file they are exported to, compared without case, as a file system may not tell them apart. */
+  const byTarget = new Map(targets.map((target, i) => [resolve(target).toLowerCase(), i]));
+  /** The document before the `i`-th one that is exported to `file`, if any. */
+  const exportedBefore = (file: string, i: number): number | undefined => {
+    const j = byTarget.get(resolve(file).toLowerCase());
+    return j !== undefined && j < i ? j : undefined;
+  };
+
+  /** Reports the problems of a rendered document and saves it, in its turn. */
+  const save = ({ problems, result, error }: Rendered, document: string, target: string): void => {
+    for (const problem of problems) {
+      report(problem.severity, document, problem.message, problem.line);
+      ok &&= problem.severity === 'warning' && !options.strict;
+    }
+    try {
+      if (error !== undefined) {
+        throw error;
+      }
+      const { title: renderedTitle, body, diff, info, documentLinks } = result!;
+      const file = basename(document);
+      const title = renderedTitle || file;
+      const page = exportPage({ lang: options.lang, title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+      const saved = documentLinks.prepare(page);
+      mkdirSync(dirname(target), { recursive: true });
+      writeFileSync(target, saved.html);
+      exported.add(target);
+      if (saved.updates.length > 0) {
+        forwardLinks.push({ target, document, updates: saved.updates });
+      }
+      console.log(`${display(document)} -> ${display(target)}`);
+      if (index !== undefined && (info.designDoc || !options.indexDesignDocs)) {
+        const folder = relative(dirname(index), dirname(target)).split(sep).join('/');
+        const changes = diff && { stats: diff.view.stats, isNew: diff.isNew };
+        indexEntries.push({ title, meta: info.meta, href: fileHref(dirname(index), target), folder, file, ...(changes ? { changes } : {}) });
+      }
+    } catch (error) {
+      report('error', document, error instanceof Error ? error.message : String(error));
+      ok = false;
+    }
+  };
+
+  try {
+    // The documents are rendered by the pages of the browser at the same time, a few ahead of the one whose turn it is,
+    // and saved one by one in their order: with the same messages and links as when they are rendered one by one.
+    const ahead = renderer.size * 2;
+    const rendering: Promise<Rendered>[] = [];
+    /** Until the renders of the documents started are asked for. */
+    let turn = Promise.resolve();
+    const start = (i: number): void => {
+      if (i < documents.length) {
+        const previous = turn;
+        let asked!: () => void;
+        turn = new Promise<void>((resolve) => (asked = resolve));
+        rendering[i] = renderDocument(i, previous, asked);
+      }
+    };
+    for (let i = 0; i < ahead; i++) {
+      start(i);
+    }
+    for (const [i, document] of documents.entries()) {
+      const rendered = await rendering[i];
+      delete rendering[i];
+      start(i + ahead);
+      save(rendered, document, targets[i]);
+      saving[i].done();
     }
   } finally {
     await renderer.close();

@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { exportLinks, updateExportLinks } from '../src/export/exportLinks';
-import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
-import type { Translate } from '../src/shared/l10n';
+import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
+import { formatMessage, type Translate } from '../src/shared/l10n';
 import { createMarkdown } from '../src/markdown/render';
+import { attachTraceSources } from '../src/markdown/traceability';
+import { attachWireframes } from '../src/markdown/wireframe';
+import { exampleDocuments } from './exampleDocuments';
 
 const md = createMarkdown();
 
@@ -46,6 +49,22 @@ describe('images', () => {
 });
 
 describe('renderForExport', () => {
+  it('renders a document parsed before (parseForExport) with its files attached as it renders its source', async () => {
+    const t: Translate = (message, ...args) => `[${formatMessage(message, ...args)}]`;
+    for (const { name, source, wireframes, traceSources } of await exampleDocuments(md)) {
+      for (const omitDetails of [false, true]) {
+        const env = { t, omitDetails, frontMatter: !omitDetails, headingNumbers: omitDetails, messageWrapWidth: 20 };
+        const image = async (path: string): Promise<string> => `image:${path}`;
+        const expected = await renderForExport(md, source, { ...env, wireframes, traceSources }, image, { checkOmittedWireframes: true });
+        const parsed = parseForExport(md, source, env);
+        attachWireframes(md, parsed.tokens, wireframes);
+        attachTraceSources(parsed.tokens, traceSources, t);
+        const actual = await renderForExport(md, parsed, { ...env, wireframes, traceSources }, image, { checkOmittedWireframes: true });
+        expect(actual, `${name} omitDetails=${omitDetails}`).toEqual(expected);
+      }
+    }
+  });
+
   it('uses a placeholder for a cross-drive Markdown link until the page body is rendered', async () => {
     const links = exportLinks(() => 'file:///C:/docs/b.html');
     const source = '[design](b.md?v=1&mode=2#overview) <a href="b.md">raw</a> [web](https://example.com)';
@@ -53,6 +72,23 @@ describe('renderForExport', () => {
     expect(html).not.toContain('file:');
     expect(links.finish(html)).toContain('<a href="file:///C:/docs/b.html?v=1&amp;mode=2#overview">design</a>');
     expect(links.finish(html)).toContain('<a href="b.md">raw</a> <a href="https://example.com">web</a>');
+  });
+
+  it('decides a link when the page is prepared, not when the document is rendered', async () => {
+    const saved = new Set<string>();
+    const decisions: string[] = [];
+    const links = exportLinks((path) => {
+      const link = { fallback: `../src/${path}`, destinations: [{ target: path, href: path.replace('.md', '.html') }] };
+      return { ...link, decide: () => (decisions.push(path), saved.has(path) ? link.destinations[0].href : link) };
+    });
+    const { html } = await renderForExport(md, '[b](b.md) [c](c.md#x) [b again](b.md)', { resolveLink: links.resolveLink }, async (path) => path);
+    expect(decisions).toEqual([]);
+    // Saved after the document was rendered, before its page is.
+    saved.add('b.md');
+    const page = links.prepare(html);
+    expect(decisions).toEqual(['b.md', 'c.md']);
+    expect(page.html).toContain('<a href="b.html">b</a> <a href="../src/c.md#x">c</a> <a href="b.html">b again</a>');
+    expect(page.updates.map((update) => update.destinations.map((d) => d.target))).toEqual([['c.md']]);
   });
 
   it('updates only the Markdown links to documents that were saved in the batch', async () => {

@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import { WireframeWatcher, type DocumentAnalyzer } from './documentFiles';
-import { issuesOf } from '../authoring/issues';
 
 const UPDATE_DELAY_MS = 300;
 
@@ -95,7 +94,7 @@ export class DiagnosticsManager implements vscode.Disposable {
       this.wireframeWatchers.set(key, watcher);
     }
     watcher.watch(analysis.dependencies);
-    const diagnostics = issuesOf(analysis.tokens, vscode.l10n.t, analysis.rules).map((issue) => {
+    const diagnostics = analysis.checks().issues.map((issue) => {
       const line = Math.min(issue.line, document.lineCount - 1);
       const diagnostic = new vscode.Diagnostic(
         document.lineAt(line).range,

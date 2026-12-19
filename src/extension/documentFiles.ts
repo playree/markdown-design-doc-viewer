@@ -8,7 +8,8 @@ import { posix } from 'node:path';
 import * as vscode from 'vscode';
 import { parseRulesConfig, RULES_CONFIG_FILE, unreadableRulesConfig, type RulesConfig } from '../rules/config';
 import { documentConfigFolders } from '../rules/configSearch';
-import { createMarkdown } from '../markdown/render';
+import { checkDocument, type DocumentChecks } from '../authoring/issues';
+import { createMarkdown, type ParsedDocument } from '../markdown/render';
 import { attachTraceSources, traceSourcePaths } from '../markdown/traceability';
 import { loadTraceSources, traceSourceExtension, type TraceSourceFiles } from '../markdown/traceSources';
 import { attachWireframes, loadWireframes, wireframeDependencies, wireframeSources, type WireframeFiles } from '../markdown/wireframe';
@@ -80,8 +81,10 @@ async function readText(uri: vscode.Uri, strictUtf8 = false): Promise<string | u
 }
 
 /**
- * The text of a Markdown file a document is compared with: that of its editor when it is open (with the changes not
- * saved yet), or else read in its encoding (`files.encoding`), without a BOM. Rejected when it cannot be read.
+ * The text of a Markdown file a document is compared with, or exported with others: that of its editor when it is open
+ * (with the changes not saved yet), or else read in its encoding (`files.encoding`), without a BOM, as the text of a
+ * document opened (`openTextDocument`) would be, but without opening one (which the diagnostics would analyze).
+ * Rejected when it cannot be read.
  */
 export async function readComparedFile(uri: vscode.Uri): Promise<string> {
   const open = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
@@ -121,7 +124,12 @@ async function loadDocumentWireframes(
 
 /** Reads the wireframes in `sources` and their style sheets, relative to `document` and within `embeddableFolders`. */
 export function readWireframes(md: MarkdownIt, document: vscode.Uri, ...sources: string[]): Promise<DocumentWireframes> {
-  return loadDocumentWireframes(md, document, wireframeSources(...sources.map((source) => md.parse(source, {}))), readText);
+  return readTokenWireframes(md, document, ...sources.map((source) => md.parse(source, {})));
+}
+
+/** `readWireframes` of documents parsed. */
+export function readTokenWireframes(md: MarkdownIt, document: vscode.Uri, ...documents: Token[][]): Promise<DocumentWireframes> {
+  return loadDocumentWireframes(md, document, wireframeSources(...documents), readText);
 }
 
 /** For virtual providers there is no realpath API, so only read through paths they report as ordinary files and directories. */
@@ -168,8 +176,13 @@ async function loadDocumentTraceSources(
   return { traceSources, dependencies };
 }
 
-export async function readTraceSources(md: MarkdownIt, document: vscode.Uri, source: string): Promise<TraceSourceFiles> {
-  const { traceSources } = await loadDocumentTraceSources(document, traceSourcePaths(md.parse(source, {})), (uri) => readText(uri, true));
+export function readTraceSources(md: MarkdownIt, document: vscode.Uri, source: string): Promise<TraceSourceFiles> {
+  return readTokenTraceSources(document, md.parse(source, {}));
+}
+
+/** `readTraceSources` of a document parsed. */
+export async function readTokenTraceSources(document: vscode.Uri, tokens: Token[]): Promise<TraceSourceFiles> {
+  const { traceSources } = await loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => readText(uri, true));
   return traceSources;
 }
 
@@ -252,15 +265,20 @@ export interface DocumentAnalysis extends DocumentWireframes {
   /** The rules of its `.mdddrc.json`, if it has one. */
   rules?: RulesConfig;
   /**
-   * The document parsed with its wireframes, as with `{ t: vscode.l10n.t, wireframes: files }`. Shared: only to be
-   * read (e.g. by `issuesOf`), not rendered, which changes the tokens.
+   * The document parsed with its wireframes and source ledgers, as with `{ t: vscode.l10n.t, wireframes: files,
+   * traceSources }`. Shared: only to be read (e.g. by `issuesOf`), not rendered, which changes the tokens: a copy of
+   * them is (`cloneParsed`).
    */
   tokens: Token[];
+  /** The env the tokens were parsed with, which holds what the renderer needs of the parse (the footnotes). */
+  env: ParsedDocument['env'];
+  /** The problems of the document with its `rules` (`checkDocument`), found once for the diagnostics and the preview. */
+  checks(): DocumentChecks;
 }
 
 /** The source parsed for its version, and the analysis with its files once requested. */
 interface CachedAnalysis {
-  tokens: Token[];
+  parsed: ParsedDocument;
   analysis?: Promise<DocumentAnalysis>;
 }
 
@@ -317,11 +335,11 @@ export class DocumentAnalyzer implements vscode.Disposable {
     const { version } = document;
     const kept = this.analyses.get(key, version);
     if (kept) {
-      return kept.tokens;
+      return kept.parsed.tokens;
     }
-    const tokens = this.md.parse(document.getText(), { t: vscode.l10n.t });
-    this.analyses.set(key, version, { tokens });
-    return tokens;
+    const parsed = this.parse(document.getText());
+    this.analyses.set(key, version, { parsed });
+    return parsed.tokens;
   }
 
   /** The analysis of `document` as it is now. */
@@ -337,13 +355,13 @@ export class DocumentAnalyzer implements vscode.Disposable {
     const source = document.getText();
     // Reuse the source tokens if only the trace view has parsed them. Parse afresh when analyzing a version again:
     // attaching its files changes the tokens, so the same tokens must not be attached twice.
-    const entry: CachedAnalysis = { tokens: kept && !kept.analysis ? kept.tokens : this.md.parse(source, { t: vscode.l10n.t }) };
-    let initial: Token[] | undefined = entry.tokens;
+    const entry: CachedAnalysis = { parsed: kept && !kept.analysis ? kept.parsed : this.parse(source) };
+    let initial: ParsedDocument | undefined = entry.parsed;
     const analysis: Promise<DocumentAnalysis> = this.computations
       .run(() => {
-        const tokens = initial ?? this.md.parse(source, { t: vscode.l10n.t });
+        const parsed = initial ?? this.parse(source);
         initial = undefined;
-        return this.read(document.uri, tokens);
+        return this.read(document.uri, parsed);
       }, (result) => result.dependencies)
       .then(({ value, stale }) => {
         if (stale.length > 0) {
@@ -352,7 +370,7 @@ export class DocumentAnalyzer implements vscode.Disposable {
           this.analyses.delete(key, entry);
           setTimeout(() => stale.forEach((file) => this.fileChanged.fire(file)));
         }
-        entry.tokens = value.tokens;
+        entry.parsed = { tokens: value.tokens, env: value.env };
         return value;
       });
     entry.analysis = analysis;
@@ -365,8 +383,8 @@ export class DocumentAnalyzer implements vscode.Disposable {
   }
 
   /** Reads wireframes used only by a compared file, relative to the current document. */
-  async readAdditionalWireframes(document: vscode.Uri, source: string, loaded: WireframeFiles): Promise<DocumentWireframes> {
-    const srcs = wireframeSources(this.md.parse(source, {})).filter((src) => !Object.hasOwn(loaded, src));
+  async readAdditionalWireframes(document: vscode.Uri, tokens: Token[], loaded: WireframeFiles): Promise<DocumentWireframes> {
+    const srcs = wireframeSources(tokens).filter((src) => !Object.hasOwn(loaded, src));
     // Read again when its files change meanwhile, as they may not be followed yet (like `analyze`).
     const { value, stale } = await this.computations.run(
       () => loadDocumentWireframes(this.md, document, srcs, (uri) => this.readText(uri)),
@@ -407,7 +425,13 @@ export class DocumentAnalyzer implements vscode.Disposable {
     this.listeners.dispose();
   }
 
-  private async read(document: vscode.Uri, tokens: Token[]): Promise<DocumentAnalysis> {
+  /** The source parsed as the analyses are, with the env it was parsed with. */
+  private parse(source: string): ParsedDocument {
+    const env = { t: vscode.l10n.t };
+    return { tokens: this.md.parse(source, env), env };
+  }
+
+  private async read(document: vscode.Uri, { tokens, env }: ParsedDocument): Promise<DocumentAnalysis> {
     const [wireframes, sources, rules] = await Promise.all([
       loadDocumentWireframes(this.md, document, wireframeSources(tokens), (uri) => this.readText(uri)),
       loadDocumentTraceSources(document, traceSourcePaths(tokens), (uri) => this.readText(uri, true)),
@@ -415,8 +439,11 @@ export class DocumentAnalyzer implements vscode.Disposable {
     ]);
     attachWireframes(this.md, tokens, wireframes.files);
     attachTraceSources(tokens, sources.traceSources, vscode.l10n.t);
+    let checks: DocumentChecks | undefined;
     return {
       tokens,
+      env,
+      checks: () => (checks ??= checkDocument(tokens, vscode.l10n.t, rules.rules)),
       files: wireframes.files,
       traceSources: sources.traceSources,
       rules: rules.rules,

@@ -33,6 +33,8 @@ export type ToWebview =
 
 export type FromWebview =
   | { type: 'ready' }
+  /** The user opened the document of a temporary export-only preview. */
+  | { type: 'showDocument' }
   /** Double-click in the preview: reveal this line in the editor. */
   | { type: 'revealLine'; line: number }
   | { type: 'openLink'; href: string }
