@@ -305,6 +305,14 @@ export class DocumentAnalyzer implements vscode.Disposable {
     );
   }
 
+  /**
+   * The analysis of `document` as it is now if it is at hand (done or under way, for the preview or the diagnostics),
+   * without reading its files: for what needs only its tokens.
+   */
+  analyzed(document: vscode.TextDocument): Promise<DocumentAnalysis> | undefined {
+    return this.analyses.get(document.uri.toString(), document.version);
+  }
+
   /** The analysis of `document` as it is now. */
   analyze(document: vscode.TextDocument): Promise<DocumentAnalysis> {
     const key = document.uri.toString();

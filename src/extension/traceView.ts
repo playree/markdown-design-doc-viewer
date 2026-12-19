@@ -5,6 +5,7 @@
  */
 import * as vscode from 'vscode';
 import { designDocOf, rootNames, type DesignDoc, type DesignDocIndex } from './designDocs';
+import type { DocumentAnalyzer } from './documentFiles';
 import { EDITOR_VIEW_TYPE, PREVIEW_VIEW_TYPE, type PreviewManager } from './previewPanel';
 import { createMarkdown } from '../markdown/render';
 import type { TraceHeading } from '../markdown/traceability';
@@ -132,7 +133,11 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
   private currentUri: vscode.Uri | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
 
-  constructor(private readonly index: DesignDocIndex, previews: PreviewManager) {
+  constructor(
+    private readonly index: DesignDocIndex,
+    previews: PreviewManager,
+    private readonly analyzer: DocumentAnalyzer,
+  ) {
     this.view = vscode.window.createTreeView(TRACE_VIEW_ID, { treeDataProvider: this, showCollapseAll: true });
     const updateTarget = (scopeChanged = false) => {
       const uri = this.currentFileOnly ? activeMarkdownUri(previews) : undefined;
@@ -194,7 +199,9 @@ export class TraceView implements vscode.TreeDataProvider<Node>, vscode.Disposab
     } catch {
       return [];
     }
-    const doc = designDocOf(this.md, uri, document.getText(), rootNames(), { requireDesignDoc: false });
+    // The tokens of the preview or the diagnostics when they analyzed it, else parsed here.
+    const tokens = (await this.analyzer.analyzed(document)?.catch(() => undefined))?.tokens;
+    const doc = designDocOf(this.md, uri, document.getText(), rootNames(), { requireDesignDoc: false, tokens });
     return doc ? [doc] : [];
   }
 

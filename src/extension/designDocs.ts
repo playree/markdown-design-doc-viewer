@@ -4,6 +4,7 @@
  * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed,
  * reading only the files it did not have.
  */
+import type { Token } from 'markdown-it';
 import * as vscode from 'vscode';
 import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
 import { createMarkdown } from '../markdown/render';
@@ -50,13 +51,16 @@ export function rootNames(): Map<string, string> {
   return new Map(folders.map((folder) => [folder.uri.toString(), twice(folder.name) ? `${folder.name} (${folder.index + 1})` : folder.name]));
 }
 
-/** Parses the same document information and trace items for both the index and the current file. */
+/**
+ * Parses the same document information and trace items for both the index and the current file: from `tokens`, when
+ * the document was parsed (as `md` does; only read).
+ */
 export function designDocOf(
   md: ReturnType<typeof createMarkdown>,
   uri: vscode.Uri,
   source: string,
   roots: Map<string, string>,
-  { requireDesignDoc }: { requireDesignDoc: boolean },
+  { requireDesignDoc, tokens }: { requireDesignDoc: boolean; tokens?: Token[] },
 ): DesignDoc | undefined {
   // Without parsing the whole of the other documents, which may be many.
   if (requireDesignDoc && !isDesignDocSource(md, source)) {
@@ -69,7 +73,7 @@ export function designDocOf(
   const slash = path.lastIndexOf('/');
   const file = uri.path.slice(uri.path.lastIndexOf('/') + 1);
   // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`).
-  const tokens = md.parse(source, {});
+  tokens ??= md.parse(source, {});
   const { designDoc, ...info } = documentInfoOf(tokens, file);
   if (requireDesignDoc && !designDoc) {
     return undefined;
