@@ -291,13 +291,30 @@ function resolveHtmlImages(md: MarkdownIt, html: string, resolve: (src: string) 
   });
 }
 
+/**
+ * Whether each inline HTML token of an inline content is inside an element whose content is text (`<textarea>`), left
+ * open by the inline HTML before it: found once per content (`inRawText`), as its tokens are rendered one by one.
+ */
+const rawTextStates = new WeakMap<Token[], { length: number; inside: Map<Token, boolean> }>();
+
 /** true when the inline HTML before `idx` leaves an element whose content is text (`<textarea>`) open. */
 function inRawText(tokens: Token[], idx: number): boolean {
+  let states = rawTextStates.get(tokens);
+  if (!states || states.length !== tokens.length || !states.inside.has(tokens[idx])) {
+    states = { length: tokens.length, inside: rawTextStatesOf(tokens) };
+    rawTextStates.set(tokens, states);
+  }
+  return states.inside.get(tokens[idx]) ?? false;
+}
+
+function rawTextStatesOf(tokens: Token[]): Map<Token, boolean> {
+  const inside = new Map<Token, boolean>();
   let open: string | undefined;
-  for (const token of tokens.slice(0, idx)) {
+  for (const token of tokens) {
     if (token.type !== 'html_inline') {
       continue;
     }
+    inside.set(token, open !== undefined);
     for (const [, closing, name] of token.content.matchAll(RAW_TEXT_TAG_RE)) {
       const tag = name.toLowerCase();
       if (open === undefined && !closing) {
@@ -307,7 +324,7 @@ function inRawText(tokens: Token[], idx: number): boolean {
       }
     }
   }
-  return open !== undefined;
+  return inside;
 }
 
 function resourceLinks(md: MarkdownIt): void {

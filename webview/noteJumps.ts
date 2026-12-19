@@ -4,7 +4,7 @@
  * `setupNoteJumps`, shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
 import type { DiagramMeta } from '../src/markdown/render';
-import { compactLabel as compact, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/sequence';
+import { compactLabel as compact, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/labels';
 import { endsDrag, isSideBySide, scrollColumnTo, type Active } from './linking';
 import { textLines, textX, textY } from './svgText';
 import type { ScrollHost } from './viewerContext';

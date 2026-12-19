@@ -4,7 +4,7 @@
  */
 import { existsSync, globSync } from 'node:fs';
 import { join } from 'node:path';
-import { chromium, type Browser, type Page } from 'playwright-core';
+import type { Browser, BrowserType, Page } from 'playwright-core';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type ToWebview } from '../shared/protocol';
 import { escapeHtml } from '../markdown/render';
@@ -13,7 +13,7 @@ import { escapeHtml } from '../markdown/render';
 const EXPORT_TIMEOUT_MS = 60_000;
 
 /** Prefers Playwright's current Chromium, then searches its cache for other revisions. */
-function cachedChromium(): string | undefined {
+function cachedChromium(chromium: BrowserType): string | undefined {
   let executable: string;
   try {
     executable = chromium.executablePath();
@@ -50,10 +50,12 @@ function cachedChromium(): string | undefined {
  * else the Google Chrome installed on the system (as on the GitHub Actions runners).
  */
 export async function launchChrome(executablePath = process.env.CHROME_PATH || undefined): Promise<Browser> {
+  // Loaded only to launch Chrome: it takes a while, which the commands that need no browser (`trace`, `new`) skip.
+  const { chromium } = await import('playwright-core');
   if (executablePath) {
     return chromium.launch({ executablePath });
   }
-  const cached = cachedChromium();
+  const cached = cachedChromium(chromium);
   if (cached) {
     return chromium.launch({ executablePath: cached });
   }

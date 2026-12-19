@@ -7,6 +7,9 @@
  * jump to such a label (`Note over A: … → Ⓒ`, `%% @goto`).
  */
 import { JSON_SCHEMA, load } from 'js-yaml';
+import { compactLabel, normalizeLabel, toAsciiDigits, withoutLabelFormatting } from './labels';
+
+export { compactLabel, normalizeLabel, toAsciiDigits, withoutLabelFormatting } from './labels';
 
 /** An item of a diagram that can be linked to a heading: an arrow of a sequence diagram, or a node of the other diagrams. */
 export interface DiagramItem {
@@ -734,26 +737,6 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
   return parsed;
 }
 
-/**
- * Removes the HTML tags Mermaid 13 draws as styled SVG text or as a link (`<a href>`, whose text it draws even when it
- * refuses the URL). Use on Mermaid source labels before comparing them to drawn text. Preserve literal angle-bracket
- * text and tags written with entity codes such as `#60;b#62;`.
- */
-export const withoutLabelFormatting = (text: string): string =>
-  text.replace(/<\/?(?:a|b|strong|i|em|sub|sup|u|ins|s|strike|del)(?:\s[^<>]*)?\/?>/gi, '');
-
-/** A label without any whitespace: as mermaid draws it, which may break it into lines. */
-export const compactLabel = (text: string): string => normalizeLabel(text).replace(/\s+/g, '');
-
-/** Normalizes label/heading text for comparison. */
-export function normalizeLabel(text: string): string {
-  return text
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 export interface StepNumber {
   /** Heading text without the number. */
   text: string;
@@ -769,9 +752,6 @@ const STEP_NUMBER_RES = [
   // `(3)` `（3）`
   /^[(（](\d+)[)）]\s*(.+)$/,
 ];
-
-/** Replaces the full-width digits (`１２`) with ASCII ones, keeping the length of the string. */
-export const toAsciiDigits = (s: string): string => s.replace(/[０-９]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0));
 
 /** Splits a leading step number like `3.` off a heading. Labels such as `200 OK` are not numbered. */
 export function stripStepNumber(heading: string): StepNumber | undefined {

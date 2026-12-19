@@ -1,8 +1,10 @@
 /**
  * The design documents of the workspace (Markdown files with `type: design_doc` in their front matter), for their
  * list (designDocsPanel.ts) and the tree of the Explorer (designDocsView.ts). Read once one of them asks for them,
- * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed.
+ * then only the files that changed; the workspace is looked through again when files are added, deleted or renamed,
+ * reading only the files it did not have.
  */
+import type { Token } from 'markdown-it';
 import * as vscode from 'vscode';
 import { documentInfoOf, isDesignDocSource, type DocumentInfo } from '../export/exportIndex';
 import { createMarkdown } from '../markdown/render';
@@ -29,10 +31,11 @@ export interface DesignDoc extends Omit<DocumentInfo, 'designDoc'> {
   trace: TraceSummary;
 }
 
-/** A Markdown file of the workspace, and the design document it is (none for the others, or until it is read). */
-interface MarkdownFile {
-  uri: vscode.Uri;
+/** A Markdown file read: the design document it is (none for the others), and its modification time and size then. */
+interface ReadFile {
   doc?: DesignDoc;
+  mtime: number;
+  size: number;
 }
 
 /** Whether a path from the folder of the list is in node_modules or in a folder starting with a dot, as the desktop app and the command line skip them. */
@@ -55,31 +58,39 @@ export function rootNames(): Map<string, string> {
   return new Map(folders.map((folder) => [folder.uri.toString(), twice(folder.name) ? `${folder.name} (${folder.index + 1})` : folder.name]));
 }
 
-/** Parses the same document information and trace items for both the index and the current file. */
+/** The same document information and trace items from parsed tokens for both the index and the current file. */
 export function designDocOf(
-  md: ReturnType<typeof createMarkdown>,
   uri: vscode.Uri,
-  source: string,
+  tokens: Token[],
   roots: Map<string, string>,
   { requireDesignDoc }: { requireDesignDoc: boolean },
 ): DesignDoc | undefined {
-  // Without parsing the whole of the other documents, which may be many.
-  if (requireDesignDoc && !isDesignDocSource(md, source)) {
-    return undefined;
-  }
   const folder = vscode.workspace.getWorkspaceFolder(uri);
   const fromFolder = vscode.workspace.asRelativePath(uri, false);
   const relative = (folder && relativeToFolder(fromFolder, designDocsFolder(folder))) ?? fromFolder;
   const path = folder && roots.size > 1 ? `${roots.get(folder.uri.toString()) ?? folder.name}/${relative}` : relative;
   const slash = path.lastIndexOf('/');
   const file = uri.path.slice(uri.path.lastIndexOf('/') + 1);
-  // With the entries of the front matter even when the preview hides it (`mdDesignDoc.frontMatter`).
-  const tokens = md.parse(source, {});
   const { designDoc, ...info } = documentInfoOf(tokens, file);
   if (requireDesignDoc && !designDoc) {
     return undefined;
   }
   return { ...info, uri, path, folder: slash < 0 ? '' : path.slice(0, slash), file, trace: traceSummary(tokens) };
+}
+
+async function statOf(uri: vscode.Uri): Promise<vscode.FileStat | undefined> {
+  try {
+    return await vscode.workspace.fs.stat(uri);
+  } catch {
+    return undefined;
+  }
+}
+
+/** `fn` of each item, `READ_BATCH` at a time. */
+async function inBatches<T>(items: T[], fn: (item: T) => Promise<void>): Promise<void> {
+  for (let i = 0; i < items.length; i += READ_BATCH) {
+    await Promise.all(items.slice(i, i + READ_BATCH).map(fn));
+  }
 }
 
 export class DesignDocIndex implements vscode.Disposable {
@@ -89,13 +100,20 @@ export class DesignDocIndex implements vscode.Disposable {
   readonly onDidChange = this.changed.event;
   private readonly disposables: vscode.Disposable[] = [this.changed];
   /** The Markdown files of the workspace by URI; undefined until the workspace is looked through (again). */
-  private files: Map<string, MarkdownFile> | undefined;
-  /** The files of `files` changed since they were read. */
-  private readonly changedFiles = new Set<string>();
+  private files: Map<string, vscode.Uri> | undefined;
+  /** Whether the files kept from before the last search still need their modification times and sizes checked. */
+  private needsStat = true;
+  /**
+   * The Markdown files read, by URI: until the file changes, also when the workspace is looked through again, so that
+   * only the files added or modified are read then.
+   */
+  private readonly docs = new Map<string, ReadFile>();
+  /** Counts the changes of each file, so that a file read while it changed is not kept in `docs`. */
+  private readonly changes = new Map<string, number>();
   /** The list read, or being read; undefined once a file changed. */
   private reading: Promise<DesignDoc[]> | undefined;
   private timer: ReturnType<typeof setTimeout> | undefined;
-  /** Counts the times the workspace is to be looked through again, so that an older search does not replace `files`. */
+  /** Changes at each read or when the workspace is to be searched again: only the current read updates the caches. */
   private generation = 0;
 
   constructor() {
@@ -104,27 +122,40 @@ export class DesignDocIndex implements vscode.Disposable {
       this.forgetFiles();
       this.scheduleChange();
     };
+    // The paths of the documents change with the folder of the list and the workspace folders: read them all again.
+    const readAgain = () => {
+      this.forgetDocs();
+      lookAgain();
+    };
     this.disposables.push(
       watcher,
       watcher.onDidChange((uri) => {
-        if (this.files?.has(uri.toString())) {
-          this.changedFiles.add(uri.toString());
+        const key = uri.toString();
+        this.forgetDoc(key);
+        if (this.files?.has(key)) {
           this.scheduleChange();
         }
       }),
       // A file added may be one of `files.exclude`, which only a search tells.
-      watcher.onDidCreate(lookAgain),
+      watcher.onDidCreate((uri) => {
+        this.forgetDoc(uri.toString());
+        lookAgain();
+      }),
       watcher.onDidDelete((uri) => {
-        if (this.files?.delete(uri.toString())) {
+        const key = uri.toString();
+        this.forgetDoc(key);
+        if (this.files?.delete(key)) {
           this.scheduleChange();
         }
       }),
       // Also the folders deleted or renamed in VS Code, which the watcher of the Markdown files does not see.
       vscode.workspace.onDidDeleteFiles(lookAgain),
       vscode.workspace.onDidRenameFiles(lookAgain),
-      vscode.workspace.onDidChangeWorkspaceFolders(lookAgain),
+      vscode.workspace.onDidChangeWorkspaceFolders(readAgain),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (e.affectsConfiguration('files.exclude') || e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
+        if (e.affectsConfiguration('mdDesignDoc.designDocsFolder')) {
+          readAgain();
+        } else if (e.affectsConfiguration('files.exclude')) {
           lookAgain();
         }
       }),
@@ -150,6 +181,7 @@ export class DesignDocIndex implements vscode.Disposable {
   refresh(): void {
     clearTimeout(this.timer);
     this.forgetFiles();
+    this.forgetDocs();
     this.reading = undefined;
     this.changed.fire();
   }
@@ -158,6 +190,18 @@ export class DesignDocIndex implements vscode.Disposable {
   private forgetFiles(): void {
     this.generation++;
     this.files = undefined;
+    this.needsStat = true;
+  }
+
+  /** Reads the file again when it is listed. */
+  private forgetDoc(key: string): void {
+    this.docs.delete(key);
+    this.changes.set(key, (this.changes.get(key) ?? 0) + 1);
+  }
+
+  /** Reads all the files again. */
+  private forgetDocs(): void {
+    this.docs.clear();
   }
 
   private scheduleChange(): void {
@@ -169,12 +213,10 @@ export class DesignDocIndex implements vscode.Disposable {
   }
 
   private async read(): Promise<DesignDoc[]> {
+    const generation = ++this.generation;
     let files = this.files;
-    let toRead: MarkdownFile[];
-    if (files) {
-      toRead = [...this.changedFiles].flatMap((key) => files!.get(key) ?? []);
-    } else {
-      const generation = this.generation;
+    const checkStats = this.needsStat;
+    if (!files) {
       // Search from each workspace folder so `files.exclude` matches paths relative to that folder.
       const found = await Promise.all(
         (vscode.workspace.workspaceFolders ?? []).map(async (folder) => {
@@ -191,28 +233,62 @@ export class DesignDocIndex implements vscode.Disposable {
           });
         }),
       );
-      files = new Map(found.flat().map((uri) => [uri.toString(), { uri }]));
+      files = new Map(found.flat().map((uri) => [uri.toString(), uri]));
       // Unless files were added or deleted meanwhile: they may be missing from this search, which the next read
       // (scheduled by that change) does again.
       if (generation === this.generation) {
         this.files = files;
+        // The files no longer in the workspace (in a folder deleted, or excluded).
+        for (const key of this.docs.keys()) {
+          if (!files.has(key)) {
+            this.docs.delete(key);
+          }
+        }
       }
-      toRead = [...files.values()];
     }
-    this.changedFiles.clear();
+    // Those read before, as they are now: one that changes meanwhile is listed as it was, until the next read.
+    const kept = [...files].flatMap(([key, uri]) => {
+      const file = this.docs.get(key);
+      return file ? [{ key, uri, file }] : [];
+    });
+    const listed = new Map(kept.map(({ key, file }) => [key, file.doc]));
+    const toRead = [...files].filter(([key]) => !listed.has(key));
+    if (checkStats) {
+      // Also those modified since they were read, whose changes the watcher may not have told (`files.watcherExclude`,
+      // changes made while VS Code was busy).
+      await inBatches(kept, async ({ key, uri, file }) => {
+        const stat = await statOf(uri);
+        if (stat?.mtime !== file.mtime || stat.size !== file.size) {
+          toRead.push([key, uri]);
+        }
+      });
+    }
     const roots = rootNames();
-    for (let i = 0; i < toRead.length; i += READ_BATCH) {
-      await Promise.all(
-        toRead.slice(i, i + READ_BATCH).map(async (file) => {
-          file.doc = await this.readDoc(file.uri, roots);
-        }),
-      );
+    await inBatches(toRead, async ([key, uri]) => {
+      const change = this.changes.get(key);
+      const file = await this.readFile(uri, roots);
+      listed.set(key, file?.doc);
+      // Unless this read was superseded, or the file changed or was removed meanwhile.
+      // One that could not be read is read again by the next update.
+      if (generation === this.generation && files.has(key) && this.changes.get(key) === change) {
+        if (file) {
+          this.docs.set(key, file);
+        } else {
+          this.docs.delete(key);
+        }
+      }
+    });
+    // A newer read that started before this one finished also needs to check the files kept from the last search.
+    if (generation === this.generation) {
+      this.needsStat = false;
     }
-    return [...files.values()].flatMap((file) => file.doc ?? []).sort((a, b) => a.path.localeCompare(b.path));
+    return [...files.keys()].flatMap((key) => listed.get(key) ?? []).sort((a, b) => a.path.localeCompare(b.path));
   }
 
-  /** The design document a file is, if any. */
-  private async readDoc(uri: vscode.Uri, roots: Map<string, string>): Promise<DesignDoc | undefined> {
+  /** The design document a file is, if any; undefined when it cannot be read. */
+  private async readFile(uri: vscode.Uri, roots: Map<string, string>): Promise<ReadFile | undefined> {
+    // Before reading it, so that a change made meanwhile is seen as one the next time.
+    const stat = await statOf(uri);
     let source: string;
     try {
       source = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
@@ -220,7 +296,12 @@ export class DesignDocIndex implements vscode.Disposable {
       // Deleted meanwhile, or not readable.
       return undefined;
     }
-    return designDocOf(this.md, uri, source, roots, { requireDesignDoc: true });
+    // Without parsing the whole of the other documents, which may be many.
+    const doc = isDesignDocSource(this.md, source)
+      ? designDocOf(uri, this.md.parse(source, {}), roots, { requireDesignDoc: true })
+      : undefined;
+    // Without its time, it is read again whenever the workspace is looked through.
+    return { doc, mtime: stat?.mtime ?? NaN, size: stat?.size ?? NaN };
   }
 
   dispose(): void {
