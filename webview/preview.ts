@@ -507,10 +507,13 @@ export function createPreview(ctx: ViewerContext): Preview {
         await queueRender(async () => {
           const start = performance.now();
           // In the order of now: the document may have scrolled since the last turn.
+          let drawn = 0;
           for (const item of pendingOrder(draw)) {
-            if (!current() || performance.now() - start > TURN_MS) {
+            // At least one in each turn, however long finding the order took.
+            if (!current() || (drawn > 0 && performance.now() - start > TURN_MS)) {
               return;
             }
+            drawn++;
             if (mermaidSettings !== item.settings) {
               item.configure();
             }
@@ -543,6 +546,10 @@ export function createPreview(ctx: ViewerContext): Preview {
         }
       }
     } finally {
+      // Not left as the diagrams to draw when drawing them failed.
+      if (pendingDraw === draw) {
+        pendingDraw = undefined;
+      }
       // Replaced (or failed): nothing waits any more.
       draw.waiting.forEach((waiting) => waiting.forEach((resolve) => resolve(false)));
       draw.waiting.clear();
@@ -620,8 +627,13 @@ export function createPreview(ctx: ViewerContext): Preview {
     if (currentLine !== undefined && item.meta?.messages.some((m) => m.line === currentLine)) {
       markLine(currentLine, false, pinned === shownPinned);
     }
-    if (zoom?.kind === 'diagram' && zoom.source === item.source) {
-      setZoomContent();
+    if (zoom?.kind === 'diagram') {
+      if (zoom.source === item.source) {
+        setZoomContent();
+      } else {
+        // Another diagram before it, maybe: what the overlay shows is found by its index.
+        followZoomTarget();
+      }
     }
   }
 
@@ -983,7 +995,16 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
   }
 
-  async function update(html: string, diff: DiffView | undefined, wireframes: ReadonlyMap<string, string>): Promise<void> {
+  /** The last update started (`update`), which resolves once shown or superseded. */
+  let latestUpdate: Promise<void> = Promise.resolve();
+
+  function update(html: string, diff: DiffView | undefined, wireframes: ReadonlyMap<string, string>): Promise<void> {
+    const updated = updateContent(html, diff, wireframes);
+    latestUpdate = updated.catch(() => undefined);
+    return updated;
+  }
+
+  async function updateContent(html: string, diff: DiffView | undefined, wireframes: ReadonlyMap<string, string>): Promise<void> {
     lastHtml = html;
     lastDiff = diff;
     const seq = ++renderSeq;
@@ -1105,22 +1126,23 @@ export function createPreview(ctx: ViewerContext): Preview {
     const pair = pinnedState && root.querySelector(`.seqnotes-pair[data-diagram="${pinnedState.diagram}"]`);
     pinned = pair && pair.querySelector(`[data-seqnotes-section="${CSS.escape(pinnedState.target)}"]`) ? { pair, target: pinnedState.target } : undefined;
     showActive(pinned);
-    if (currentLine !== undefined) {
-      // Not when the update scrolls to a heading: the link followed is shown.
-      markLine(currentLine, revealLineShown && !pending?.headingId && !pending?.fragment);
-    }
-    revealLineShown = false;
     // Restricted or not as it was when the render started (`buildContent`).
     shownContent = { ...content, restricted: built.restricted };
     shownSettings = settings;
-    shownPinned = pinned;
-    saveTabSelection();
     if (built.deferred.length > 0) {
       void drawPending(seq, built.deferred);
     } else {
       pendingDraw = undefined;
       el.setAttribute(RENDERED, '');
     }
+    // Once the diagrams not drawn yet are known (`pendingDraw`): the arrow of the line may be in one, which is waited for.
+    if (currentLine !== undefined) {
+      // Not when the update scrolls to a heading: the link followed is shown.
+      markLine(currentLine, revealLineShown && !pending?.headingId && !pending?.fragment);
+    }
+    revealLineShown = false;
+    shownPinned = pinned;
+    saveTabSelection();
   }
 
   const toc = setupToc(root, { container: el, title: titles.seqnotesTocTitle ?? '', scroll });
@@ -1448,6 +1470,19 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Puts a copy of the diagram or image into the overlay, keeping the scale and position.
    * Closes it when the diagram or image is gone.
    */
+  /** Finds the diagram zoomed again among those shown (by its source), after another one is added, without showing it again. */
+  function followZoomTarget(): void {
+    if (!zoom) {
+      return;
+    }
+    const targets = zoomTargets(zoom.kind);
+    const index = targets.findIndex((target) => zoomSource(zoom!.kind, target) === zoom!.source);
+    if (index >= 0) {
+      zoom.index = index;
+      zoom.count = targets.length;
+    }
+  }
+
   function setZoomContent(): boolean {
     if (!zoom) {
       return false;
@@ -2136,8 +2171,19 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
   }
 
-  function drawn(): Promise<void> {
-    return pendingDraw?.done ?? Promise.resolve();
+  async function drawn(): Promise<void> {
+    // Also those of a content that replaces it meanwhile, e.g. drawn again with another theme by the preview itself.
+    for (;;) {
+      const update = latestUpdate;
+      await update;
+      const draw = pendingDraw;
+      if (draw) {
+        await draw.done;
+      }
+      if (destroyed || (update === latestUpdate && pendingDraw === undefined)) {
+        return;
+      }
+    }
   }
 
   return { handle, drawn, destroy, relabelDiff };

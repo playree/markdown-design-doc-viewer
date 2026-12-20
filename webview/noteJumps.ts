@@ -475,12 +475,19 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal, ensureD
     go(notes[i], keyboard);
   }
 
-  /** Follows a note that jumps, or goes back from a label, once the diagrams it goes to are drawn. */
+  /** The number of the last note or label followed (`follow`). */
+  let followed = 0;
+
+  /**
+   * Follows a note that jumps, or goes back from a label, once the diagrams it goes to are drawn: unless another one is
+   * followed meanwhile.
+   */
   function follow(el: Element, keyboard: boolean): void {
+    const seq = ++followed;
     const drawing = ensureDrawn?.(el);
     if (drawing) {
       void drawing.then((drawn) => {
-        if (drawn && root.contains(el)) {
+        if (drawn && seq === followed && root.contains(el)) {
           followNow(el, keyboard);
         }
       });
