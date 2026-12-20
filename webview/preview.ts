@@ -588,6 +588,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     const measured = anchorsScroll ? undefined : col && isSideBySide(col) ? col.parentElement : block;
     const bottom = measured?.getBoundingClientRect().bottom;
     const above = bottom !== undefined && bottom <= scroll.viewport().top;
+    // The diagram zoomed: this one shown before with other settings, or this one if the one zoomed is not shown.
+    const zoomed = zoom?.kind === 'diagram' && ((item.stale !== undefined && zoom.element === item.stale) || (zoom.element !== undefined && !root.contains(zoom.element) && zoom.source === item.source));
+    let holder: HTMLElement | undefined;
     block.classList.remove(PENDING);
     block.style.removeProperty('--seqnotes-pending-height');
     if (block.getAttribute('style') === '') {
@@ -602,7 +605,7 @@ export function createPreview(ctx: ViewerContext): Preview {
       showDiagramError(block, error);
     } else {
       try {
-        const holder = drawDiagram(item.pre, svg, item.source, item.meta, item.shownKey, item.staleKey);
+        holder = drawDiagram(item.pre, svg, item.source, item.meta, item.shownKey, item.staleKey);
         if (!svgCache.has(item.key)) {
           svgCache.set(item.key, svg);
         }
@@ -628,10 +631,13 @@ export function createPreview(ctx: ViewerContext): Preview {
       markLine(currentLine, false, pinned === shownPinned);
     }
     if (zoom?.kind === 'diagram') {
-      if (zoom.source === item.source) {
+      if (zoomed && holder) {
+        // Shown again as it is drawn now.
+        zoom.index = zoomTargets('diagram').indexOf(holder);
+        zoom.source = item.source;
         setZoomContent();
       } else {
-        // Another diagram before it, maybe: what the overlay shows is found by its index.
+        // Another diagram, maybe before it: what the overlay shows is found by its index.
         followZoomTarget();
       }
     }
@@ -1347,6 +1353,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     /** Its `zoomSource` and the number of diagrams or images, to find it again after an update. */
     source: string | undefined;
     count: number;
+    /** The element shown (`setZoomContent`), which tells apart those with the same source while diagrams are drawn. */
+    element?: Element;
     /** true while the whole diagram or image is shown, so that it is fitted again when the window is resized. */
     fitted: boolean;
     scale: number;
@@ -1470,13 +1478,17 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Puts a copy of the diagram or image into the overlay, keeping the scale and position.
    * Closes it when the diagram or image is gone.
    */
-  /** Finds the diagram zoomed again among those shown (by its source), after another one is added, without showing it again. */
+  /**
+   * Finds the diagram zoomed again among those shown, after another one is added, without showing it again: the element
+   * shown, else (no longer there) the first with its source.
+   */
   function followZoomTarget(): void {
     if (!zoom) {
       return;
     }
     const targets = zoomTargets(zoom.kind);
-    const index = targets.findIndex((target) => zoomSource(zoom!.kind, target) === zoom!.source);
+    const shown = zoom.element ? targets.indexOf(zoom.element) : -1;
+    const index = shown >= 0 ? shown : targets.findIndex((target) => zoomSource(zoom!.kind, target) === zoom!.source);
     if (index >= 0) {
       zoom.index = index;
       zoom.count = targets.length;
@@ -1497,6 +1509,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     zoom.source = zoomSource(kind, targets[zoom.index]);
     zoom.count = targets.length;
     const target = targets[zoom.index];
+    zoom.element = target;
     if (target instanceof HTMLImageElement) {
       setZoomImage(target);
       return true;
