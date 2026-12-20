@@ -1,49 +1,22 @@
-import { JSON_SCHEMA, load } from 'js-yaml';
+import { isYamlMap, preprocess, type YamlValue } from '@mermaid-js/core/preprocess';
 import type { MermaidKind } from './diagramWording';
 import { skipFrontmatter } from './sequence';
 
 /** The `title` statement of a sequence diagram (`title Login` or `title: Login`), which ends at `;` or `#` as in Mermaid. */
 const SEQUENCE_TITLE_RE = /^\s*title(?:\s*:\s*|\s+)([^#;]*)/i;
 
-function scalarTitle(value: unknown): string | undefined {
-  if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
-    return String(value);
-  }
-  return value === null ? '' : undefined;
-}
+/** A mapping, or a list with one in it: Mermaid writes each mapping as [object Object]. */
+const hasMapping = (value: YamlValue | undefined): boolean => isYamlMap(value) || (Array.isArray(value) && value.some(hasMapping));
 
-/** Mermaid joins scalar list entries with commas. Keep the expansion bounded by the size of the YAML. */
-function listTitle(values: unknown[], maxLength: number): string | undefined {
-  const parts: string[] = [];
-  let length = values.length - 1;
-  for (const value of values) {
-    const part = scalarTitle(value);
-    if (part === undefined) {
-      return undefined;
-    }
-    length += part.length;
-    if (length > maxLength) {
-      return undefined;
-    }
-    parts.push(part);
-  }
-  return parts.join(',');
-}
-
-/** Reads the YAML with the same schema Mermaid uses to read its front matter. */
-function frontMatterTitle(lines: string[], body: number): string | undefined {
-  const first = lines.findIndex((line) => line.trim() !== '');
-  const indent = /^\s*/.exec(lines[first])![0];
-  const yaml = lines.slice(first + 1, body - 1).map((line) => line.startsWith(indent) ? line.slice(indent.length) : line).join('\n');
+/** The front matter title read by Mermaid's own reader: any truthy value, as a string (a list joined with commas). */
+function frontMatterTitle(source: string): string | undefined {
   try {
-    const parsed = load(yaml, { schema: JSON_SCHEMA });
-    if (parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'title')) {
-      const { title } = parsed as { title: unknown };
-      const text = Array.isArray(title) ? listTitle(title, yaml.length) : title ? scalarTitle(title) : undefined;
-      return text?.trim() || undefined;
+    const frontMatter = preprocess(source).frontMatter;
+    if (frontMatter?.data && !hasMapping(frontMatter.data.title)) {
+      return frontMatter.title?.trim() || undefined;
     }
   } catch {
-    // Mermaid reports invalid YAML when it renders the diagram.
+    // Mermaid can throw when converting YAML values to strings. Keep the rest of the document renderable.
   }
   return undefined;
 }
@@ -60,5 +33,5 @@ export function diagramTitle(source: string, kind: MermaidKind): string | undefi
       }
     }
   }
-  return body > 0 && lines[body - 1].trim() === '---' ? frontMatterTitle(lines, body) : undefined;
+  return frontMatterTitle(source);
 }

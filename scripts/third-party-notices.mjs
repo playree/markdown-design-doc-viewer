@@ -5,8 +5,7 @@
  *   pnpm notices
  *
  * The packages are those of the bundles (scripts/build-options.mjs, built here without writing them, in production as
- * released), taken from esbuild's metafile: only the files that end up in a bundle count. The js-yaml copy already
- * bundled by Mermaid is recorded separately. The license texts are the
+ * released), taken from esbuild's metafile: only the files that end up in a bundle count. The license texts are the
  * LICENSE, NOTICE and such files of each package. The material not from npm (scripts/third-party-notices.extra.txt) is
  * written as is. CI fails when the file is out of date: run this after changing the dependencies or the bundles.
  */

@@ -508,6 +508,24 @@ describe('parseSequence participants and arrows', () => {
     ]);
   });
 
+  it('uses only an alias that is a non-empty string, as Mermaid 13 does', () => {
+    const { participants } = parseSequence([
+      'sequenceDiagram',
+      '  participant A@{ "alias": 123 }',
+      '  participant B@{ alias: true }',
+      '  participant C@{ "alias": "" }',
+      '  participant D@{ alias: [List] }',
+      '  participant E@{ alias: 0x10 } as Described',
+      '  participant F@{ alias: yes }',
+      '  participant G@{',
+      'alias: ~',
+      '}',
+    ].join('\n'), 0);
+    expect(participants.map(({ id, display }) => [id, display])).toEqual([
+      ['A', 'A'], ['B', 'B'], ['C', 'C'], ['D', 'D'], ['E', 'Described'], ['F', 'yes'], ['G', 'G'],
+    ]);
+  });
+
   it('gives each arrow its participants and the place of its label in the source line', () => {
     const lines = ['sequenceDiagram', '  A ->>+ B :  注文を登録  ', '  B-->>-A: OK; A->>C: 通知'];
     const { messages } = parseSequence(lines.join('\n'), 0);
