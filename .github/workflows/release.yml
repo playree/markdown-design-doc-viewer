@@ -21,9 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  # 拡張・CLI の Release（タグ v*）とデスクトップアプリの Release（タグ desktop-v*）はどちらもこのワークフローを起動するので、
-  # 何もしない側の実行が待っている実行を取り消さないよう、グループを分ける
+  # 拡張・CLI の Release とデスクトップアプリの Release は別のグループにする。
+  # queue: max で同じグループの待機中の実行を最大 100 件保持し、Release を順次処理する（docs/releasing.md）。
   group: ${{ github.workflow }}-${{ startsWith(github.event.release.tag_name, 'desktop-v') && 'desktop' || 'extension' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
@@ -36,6 +37,7 @@ jobs:
     outputs:
       version: ${{ steps.version.outputs.version }}
       dist-tag: ${{ steps.version.outputs.dist-tag }}
+      stores: ${{ steps.version.outputs.stores }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -60,11 +62,19 @@ jobs:
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          # プレリリース（1.7.0-rc.1 など）は npm の latest にせず、Marketplace にも公開しない
-          if [[ "$version" == *-* ]]; then
+          # プレリリース（1.7.0-rc.1 など）は npm の latest にせず、Marketplace にも公開しない。
+          # ビルドメタデータ（1.7.0+build-1 の + から後ろ）の - はプレリリースではないので、+ から後ろを除いて判定する
+          if [[ "${version%%+*}" == *-* ]]; then
             echo "dist-tag=next" >> "$GITHUB_OUTPUT"
           else
             echo "dist-tag=latest" >> "$GITHUB_OUTPUT"
+          fi
+          # Marketplace・Open VSX には X.Y.Z の形の版だけを出す（ビルドメタデータ付きの版は npm の latest には出すが、ストアには出さない）
+          if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "stores=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$version is not in the form X.Y.Z: not published to the VS Code Marketplace and Open VSX."
+            echo "stores=false" >> "$GITHUB_OUTPUT"
           fi
 
   npm:
@@ -275,7 +285,7 @@ jobs:
   # GitHub Release の設定とタグの SemVer の両方が安定版なら、拡張機能の .vsix を作る
   vsix:
     needs: validate-release
-    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.dist-tag == 'latest' }}
+    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.stores == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -316,7 +326,7 @@ jobs:
   # 公開用の vsce は拡張のビルドとは別のジョブで用意する。lockfile で依存まで固定し、インストール時のスクリプトを無効にする。
   marketplace-tool:
     needs: validate-release
-    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.dist-tag == 'latest' }}
+    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.stores == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -382,7 +392,7 @@ jobs:
   # Open VSX への公開に使う ovsx も、marketplace-tool と同じく lockfile で依存まで固定し、インストール時のスクリプトを無効にして用意する
   open-vsx-tool:
     needs: validate-release
-    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.dist-tag == 'latest' }}
+    if: ${{ !github.event.release.prerelease && needs.validate-release.outputs.stores == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

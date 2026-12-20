@@ -14,9 +14,10 @@ permissions:
   contents: read
 
 concurrency:
-  # 拡張・CLI の Release（タグ v*）とデスクトップアプリの Release（タグ desktop-v*）はどちらもこのワークフローを起動するので、
-  # 何もしない側の実行が待っている実行を取り消さないよう、グループを分ける
+  # 拡張・CLI の Release とデスクトップアプリの Release は別のグループにする。
+  # queue: max で同じグループの待機中の実行を最大 100 件保持し、Release を順次処理する（docs/releasing.md）。
   group: ${{ github.workflow }}-${{ startsWith(github.event.release.tag_name, 'desktop-v') && 'desktop' || 'extension' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:

@@ -8,14 +8,15 @@
 2. main から GitHub Release（タグ `vX.Y.Z`）を作る。[.github/workflows/release.yml](../.github/workflows/release.yml) が 2 つの npm パッケージを公開する（CLI は `npm` ジョブ、埋め込みのビューアは `npm-embed` ジョブが検査して tarball を作り、`npm-publish`・`npm-embed-publish` ジョブがそれを公開する。依存のコードを実行するジョブに OIDC トークンを要求させないよう、`id-token: write` は checkout も依存のインストールもしない公開のジョブだけに付ける）。
    - 公開の前に共通の `validate-release` ジョブが、タグのコミットが main にありタグと `version` が一致することを確かめる。
    - 公開する tarball を別のフォルダにインストールし、CLI でエクスポートできること（埋め込みのビューアは peer の mermaid・React と一緒にインストールして Node で import できること）も確かめる。
-   - npm の Trusted Publishing（OIDC、トークンなし、provenance 付き）で公開する。プレリリース（`-rc.1` など）は dist-tag `next` で出す。
+   - npm の Trusted Publishing（OIDC、トークンなし、provenance 付き）で公開する。プレリリース（`-rc.1` など）は dist-tag `next` で出す。ビルドメタデータ（`+` から後ろ）にある `-` はプレリリースとみなさない。
    - そのバージョンが npm にすでにあれば公開を飛ばす。
    - 続けて Agent Skill の zip（`markdown-design-doc-skill.zip`）を Release に添付する。README は `releases/latest/download/` の固定 URL でリンクしているので、ファイル名を変えない。
-   - 同じ Release で [.github/workflows/pages.yml](../.github/workflows/pages.yml) が `pnpm pages` でサイトを作り、GitHub Pages（https://playree.github.io/markdown-design-doc-viewer/）に公開する。`/`（英語）と `/ja/`（日本語）は紹介用のランディングページ、`/sample/` と `/ja/sample/` は examples/screenshot.md と screenshot.ja.md を CLI でエクスポートしたサンプル。プレリリースでは更新しない。main からの手動実行（workflow_dispatch）でも更新できる。Pages の Source は「GitHub Actions」で、環境 `github-pages` に main とタグ `v*` からのデプロイを許可してある。
+   - 同じ Release で [.github/workflows/pages.yml](../.github/workflows/pages.yml) が `pnpm pages` でサイトを作り、GitHub Pages（https://playree.github.io/markdown-design-doc-viewer/）に公開する。`/`（英語）と `/ja/`（日本語）は紹介用のランディングページ、`/sample/` と `/ja/sample/` は examples/screenshot.md と screenshot.ja.md を CLI でエクスポートしたサンプル。プレリリースでは更新しない。main からの手動実行（workflow_dispatch）でも更新できる。最新のサイトだけをデプロイできればよいので、Release を続けて作ると待っている実行は後の実行に取り消される（後の実行が失敗したら、それを再実行するか手動実行する）。Pages の Source は「GitHub Actions」で、環境 `github-pages` に main とタグ `v*` からのデプロイを許可してある。
 3. 同じ Release で release.yml が拡張機能を VS Code Marketplace に公開する。`vsix` ジョブがタグのコミットで `pnpm typecheck`・`pnpm test`・`pnpm package` を行って .vsix を作り、`marketplace-tool` ジョブが公開用の vsce を用意する。`marketplace-publish` ジョブはこの 2 つの成果物を受け取り、`id-token: write` だけで公開する。
    - Marketplace の Trusted Publishing（`vsce publish --oidc`）で公開する。`marketplace-tool` は [.github/vsce/](../.github/vsce/package.json) の `package-lock.json` で依存まで固定した vsce を `npm ci --ignore-scripts` で入れる（`--oidc` は 4.1.0 以降。.vsix を作る vsce は devDependencies のもの）。公開用の vsce を上げるときは `.github/vsce` で `npm install --ignore-scripts @vscode/vsce@<バージョン> --save-exact` を実行してコミットする。
    - npm と Marketplace は共通のタグ検証が済んだ後は独立して進む。npm のパッケージ作成や公開に失敗しても Marketplace への公開は進む。失敗したジョブを成果物の保存期間（1 日）より後に再実行するときは、ワークフロー全体を再実行する（公開済みのものは飛ばす）。
-   - GitHub Release がプレリリースに指定されている場合や、タグに SemVer のプレリリース接尾辞（`-rc.1` など）がある場合は Marketplace への公開を飛ばす。
+   - GitHub Release がプレリリースに指定されている場合や、タグに SemVer のプレリリース接尾辞（`-rc.1` など。ビルドメタデータの `-` は含まない）がある場合は Marketplace への公開を飛ばす。ビルドメタデータ（`+build.1` など）のある版も、npm には `latest` で出すが、Marketplace と Open VSX には出さない（`X.Y.Z` の形の版だけを出す）。
+   - Marketplace は拡張機能のバージョンとして `X.Y.Z` のみをサポートするので、Marketplace に公開する安定版にはビルドメタデータ（`+build.1` など）を付けない（[公式ドキュメント](https://code.visualstudio.com/api/working-with-extensions/publishing-extension#pre-release-extensions)）。
    - Marketplace への自動公開は、GitHub Release を初めて公開する際に実行する。公開済みの `vX.Y.Z` の Release をプレリリースから安定版に変更した場合は、以下の手動アップロード手順で公開する。
    - そのバージョンが Marketplace にすでにあれば公開を飛ばす（`--skip-duplicate`）。
    - CI から公開できないときは、タグを checkout した変更のない作業ツリーで `pnpm package` を実行して .vsix を作り（例: `git worktree add --detach .work/release vX.Y.Z` → `cd .work/release` → `pnpm install --frozen-lockfile` → `pnpm package`）、Marketplace の管理画面（https://marketplace.visualstudio.com/manage/publishers/playree ）からアップロードする。
@@ -33,6 +34,8 @@ Open VSX の Trusted Publisher は、拡張のバージョンが Open VSX に 1 
 3. 公開済みの最新の安定版のタグで .vsix を作り（Marketplace の手動アップロードと同じ手順）、上記の手動の公開と同じコマンドで公開する。
 4. Trusted Publisher を登録する。手元のトークンは open-vsx.org で削除する。
 
+Release を続けて作ると、release.yml は同じグループの実行を順次処理する（拡張・CLI とデスクトップアプリは別のグループ）。`queue: max` で最大 100 件の実行を待機させることができ、上限に達した後の実行は取り消される。待機を開始した順に処理されるため、バージョン順は保証されない。npm の dist-tag が古いバージョンになった場合は、安定版なら `npm dist-tag add markdown-design-doc-viewer@<新しいバージョン> latest`、プレリリースなら `npm dist-tag add markdown-design-doc-viewer@<新しいプレリリースのバージョン> next` で戻す（埋め込みのビューアはパッケージ名を `markdown-design-doc-viewer-embed` にする）。なるべく前の Release の実行が終わってから次の Release を作る。
+
 `publish` は npm のライフサイクルスクリプト名（`npm publish` の後に実行される）なので、スクリプトに `publish` という名前を付けないこと。
 
 ## デスクトップアプリ
@@ -41,6 +44,7 @@ Open VSX の Trusted Publisher は、拡張のバージョンが Open VSX に 1 
 2. main から GitHub Release（タグ `desktop-vX.Y.Z`、タイトルは「Desktop app X.Y.Z」）を作る。「Set as latest release」は外す（README などは `releases/latest` で拡張の Release を指し、Agent Skill の zip もそこからダウンロードさせているため）。[.github/workflows/desktop-release.yml](../.github/workflows/desktop-release.yml) が次を行う。release.yml・pages.yml はこのタグでは動かない。
    - タグのコミットが main にあること、タグと tauri.conf.json の `version` が一致することを確かめる。
    - その Release が Latest になっていたら、拡張の Release（タグ `vX.Y.Z`、プレリリースを除く）のうちバージョンが最も大きいものを Latest に戻す（上の確認が失敗しても行う）。
-   - インストーラ（Windows の .msi と NSIS の .exe、macOS の Apple シリコン用と Intel 用の .dmg、Linux の .deb・.rpm・.AppImage）を各 OS でビルドし、Release に添付する。署名はまだしていない。ビルド（desktop-build.yml を `release: true` で呼ぶ。ほかのワークフローが書いたキャッシュを使わない）は依存のコードを実行するので読み取りの権限だけで行い、成果物を受け取った別のジョブ（`upload`、checkout も依存のインストールもしない）が書き込みの権限で添付する。MSI は英字を含むプレリリースのバージョン（`-rc.1` など）を作れないので、そのときの Windows は NSIS だけにする（desktop-build.yml で判定するので desktop.yml も同じ）。
+   - インストーラ（Windows の .msi と NSIS の .exe、macOS の Apple シリコン用と Intel 用の .dmg、Linux の .deb・.rpm・.AppImage）を各 OS でビルドし、Release に添付する。署名はまだしていない。ビルド（desktop-build.yml を `release: true` で呼ぶ。ほかのワークフローが書いたキャッシュを使わない）は依存のコードを実行するので読み取りの権限だけで行い、成果物を受け取った別のジョブ（`upload`、checkout も依存のインストールもしない）が書き込みの権限で添付する。MSI は Tauri が数字だけのバージョンしか作れない（`-rc.1` などのプレリリースや `+build.1` などのビルドメタデータでは失敗する）ので、プレリリースかビルドメタデータがあるときの Windows は NSIS だけにする（desktop-build.yml で判定するので desktop.yml も同じ）。
+   - Release を続けて作ると、desktop-release.yml も release.yml と同じように `queue: max` で最大 100 件の実行を待機させ、同じグループの実行を順次処理する。
 
 README・docs/desktop.md・ランディングページ（site/）はデスクトップの Release の一覧（`releases?q=desktop`）にリンクしている。`q=desktop-v` では Release の検索に何も出ない（`desktop-` や `desktop-v0` なら出る）ので使わない。ノートも検索するので、拡張の Release のノートに desktop という語があるとそれも一覧に出る。タグの形を変えるならリンクも直す。
