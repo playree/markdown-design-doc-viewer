@@ -241,7 +241,9 @@ describe('exportPage', () => {
     expect(linked).toContain('<link rel="stylesheet" href="../assets/a&amp;b.css">\n</head>');
     expect(linked).toContain('</div>\n<script src="../assets/&quot;c&quot;.js"></script>\n</body>');
     expect(linked).not.toContain('<style>');
-    expect(linked.replace(/<link [^>]*>/, '<style>\na{}\n</style>').replace(/<script src[^>]*><\/script>/, '<script>\nx()\n</script>')).toBe(inline);
+    expect(linked).toBe(inline
+      .replace('<style>\na{}\n</style>', '<link rel="stylesheet" href="../assets/a&amp;b.css">')
+      .replace('<script>\nx()\n</script>', '<script src="../assets/&quot;c&quot;.js"></script>'));
   });
 
   it('gives the differences and the texts of their bar to the script', () => {
