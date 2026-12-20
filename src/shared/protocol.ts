@@ -40,6 +40,8 @@ export type ToWebview =
 
 export type FromWebview =
   | { type: 'ready' }
+  /** An update referred to wireframes the webview does not have: send the current document with their HTML again. */
+  | { type: 'wireframesMissing' }
   /** The user opened the document of a temporary export-only preview. */
   | { type: 'showDocument' }
   /** Double-click in the preview: reveal this line in the editor. */

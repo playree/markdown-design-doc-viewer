@@ -71,9 +71,43 @@ describe('SentWireframes', () => {
     const sent = new SentWireframes();
     let kept = new Map<string, string>();
     for (const used of [{ a: 'A', b: 'B' }, { a: 'A', c: 'C' }, { b: 'B', c: 'C' }, {}, { c: 'C' }, { a: 'A' }]) {
-      kept = receivedWireframes(kept, sent.message(new Map(Object.entries(used))));
+      const received = receivedWireframes(kept, sent.message(new Map(Object.entries(used))));
+      expect(received.missing).toBe(false);
+      kept = received.wireframes;
       expect(Object.fromEntries(kept)).toEqual(used);
     }
-    expect(receivedWireframes(kept, undefined).size).toBe(0);
+    expect(receivedWireframes(kept, undefined)).toEqual({ wireframes: new Map(), missing: false });
+  });
+
+  it('detects references from a lost update and recovers with a full resend', () => {
+    const sent = new SentWireframes();
+    const first = receivedWireframes(new Map(), sent.message(new Map([['a', 'A']])));
+    // The update introducing b was lost. c arrives with the next update, but b cannot be resolved.
+    sent.message(new Map([['a', 'A'], ['b', 'B']]));
+    const used = new Map([['b', 'B'], ['c', 'C']]);
+    const received = receivedWireframes(first.wireframes, sent.message(used));
+    expect(received).toEqual({ wireframes: new Map([['c', 'C']]), missing: true });
+    sent.reset();
+    expect(receivedWireframes(received.wireframes, sent.message(used))).toEqual({ wireframes: used, missing: false });
+    expect(sent.message(used)).toEqual({ b: null, c: null });
+  });
+
+  it('restores the text as parsed in an inline pre, including line endings and an initial newline', () => {
+    const received = receivedWireframes(new Map(), {
+      a: '\r\n<p>A\r\nB\rC\0</p>',
+      b: '<p>A\nB\nC</p>',
+      c: '\n\n<p>&amp;</p>',
+      d: '',
+    });
+    expect(received).toEqual({ wireframes: new Map([
+      ['a', '<p>A\nB\nC</p>'],
+      ['b', '<p>A\nB\nC</p>'],
+      ['c', '\n<p>&amp;</p>'],
+      ['d', ''],
+    ]), missing: false });
+    // An already received string is not normalized again (the second leading newline is part of the text).
+    expect(receivedWireframes(received.wireframes, { c: null, d: null })).toEqual({
+      wireframes: new Map([['c', '\n<p>&amp;</p>'], ['d', '']]), missing: false,
+    });
   });
 });

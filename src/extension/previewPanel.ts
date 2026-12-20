@@ -344,9 +344,9 @@ export class Preview {
   private disposed = false;
   /** An update was asked while the preview was hidden: done when it is shown. */
   private outdated = false;
-  /** The last `update` message the webview received (its HTML, and the rest in JSON), so that the same one is not sent again. */
+  /** The last `update` message posted (its HTML, and the rest in JSON), so that the same one is not sent again. */
   private lastUpdate: { html: string; rest: string } | undefined;
-  /** The wireframes the webview has, which the updates refer to by their IDs instead of sending them again. */
+  /** The wireframes of the last update posted, which the next update can refer to by their IDs. */
   private readonly sentWireframes = new SentWireframes();
   private readonly listeners: vscode.Disposable;
   private setReady!: () => void;
@@ -627,12 +627,12 @@ export class Preview {
     // Rendered from a copy of the tokens of the analysis: rendering changes them, and they are shared.
     if (comparison && before !== undefined && revision) {
       const { html, old, stats } = renderDiff(this.md, before, source, env, { before: revision, after: analysis });
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } }, wireframes);
+      await this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal, diff: { label: comparison.label, old, stats } }, wireframes);
     } else {
       const parsed = cloneParsed(analysis);
       // With what the diagnostics found (with the same `t` and `rules`), which is not found again.
       const { html } = renderTokenContent(this.md, parsed.tokens, { ...parsed.env, ...env }, analysis.checks());
-      this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal }, wireframes);
+      await this.postUpdate({ type: 'update', uri: this.uri.toString(), html, ...settings, ...reveal }, wireframes);
     }
   }
 
@@ -640,7 +640,7 @@ export class Preview {
    * Posts an update, unless the webview has it already (e.g. after a change undone, or a setting of another extension),
    * with the wireframes its HTML refers to by their IDs (`wireframes`): the HTML of those the webview does not have.
    */
-  private postUpdate(message: Extract<ToWebview, { type: 'update' }>, wireframes: ReadonlyMap<string, string>): void {
+  private async postUpdate(message: Extract<ToWebview, { type: 'update' }>, wireframes: ReadonlyMap<string, string>): Promise<void> {
     // Revealing a background tab takes effect asynchronously; keep the scroll request until it is visible.
     if (!this.ready || this.disposed || (this.pendingReveal && !this.panel.visible)) {
       return;
@@ -648,9 +648,23 @@ export class Preview {
     const { html, headingId, fragment, ...others } = message;
     const rest = JSON.stringify(others);
     if (headingId !== undefined || fragment !== undefined || html !== this.lastUpdate?.html || rest !== this.lastUpdate.rest) {
-      this.lastUpdate = { html, rest };
-      this.post({ ...message, wireframes: this.sentWireframes.message(wireframes) });
+      const update = this.lastUpdate = { html, rest };
+      const reveal = this.pendingReveal;
       this.pendingReveal = undefined;
+      // postMessage can fail while the webview is unavailable. A newer update may already have been posted while
+      // awaiting it: in that case the webview itself asks for the HTML if any of its references are missing.
+      let posted = false;
+      try {
+        posted = await this.panel.webview.postMessage({ ...message, wireframes: this.sentWireframes.message(wireframes) });
+      } finally {
+        if (!posted && this.lastUpdate === update) {
+          // A failed post must not suppress the next update or cause it to refer to unsent wireframes.
+          this.lastUpdate = undefined;
+          this.sentWireframes.reset();
+          this.outdated = true;
+          this.pendingReveal ??= reveal;
+        }
+      }
     }
   }
 
@@ -680,6 +694,12 @@ export class Preview {
         }
         break;
       }
+      case 'wireframesMissing':
+        // An update with their HTML might not have reached the webview. Resend the latest document in full.
+        this.lastUpdate = undefined;
+        this.sentWireframes.reset();
+        this.refresh();
+        break;
       case 'showDocument':
         this.showDocument();
         break;

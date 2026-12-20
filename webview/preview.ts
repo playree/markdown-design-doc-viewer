@@ -359,8 +359,11 @@ export function createPreview(ctx: ViewerContext): Preview {
   /** Puts the HTML of the wireframes referred to by their IDs (`wireframeRefs` of `RenderEnv`) back into `fragment`. */
   function withWireframes(fragment: DocumentFragment, wireframes: ReadonlyMap<string, string>): DocumentFragment {
     for (const pre of Array.from(fragment.querySelectorAll('.seqnotes-wireframe-src[data-seqnotes-wireframe-ref]'))) {
-      pre.textContent = wireframes.get(pre.getAttribute('data-seqnotes-wireframe-ref')!) ?? '';
-      pre.removeAttribute('data-seqnotes-wireframe-ref');
+      const html = wireframes.get(pre.getAttribute('data-seqnotes-wireframe-ref')!);
+      if (html !== undefined) {
+        pre.textContent = html;
+        pre.removeAttribute('data-seqnotes-wireframe-ref');
+      }
     }
     return fragment;
   }
@@ -1638,8 +1641,9 @@ export function createPreview(ctx: ViewerContext): Preview {
           !message.headingId &&
           message.diagramLook === shown.look &&
           isRestricted() === shown.restricted;
-        // Those this update refers to, the same as the HTML shown when the content is.
-        lastWireframes = receivedWireframes(lastWireframes, message.wireframes);
+        // Those this update refers to, including any newly received HTML even if other references are missing.
+        const { wireframes, missing } = receivedWireframes(lastWireframes, message.wireframes);
+        lastWireframes = wireframes;
         splitMinWidth = message.splitMinWidth;
         syncEditor = message.syncEditor;
         tocEnabled = message.toc;
@@ -1662,6 +1666,15 @@ export function createPreview(ctx: ViewerContext): Preview {
         }
         currentUri = message.uri;
         applyLayout();
+        if (missing) {
+          // Leave the displayed content and pending scroll in place until all the HTML is available. Cancel any
+          // earlier render and prevent theme changes from re-rendering with the incomplete wireframes.
+          renderSeq++;
+          lastHtml = undefined;
+          resetDetails ||= detailsChanged;
+          ctx.post({ type: 'wireframesMissing' });
+          break;
+        }
         if (sameContent && isDarkTheme() === shown.dark && getComputedStyle(el).fontFamily === shown.font) {
           // The classes and the layout set above: the diagrams and wireframes are not rendered again.
           if (detailsChanged) {

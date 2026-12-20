@@ -25,16 +25,21 @@ export class SentWireframes {
 }
 
 /**
- * The wireframes the webview keeps after an update (`wireframes`), from those it kept: the HTML of all those the update
- * refers to, and no other.
+ * The wireframes the webview keeps after an update (`wireframes`), and whether any of its references could not be
+ * resolved (e.g. an update containing their HTML was not delivered).
  */
-export function receivedWireframes(kept: ReadonlyMap<string, string>, refs: WireframeRefs | undefined): Map<string, string> {
+export function receivedWireframes(kept: ReadonlyMap<string, string>, refs: WireframeRefs | undefined): { wireframes: Map<string, string>; missing: boolean } {
   const received = new Map<string, string>();
+  let missing = false;
   for (const [id, html] of Object.entries(refs ?? {})) {
-    const known = html ?? kept.get(id);
+    // The escaped HTML used to be parsed as the text of a <pre>: normalize its line endings, skip the first LF,
+    // and drop null characters, as the HTML parser does. Do this only when receiving the HTML, not on every render.
+    const known = html === null ? kept.get(id) : html.replace(/\r\n?/g, '\n').replace(/^\n/, '').replace(/\0/g, '');
     if (known !== undefined) {
       received.set(id, known);
+    } else {
+      missing = true;
     }
   }
-  return received;
+  return { wireframes: received, missing };
 }
