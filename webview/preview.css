@@ -633,6 +633,14 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 .seqnotes-mermaid { margin: 1em 0; }
 .seqnotes-diagram { position: relative; }
 .seqnotes-diagram svg { display: block; max-width: 100%; height: auto; margin: 0 auto; }
+/* A diagram drawn after the content is shown (webview/preview.ts): its source hidden, about its height kept until then. */
+.seqnotes-mermaid-pending > .seqnotes-mermaid-src { display: none; }
+/* Without the same diagram drawn with other settings in its place (whose block has no such height). */
+.seqnotes-mermaid-pending[style*="--seqnotes-pending-height"] {
+  min-height: var(--seqnotes-pending-height);
+  border-radius: 6px;
+  background: rgba(128, 128, 128, 0.08);
+}
 
 /* ---------------------------------------------------------------- Diagram / image zoom */
 

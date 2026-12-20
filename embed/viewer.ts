@@ -409,6 +409,10 @@ export function createViewer(container: HTMLElement, options: ViewerOptions): Vi
       showDetails: current.showDetails ?? false,
       ...(differences ? { diff: differences } : {}),
     });
+    // With its diagrams, which the preview draws once it shows the document.
+    if (seq === shown) {
+      await preview.drawn();
+    }
     if (seq === shown) {
       resolveReady();
     }

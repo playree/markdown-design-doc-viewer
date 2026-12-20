@@ -19,6 +19,7 @@ vi.mock('../webview/preview', () => ({
           ctx.post({ type: 'exported', id: message.id, body: message.html });
         }
       },
+      async drawn() {},
       destroy() {},
     };
   },
