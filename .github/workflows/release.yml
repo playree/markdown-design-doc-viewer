@@ -21,10 +21,10 @@ permissions:
   contents: read
 
 concurrency:
-  # 1 つのグループには待機中の実行が 1 つしか残らず（cancel-in-progress: false でも、後から来た実行が待機中の実行を取り消す）、
-  # 続けて作った Release の公開が飛ばされるので、タグごとにグループを分ける（拡張とデスクトップアプリの Release も別のグループになる）。
-  # そのため続けて作った Release の実行は並行して進む（docs/releasing.md）
-  group: ${{ github.workflow }}-${{ github.event.release.tag_name }}
+  # 拡張・CLI の Release とデスクトップアプリの Release は別のグループにする。
+  # queue: max で同じグループの待機中の実行を最大 100 件保持し、Release を順次処理する（docs/releasing.md）。
+  group: ${{ github.workflow }}-${{ startsWith(github.event.release.tag_name, 'desktop-v') && 'desktop' || 'extension' }}
+  queue: max
   cancel-in-progress: false
 
 jobs:
