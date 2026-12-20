@@ -302,6 +302,8 @@ export function annotateNotes(svg: SVGSVGElement, meta: DiagramMeta): void {
 export interface NoteJumps {
   /** Removes the button that goes back and the highlights. */
   clear(): void;
+  /** Removes the button that goes back when it goes to or is next to an element of `el`, which is removed. */
+  forget(el: Element): void;
 }
 
 export interface NoteJumpOptions {
@@ -313,12 +315,17 @@ export interface NoteJumpOptions {
   pin(active: Active & { kind: 'message' }, reveal: boolean): void;
   /** Removes the listeners. */
   signal?: AbortSignal;
+  /**
+   * Draws the diagrams a note or label jumps to when they are not drawn yet (the preview draws them after its content is
+   * shown): resolves with whether they were (rather than their content replaced), undefined when they are drawn already.
+   */
+  ensureDrawn?: (from: Element) => Promise<boolean> | undefined;
 }
 
 /** Follows the notes that jump to labels in the diagrams of `root` (marked by `annotateNotes`). */
-export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJumpOptions): NoteJumps {
+export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal, ensureDrawn }: NoteJumpOptions): NoteJumps {
   /** The button that goes back, with what keeps it next to its label when the diagram is resized. */
-  let back: { button: HTMLButtonElement; observer: ResizeObserver } | undefined;
+  let back: { button: HTMLButtonElement; observer: ResizeObserver; anchor: Element; from: Element } | undefined;
   /** The next note to go back to from a label clicked again, by diagram and label. */
   const cycles = new WeakMap<Element, Map<string, number>>();
   /** What removes the flash of an element, by element. */
@@ -398,7 +405,7 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
     // The diagram is scaled to the width of its column, which the window and the splitter change.
     const observer = new ResizeObserver(() => place(button, anchor, holder));
     observer.observe(holder);
-    back = { button, observer };
+    back = { button, observer, anchor, from };
     place(button, anchor, holder);
   }
 
@@ -468,8 +475,21 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
     go(notes[i], keyboard);
   }
 
-  /** Follows a note that jumps, or goes back from a label. */
+  /** Follows a note that jumps, or goes back from a label, once the diagrams it goes to are drawn. */
   function follow(el: Element, keyboard: boolean): void {
+    const drawing = ensureDrawn?.(el);
+    if (drawing) {
+      void drawing.then((drawn) => {
+        if (drawn && root.contains(el)) {
+          followNow(el, keyboard);
+        }
+      });
+    } else {
+      followNow(el, keyboard);
+    }
+  }
+
+  function followNow(el: Element, keyboard: boolean): void {
     if (el.hasAttribute('data-seqnotes-goto')) {
       jump(el, keyboard);
     } else {
@@ -537,6 +557,11 @@ export function setupNoteJumps(root: HTMLElement, { scroll, pin, signal }: NoteJ
     clear() {
       removeBack();
       clearHover();
+    },
+    forget(el) {
+      if (back && (el.contains(back.anchor) || el.contains(back.from))) {
+        removeBack();
+      }
     },
   };
 }

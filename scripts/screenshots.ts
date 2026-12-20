@@ -678,7 +678,8 @@ window.acquireVsCodeApi = () => ({
 async function openTab(browser: Browser, page: string, width: number, height: number): Promise<Page> {
   const tab = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
   await tab.goto(pathToFileURL(page).href);
-  await tab.waitForSelector('#seqnotes-root .seqnotes-diagram svg');
+  // Once all the diagrams are drawn, which the preview does after it shows the document.
+  await tab.waitForSelector('.seqnotes-viewer[data-seqnotes-rendered] #seqnotes-root .seqnotes-diagram svg');
   await tab.evaluate(() => document.fonts.ready);
   return tab;
 }

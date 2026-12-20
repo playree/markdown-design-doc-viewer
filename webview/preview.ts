@@ -50,10 +50,49 @@ function queueRender<T>(render: () => Promise<T>): Promise<T> {
   return result;
 }
 
+/**
+ * Resolves after the tasks waiting in the page, and its rendering when it is due: with a message, which is not delayed
+ * in a hidden page as a timer or an animation frame is.
+ */
+function yieldToPage(): Promise<void> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    channel.port1.onmessage = () => {
+      channel.port1.close();
+      resolve();
+    };
+    channel.port2.postMessage(undefined);
+  });
+}
+
+/** What mermaid was configured with last (`settings` of `renderDiagrams`), by any viewer of the page. */
+let mermaidSettings: string | undefined;
+
+/** The class of a mermaid block of the content shown whose diagram is drawn after it is shown (`drawPending`). */
+const PENDING = 'seqnotes-mermaid-pending';
+/** How long the diagrams drawn after their content is shown are drawn in a row, in ms, before the page is painted. */
+const TURN_MS = 12;
+/** The attribute of the viewer's element once all the diagrams of the content shown are drawn. */
+const RENDERED = 'data-seqnotes-rendered';
+
+/**
+ * The height kept for a diagram drawn after its content is shown, in px: about that of its SVG, so that the content
+ * moves less when it is drawn.
+ */
+function pendingHeight(meta: DiagramMeta | undefined): number {
+  const rows = meta?.kind === 'sequence' ? meta.messages.length + (meta.notes?.length ?? 0) : 0;
+  return meta?.kind === 'sequence' ? Math.min(1200, 120 + 44 * rows) : 240;
+}
+
 /** A preview of a document, which its host updates with its messages. */
 export interface Preview {
-  /** Handles a message of the host (`ToWebview`). Resolves once an `update` is shown (or superseded). */
+  /**
+   * Handles a message of the host (`ToWebview`). Resolves once an `update` is shown (or superseded), which may be before
+   * its diagrams are drawn (`drawn`).
+   */
   handle(message: ToWebview): Promise<void>;
+  /** Resolves once the diagrams of the content shown are drawn, or the content is replaced (or the preview destroyed). */
+  drawn(): Promise<void>;
   /**
    * Removes what the preview added outside its root (and the classes it put on the viewer's element), and its listeners.
    * Its pending renders and exports are dropped. The document rendered in the root is left there.
@@ -165,6 +204,10 @@ export function createPreview(ctx: ViewerContext): Preview {
    * options of the view. Not set by a render that failed or was replaced, so that the same update renders it again.
    */
   let shownContent: { seq: number; html: string; diff: string; uri: string | undefined; look: DiagramLook; restricted: boolean; dark: boolean; font: string } | undefined;
+  /** What the diagrams of the content on screen are drawn with (theme, look and font), once one is shown. */
+  let shownSettings: string | undefined;
+  /** The step pinned when the content on screen was shown (`markLine` re-pins only that while its diagrams are drawn). */
+  let shownPinned: Active | undefined;
 
   /** SVGs of the previous render keyed by theme + source, so unchanged diagrams are not re-rendered on every edit. */
   let svgCache = new Map<string, string>();
@@ -190,6 +233,11 @@ export function createPreview(ctx: ViewerContext): Preview {
   const shownKeys = new WeakMap<Element, string>();
   /** The SVG each diagram rendered was made from, whose ids it has: not to be in a content twice. */
   const shownSvgs = new WeakMap<Element, string>();
+  /**
+   * What each diagram rendered shows, whatever it was drawn with (its source and data, not the theme): shown in place of
+   * the same diagram drawn with other settings until it is (`Reuse.stale`).
+   */
+  const staleKeys = new WeakMap<Element, string>();
 
   /**
    * The elements of the content shown that an update can take (`shownKeys`), and where it puts them once its content
@@ -197,6 +245,10 @@ export function createPreview(ctx: ViewerContext): Preview {
    */
   interface Reuse {
     shown: Map<string, Element[]>;
+    /** The diagrams shown by their `staleKeys`: shown until the same diagrams with other settings are drawn. */
+    stale: Map<string, Element[]>;
+    /** Those of `shown` and `stale` taken, which another one cannot take. */
+    taken: Set<Element>;
     moves: (() => Element)[];
     /** The SVGs in the content, taken from the content shown or from the cache, which another diagram cannot have. */
     svgs: Set<string>;
@@ -204,13 +256,26 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   function reusable(): Reuse {
     const shown = new Map<string, Element[]>();
-    for (const element of Array.from(root.querySelectorAll('.seqnotes-diagram, .seqnotes-wireframe-frame'))) {
-      const key = shownKeys.get(element);
+    const stale = new Map<string, Element[]>();
+    const add = (map: Map<string, Element[]>, key: string | undefined, element: Element): void => {
       if (key !== undefined) {
-        shown.set(key, [...(shown.get(key) ?? []), element]);
+        map.set(key, [...(map.get(key) ?? []), element]);
       }
+    };
+    for (const element of Array.from(root.querySelectorAll('.seqnotes-diagram, .seqnotes-wireframe-frame'))) {
+      add(shown, shownKeys.get(element), element);
+      add(stale, staleKeys.get(element), element);
     }
-    return { shown, moves: [], svgs: new Set() };
+    return { shown, stale, taken: new Set(), moves: [], svgs: new Set() };
+  }
+
+  /** The first element of `elements` that `reuse` has not taken yet, if any, which it takes. */
+  function take(reuse: Reuse, elements: Element[] | undefined, usable: (el: Element) => boolean = () => true): Element | undefined {
+    const element = elements?.find((el) => !reuse.taken.has(el) && usable(el));
+    if (element) {
+      reuse.taken.add(element);
+    }
+    return element;
   }
 
   /** Puts the elements taken into the content of the update, which is about to be shown, without what was shown with them. */
@@ -243,38 +308,48 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     isCurrent: () => boolean,
     reuse: Reuse | undefined,
+    deferred?: PendingDiagram[],
   ): Promise<Map<string, string>> {
     const cache = new Map<string, string>();
     if (!isCurrent()) {
       return cache;
     }
     const fontFamily = getComputedStyle(el).fontFamily;
+    // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
+    const settings = `${dark}\n${look}\n${fontFamily}`;
     let initialized = false;
     // Before the first diagram that is not kept, if any: resets the settings of the previous render (of any viewer),
     // as mermaid.initialize starts from its defaults.
     const initialize = (): void => {
-      if (initialized) {
-        return;
+      if (!initialized) {
+        initialized = true;
+        configureMermaid(settings, look, dark, fontFamily);
       }
-      initialized = true;
-      mermaid.initialize({
-        startOnLoad: false,
-        securityLevel: 'strict',
-        theme: themeOf(look, dark),
-        fontFamily,
-        // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
-        // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
-        output: { cssVariables: false },
-      });
     };
-    // The SVGs are kept by what they are drawn with: the font of the page too, which a host may change.
-    await renderBlocks(container, idPrefix, `${dark}\n${look}\n${fontFamily}`, cache, isCurrent, initialize, reuse);
+    const configure = (): void => configureMermaid(settings, look, dark, fontFamily);
+    await renderBlocks(container, idPrefix, settings, cache, isCurrent, initialize, reuse, deferred && { items: deferred, configure });
     return cache;
+  }
+
+  /** Configures mermaid to draw the diagrams with these settings (`settings` is what tells them apart). */
+  function configureMermaid(settings: string, look: DiagramLook, dark: boolean, fontFamily: string): void {
+    mermaidSettings = settings;
+    mermaid.initialize({
+      startOnLoad: false,
+      securityLevel: 'strict',
+      theme: themeOf(look, dark),
+      fontFamily,
+      // The colors written out, not as CSS variables mixed with relative colors, which older browsers (the WebKit of
+      // the desktop app, those exported HTML is opened in) do not draw. The SVGs are drawn again for another theme.
+      output: { cssVariables: false },
+    });
   }
 
   /**
    * Renders the mermaid blocks of `container`, and puts the SVGs it used in `cache`. Those shown already with the same
-   * data are taken from the content shown (`reuse`).
+   * data are taken from the content shown (`reuse`). With `deferred`, those that mermaid would draw are not: they are
+   * marked to be drawn once the content is shown (`drawPending`), with the same diagram drawn with other settings in
+   * their place until then, if one is shown (`Reuse.stale`).
    */
   async function renderBlocks(
     container: HTMLElement,
@@ -284,6 +359,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     isCurrent: () => boolean,
     initialize: () => void,
     reuse: Reuse | undefined,
+    deferred?: { items: PendingDiagram[]; configure: () => void },
   ): Promise<void> {
     const blocks = Array.from(container.querySelectorAll<HTMLElement>('.seqnotes-mermaid'));
     for (const [i, block] of blocks.entries()) {
@@ -302,11 +378,10 @@ export function createPreview(ctx: ViewerContext): Preview {
         const cached = kept !== undefined && !reuse?.svgs.has(kept) ? kept : undefined;
         // Its annotations are those of its data. Also a diagram drawn again for another one with the same source (its
         // ids are its own), but not one whose SVG the content has already (from the cache).
-        const shownKey = `${key}\n${block.getAttribute('data-seqnotes-meta') ?? ''}`;
-        const candidates = pre ? reuse?.shown.get(shownKey) : undefined;
-        const at = candidates?.findIndex((el) => !reuse!.svgs.has(shownSvgs.get(el)!)) ?? -1;
-        if (candidates && at >= 0 && pre) {
-          const [shown] = candidates.splice(at, 1);
+        const staleKey = `${source}\n${block.getAttribute('data-seqnotes-meta') ?? ''}`;
+        const shownKey = `${settings}\n${staleKey}`;
+        const shown = pre && reuse ? take(reuse, reuse.shown.get(shownKey), (el) => !reuse.svgs.has(shownSvgs.get(el)!)) : undefined;
+        if (shown && pre) {
           const svg = shownSvgs.get(shown)!;
           reuse!.svgs.add(svg);
           // So that another diagram of the source is drawn again, as the cached SVG would be used only once.
@@ -319,37 +394,258 @@ export function createPreview(ctx: ViewerContext): Preview {
           });
           continue;
         }
+        if (cached === undefined && deferred && pre) {
+          const stale = reuse ? take(reuse, reuse.stale.get(staleKey)) : undefined;
+          block.classList.add(PENDING);
+          if (stale) {
+            // Shown in its place until it is drawn, as it is (with the zoom button and states removed by `adopt`).
+            reuse!.moves.push(() => {
+              pre.before(stale);
+              return stale;
+            });
+          } else {
+            block.style.setProperty('--seqnotes-pending-height', `${pendingHeight(meta)}px`);
+          }
+          deferred.items.push({ block, pre, source, meta, id, key, shownKey, staleKey, stale, settings, configure: deferred.configure });
+          continue;
+        }
         if (cached === undefined) {
           initialize();
         }
         const svg = cached ?? (await mermaid.render(id, source)).svg;
         cache.set(key, svg);
         reuse?.svgs.add(svg);
-        const holder = document.createElement('div');
-        holder.className = 'seqnotes-diagram';
-        holder.innerHTML = svg;
-        diagramSources.set(holder, source);
-        pre?.replaceWith(holder);
-        const svgEl = holder.querySelector('svg');
-        if (meta && svgEl) {
-          if (meta.kind === 'sequence') {
-            annotateMessages(svgEl, meta);
-            annotateNotes(svgEl, meta);
-          } else {
-            annotateNodes(svgEl, meta);
-          }
-        }
-        shownKeys.set(holder, shownKey);
-        shownSvgs.set(holder, svg);
+        drawDiagram(pre, svg, source, meta, shownKey, staleKey);
       } catch (error) {
-        const message = document.createElement('div');
-        message.className = 'seqnotes-error-message';
-        message.textContent = `Mermaid: ${error instanceof Error ? error.message : String(error)}`;
-        block.classList.add('seqnotes-error');
-        block.prepend(message);
+        showDiagramError(block, error);
       }
     }
   }
+
+  /** Puts the SVG of a mermaid block in place of its source `pre`, annotated with its data (`meta`). */
+  function drawDiagram(pre: Element | null, svg: string, source: string, meta: DiagramMeta | undefined, shownKey: string, staleKey: string): HTMLElement {
+    const holder = document.createElement('div');
+    holder.className = 'seqnotes-diagram';
+    holder.innerHTML = svg;
+    diagramSources.set(holder, source);
+    pre?.replaceWith(holder);
+    const svgEl = holder.querySelector('svg');
+    if (meta && svgEl) {
+      if (meta.kind === 'sequence') {
+        annotateMessages(svgEl, meta);
+        annotateNotes(svgEl, meta);
+      } else {
+        annotateNodes(svgEl, meta);
+      }
+    }
+    shownKeys.set(holder, shownKey);
+    shownSvgs.set(holder, svg);
+    staleKeys.set(holder, staleKey);
+    return holder;
+  }
+
+  /** Shows why mermaid could not draw the diagram of a block, above its source. */
+  function showDiagramError(block: Element, error: unknown): void {
+    const message = document.createElement('div');
+    message.className = 'seqnotes-error-message';
+    message.textContent = `Mermaid: ${error instanceof Error ? error.message : String(error)}`;
+    block.classList.add('seqnotes-error');
+    block.prepend(message);
+  }
+
+  /** A diagram of the content shown that is drawn after it is shown (`drawPending`). */
+  interface PendingDiagram {
+    block: HTMLElement;
+    /** Its source, hidden until it is drawn (`PENDING`). */
+    pre: Element;
+    source: string;
+    meta: DiagramMeta | undefined;
+    /** The id of its SVG: that it would have been drawn with in its content. */
+    id: string;
+    key: string;
+    shownKey: string;
+    staleKey: string;
+    /** The same diagram drawn with other settings, shown in its place until it is drawn. */
+    stale?: Element;
+    /** What mermaid draws it with (`mermaidSettings`), and what configures mermaid so. */
+    settings: string;
+    configure: () => void;
+  }
+
+  /** The diagrams of the content shown that are still to draw (`drawPending`). */
+  interface PendingDraw {
+    /** The update whose content they are in. */
+    seq: number;
+    items: PendingDiagram[];
+    /** Those to draw before the others (`ensureDrawn`), and what waits for each. */
+    first: PendingDiagram[];
+    waiting: Map<PendingDiagram, ((drawn: boolean) => void)[]>;
+    /** Resolved once they are drawn, or the content replaced. */
+    done: Promise<void>;
+  }
+
+  /** The diagrams of the content shown that are not drawn yet, if any. */
+  let pendingDraw: PendingDraw | undefined;
+  /** Whether the browser keeps what is seen in place when the content above it changes size (scroll anchoring). */
+  let anchorsScroll: boolean | undefined;
+
+  /** Draws the diagrams of the content shown left to draw by its update (`seq`), then marks the preview rendered. */
+  async function drawPending(seq: number, items: PendingDiagram[]): Promise<void> {
+    let finish!: () => void;
+    const draw: PendingDraw = { seq, items, first: [], waiting: new Map(), done: new Promise((resolve) => (finish = resolve)) };
+    pendingDraw = draw;
+    // Until another content is shown (not when an update starts, which may not show one: `wireframesMissing`).
+    const current = (): boolean => pendingDraw === draw && !destroyed;
+    try {
+      while (draw.items.length > 0 && current()) {
+        // The page is painted (with the content, then with the diagrams drawn), and handles the input, between the turns.
+        await yieldToPage();
+        if (!current()) {
+          break;
+        }
+        // In its turn among the renders of the page, for a frame or so: an update or another viewer does not wait for all.
+        await queueRender(async () => {
+          const start = performance.now();
+          // In the order of now: the document may have scrolled since the last turn.
+          for (const item of pendingOrder(draw)) {
+            if (!current() || performance.now() - start > TURN_MS) {
+              return;
+            }
+            if (mermaidSettings !== item.settings) {
+              item.configure();
+            }
+            let svg: string | undefined;
+            let error: unknown;
+            try {
+              svg = (await mermaid.render(item.id, item.source)).svg;
+            } catch (e) {
+              error = e;
+            }
+            if (!current()) {
+              return;
+            }
+            draw.items.splice(draw.items.indexOf(item), 1);
+            placeDrawn(item, svg, error);
+            draw.waiting.get(item)?.forEach((resolve) => resolve(true));
+            draw.waiting.delete(item);
+          }
+        });
+      }
+      // Not while an update renders, whose content will have its own diagrams.
+      if (current()) {
+        pendingDraw = undefined;
+        if (shownContent?.seq === renderSeq) {
+          el.setAttribute(RENDERED, '');
+        }
+        // The diagram zoomed, which may have changed meanwhile (closed if it is no longer there, as after an update).
+        if (zoom?.kind === 'diagram') {
+          setZoomContent();
+        }
+      }
+    } finally {
+      // Replaced (or failed): nothing waits any more.
+      draw.waiting.forEach((waiting) => waiting.forEach((resolve) => resolve(false)));
+      draw.waiting.clear();
+      finish();
+    }
+  }
+
+  /**
+   * The diagrams left to draw, in the order to draw them: those asked for first (`ensureDrawn`), then from the nearest to
+   * the part of the document seen, then those hidden (in a folded range or another tab) in the order of the document.
+   */
+  function pendingOrder(draw: PendingDraw): PendingDiagram[] {
+    const first = draw.first.filter((item, i) => draw.items.includes(item) && draw.first.indexOf(item) === i);
+    const viewport = scroll.viewport();
+    const distance = (item: PendingDiagram): number => {
+      const r = item.block.getBoundingClientRect();
+      if (r.width === 0 && r.height === 0) {
+        return Infinity;
+      }
+      return r.bottom < viewport.top ? viewport.top - r.bottom : r.top > viewport.bottom ? r.top - viewport.bottom : 0;
+    };
+    const others = draw.items.filter((item) => !first.includes(item)).map((item) => ({ item, distance: distance(item) }));
+    // Sorted in place, which keeps the order of the document between those at the same distance.
+    others.sort((a, b) => (a.distance === b.distance ? 0 : a.distance < b.distance ? -1 : 1));
+    return [...first, ...others.map(({ item }) => item)];
+  }
+
+  /** Shows a diagram drawn after its content was shown (or why it could not be drawn), as it would have been with it. */
+  function placeDrawn(item: PendingDiagram, svg: string | undefined, error: unknown): void {
+    const { block } = item;
+    // What is seen moves by what the diagram adds when it is above the top of the view, unless the browser keeps it in
+    // place: the block, or its pair when the block is in a column of the pair beside its steps (which may set its height).
+    // Not one seen in part, as the scroll anchoring of the browsers keeps what follows it where it is.
+    anchorsScroll ??= CSS.supports('overflow-anchor', 'auto');
+    const col = block.closest('.seqnotes-seq-col');
+    const measured = anchorsScroll ? undefined : col && isSideBySide(col) ? col.parentElement : block;
+    const bottom = measured?.getBoundingClientRect().bottom;
+    const above = bottom !== undefined && bottom <= scroll.viewport().top;
+    block.classList.remove(PENDING);
+    block.style.removeProperty('--seqnotes-pending-height');
+    if (block.getAttribute('style') === '') {
+      block.removeAttribute('style');
+    }
+    if (item.stale) {
+      // Not the button that goes back to a note of it, nor its label.
+      noteJumps.forget(item.stale);
+      item.stale.remove();
+    }
+    if (svg === undefined) {
+      showDiagramError(block, error);
+    } else {
+      try {
+        const holder = drawDiagram(item.pre, svg, item.source, item.meta, item.shownKey, item.staleKey);
+        if (!svgCache.has(item.key)) {
+          svgCache.set(item.key, svg);
+        }
+        addZoomButton(holder);
+      } catch (e) {
+        showDiagramError(block, e);
+      }
+    }
+    lineIndex = undefined;
+    if (above) {
+      const moved = measured!.getBoundingClientRect().bottom - bottom;
+      if (moved !== 0) {
+        scroll.scrollBy(moved);
+      }
+    }
+    // Its arrows of the step pinned, and of the line of the editor's cursor (whose step is pinned, as by the update, unless
+    // another one was pinned since).
+    if (pinned) {
+      showActive(undefined);
+      showActive(pinned);
+    }
+    if (currentLine !== undefined && item.meta?.messages.some((m) => m.line === currentLine)) {
+      markLine(currentLine, false, pinned === shownPinned);
+    }
+    if (zoom?.kind === 'diagram' && zoom.source === item.source) {
+      setZoomContent();
+    }
+  }
+
+  /** The diagrams not drawn yet of the content shown, if any. */
+  function pendingItems(): PendingDiagram[] {
+    return pendingDraw?.items ?? [];
+  }
+
+  /**
+   * Draws `items` (diagrams not drawn yet) before the others. Resolves with true once they are drawn, with false when
+   * their content is replaced first; undefined when there are none.
+   */
+  function ensureDrawn(items: PendingDiagram[]): Promise<boolean> | undefined {
+    const draw = pendingDraw;
+    if (!draw || items.length === 0) {
+      return undefined;
+    }
+    draw.first.unshift(...items);
+    const waits = items.map((item) => new Promise<boolean>((resolve) => draw.waiting.set(item, [...(draw.waiting.get(item) ?? []), resolve])));
+    return Promise.all(waits).then((drawn) => drawn.every(Boolean));
+  }
+
+  /** The diagram not drawn yet that has the arrow (or node) at the line `line` of the editor, if any. */
+  const pendingAt = (line: number): PendingDiagram | undefined => pendingItems().find((item) => item.meta?.messages.some((m) => m.line === line));
 
   /** Raw HTML in Markdown is allowed, so sanitize like the built-in preview does (restricted further by `sanitizeRestricted`). */
   // DOMPurify returns null only for XHTML it cannot parse, which the HTML parser does not use: nothing is shown then.
@@ -436,7 +732,8 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Not when `isCurrent` is false by then (undefined), and the diagrams are not all rendered once it is
    * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed. With `reuse`, the
    * diagrams and wireframes shown already are taken from the content shown when the content is (`reuse` of the result).
-   * The wireframes the HTML refers to by their IDs are those of `wireframes`.
+   * The wireframes the HTML refers to by their IDs are those of `wireframes`. With `progressive`, the diagrams that mermaid
+   * would draw are left to be drawn once the content is shown (`deferred` of the result, `drawPending`).
    */
   function buildContent(
     html: string,
@@ -445,8 +742,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-    { reuse = false, wireframes = new Map<string, string>() }: { reuse?: boolean; wireframes?: ReadonlyMap<string, string> } = {},
-  ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean; reuse?: Reuse } | undefined> {
+    { reuse = false, wireframes = new Map<string, string>(), progressive = false }: { reuse?: boolean; wireframes?: ReadonlyMap<string, string>; progressive?: boolean } = {},
+  ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean; reuse?: Reuse; deferred: PendingDiagram[] } | undefined> {
     return queueRender(async () => {
       // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
       if (!isCurrent()) {
@@ -467,8 +764,9 @@ export function createPreview(ctx: ViewerContext): Preview {
       // Not those of another theme or look, nor restricted otherwise, which the keys tell apart.
       const shown = reuse ? reusable() : undefined;
       renderWireframes(content, restricted, shown);
-      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent, shown);
-      return { content, cache, restricted, reuse: shown };
+      const deferred: PendingDiagram[] = [];
+      const cache = await renderDiagrams(content, idPrefix, dark, look, isCurrent, shown, progressive ? deferred : undefined);
+      return { content, cache, restricted, reuse: shown, deferred };
     });
   }
 
@@ -578,11 +876,26 @@ export function createPreview(ctx: ViewerContext): Preview {
     if (!overview) {
       return;
     }
-    const targets = new Set(Array.from(pair.querySelectorAll('[data-seqnotes-target]'), (el) => el.getAttribute('data-seqnotes-target')));
+    const targets = new Set<string>();
     const numbers = new Map<string, string[]>();
-    for (const arrow of Array.from(pair.querySelectorAll('[data-seqnotes-number]'))) {
-      const target = arrow.getAttribute('data-seqnotes-target')!;
-      numbers.set(target, [...(numbers.get(target) ?? []), arrow.getAttribute('data-seqnotes-number')!]);
+    const add = (target: string, number: string | null | undefined): void => {
+      targets.add(target);
+      if (number !== null && number !== undefined) {
+        numbers.set(target, [...(numbers.get(target) ?? []), number]);
+      }
+    };
+    for (const item of Array.from(pair.querySelectorAll(`[data-seqnotes-target], .${PENDING}`))) {
+      const pending = item.closest(`.${PENDING}`);
+      if (item === pending) {
+        // Not drawn yet: the arrows (or nodes) it is drawn with (`annotateMessages`, `annotateNodes`).
+        for (const message of metaOf(item)?.messages ?? []) {
+          if (message.target) {
+            add(message.target, message.number !== undefined && !message.numberInHeading ? String(message.number) : undefined);
+          }
+        }
+      } else if (!pending) {
+        add(item.getAttribute('data-seqnotes-target')!, item.getAttribute('data-seqnotes-number'));
+      }
     }
     for (const heading of Array.from(overview.querySelectorAll('h1, h2, h3, h4, h5, h6'))) {
       if (!targets.has(heading.id)) {
@@ -679,7 +992,13 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: !pendingScroll?.newDocument, wireframes });
+    el.removeAttribute(RENDERED);
+    // Shown before its diagrams are drawn when they are not shown already: another document (or the first), another
+    // theme (whose diagrams are shown until drawn again), or a content shown before all of its diagrams were drawn. Not
+    // the same document edited, whose diagrams are drawn first, rather than shown blank while typing.
+    const settings = `${dark}\n${diagramLook}\n${content.font}`;
+    const progressive = pendingScroll?.newDocument === true || shownSettings !== settings || pendingDraw !== undefined;
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: !pendingScroll?.newDocument, wireframes, progressive });
     if (!built || !isCurrent()) {
       // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
       // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
@@ -764,7 +1083,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     watchWireframes(root);
     addZoomButtons();
     markZoomableImages();
-    if (zoom) {
+    // Not a diagram while some are not drawn yet (`placeDrawn` and `drawPending` show it then), which may be it: the
+    // overlay is not closed meanwhile.
+    if (zoom && !(zoom.kind === 'diagram' && built.deferred.length > 0)) {
       setZoomContent();
     }
 
@@ -791,7 +1112,15 @@ export function createPreview(ctx: ViewerContext): Preview {
     revealLineShown = false;
     // Restricted or not as it was when the render started (`buildContent`).
     shownContent = { ...content, restricted: built.restricted };
+    shownSettings = settings;
+    shownPinned = pinned;
     saveTabSelection();
+    if (built.deferred.length > 0) {
+      void drawPending(seq, built.deferred);
+    } else {
+      pendingDraw = undefined;
+      el.setAttribute(RENDERED, '');
+    }
   }
 
   const toc = setupToc(root, { container: el, title: titles.seqnotesTocTitle ?? '', scroll });
@@ -858,12 +1187,38 @@ export function createPreview(ctx: ViewerContext): Preview {
   function activate(active: Active & { kind: 'message' | 'heading' }, reveal = true): void {
     pinned = { pair: active.pair, target: active.target };
     showActive(pinned);
-    if (reveal) {
+    if (!reveal) {
+      return;
+    }
+    // The arrows of a step are in its diagrams, which may not be drawn yet.
+    const drawing = active.kind === 'heading' ? ensureDrawn(pendingItems().filter((item) => active.pair.contains(item.block))) : undefined;
+    if (drawing) {
+      void drawing.then((drawn) => {
+        if (drawn && pinned?.pair === active.pair && pinned.target === active.target) {
+          revealCounterpart(active, scroll);
+        }
+      });
+    } else {
       revealCounterpart(active, scroll);
     }
   }
 
-  const noteJumps = setupNoteJumps(root, { scroll, pin: activate, signal });
+  const noteJumps = setupNoteJumps(root, { scroll, pin: activate, signal, ensureDrawn: ensureJumpDrawn });
+
+  /**
+   * Draws the diagrams that a note or label `from` jumps to, when they are not drawn yet: that of the label of a note
+   * (in another diagram), or those with the notes that jump to a label.
+   */
+  function ensureJumpDrawn(from: Element): Promise<boolean> | undefined {
+    const other = from.getAttribute('data-seqnotes-goto-diagram');
+    const diagram = from.closest('svg')?.getAttribute('data-seqnotes-diagram');
+    const items = pendingItems().filter(({ meta }) =>
+      from.hasAttribute('data-seqnotes-goto')
+        ? other !== null && String(meta?.id) === other
+        : meta?.notes?.some((note) => note.goto !== undefined && note.gotoDiagram !== undefined && String(note.gotoDiagram) === diagram),
+    );
+    return ensureDrawn(items);
+  }
 
   document.addEventListener(
     'keydown',
@@ -1025,13 +1380,16 @@ export function createPreview(ctx: ViewerContext): Preview {
 
   /** Adds a button that opens the diagram in the zoom overlay, shown when hovering it. */
   function addZoomButtons(): void {
-    zoomTargets('diagram').forEach((holder, index) => {
-      const button = zoomButton(ZOOM_ICON, titles.seqnotesZoomTitle, () => openZoom('diagram', index));
-      button.className = 'seqnotes-zoom-button';
-      // Not a jump to the source line.
-      button.addEventListener('dblclick', (e) => e.stopPropagation());
-      holder.prepend(button);
-    });
+    zoomTargets('diagram').forEach(addZoomButton);
+  }
+
+  /** Adds the button that zooms a diagram or wireframe (also one drawn after its content is shown: `placeDrawn`). */
+  function addZoomButton(holder: Element): void {
+    const button = zoomButton(ZOOM_ICON, titles.seqnotesZoomTitle, () => openZoom('diagram', zoomTargets('diagram').indexOf(holder)));
+    button.className = 'seqnotes-zoom-button';
+    // Not a jump to the source line.
+    button.addEventListener('dblclick', (e) => e.stopPropagation());
+    holder.prepend(button);
   }
 
   /**
@@ -1535,7 +1893,14 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   function scrollToLine(line: number): void {
+    scrolledLine = line;
     const message = messageAt(line);
+    // Aligned again once the diagram with the arrow is drawn, unless the editor scrolled meanwhile.
+    void ensureDrawn([pendingAt(line)].filter((item) => item !== undefined))?.then((drawn) => {
+      if (drawn && scrolledLine === line) {
+        scrollToLine(line);
+      }
+    });
     // Not an arrow in a folded range (of a diagram not beside its steps): the bar of the range stands for it, as below.
     if (message && isSideBySide(message) && !isHiddenByDetails(message)) {
       scrollColumnTo(message, false, scroll);
@@ -1557,6 +1922,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     scroll.scrollTo(y);
   }
 
+  /** The line the editor scrolled to last (`scrollToLine`). */
+  let scrolledLine: number | undefined;
+
   function isVisible(element: Element): boolean {
     const r = element.getBoundingClientRect();
     const viewport = scroll.viewport();
@@ -1565,7 +1933,8 @@ export function createPreview(ctx: ViewerContext): Preview {
     return r.bottom > bounds.top && r.top < bounds.bottom && r.top >= viewport.top && r.bottom <= viewport.bottom;
   }
 
-  function markLine(line: number, reveal: boolean): void {
+  /** Marks the elements of the line `line` of the editor's cursor, and pins the step of its arrow unless not `pin`. */
+  function markLine(line: number, reveal: boolean, pin = true): void {
     currentLine = line;
     currentElements.forEach((el) => el.classList.remove(CURRENT));
     currentElements = [];
@@ -1574,7 +1943,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     if (message) {
       currentElements = Array.from(root.querySelectorAll(`[data-seqnotes-line="${line}"]`));
       currentElements.forEach((el) => el.classList.add(CURRENT));
-      const active = activeFor(message);
+      const active = pin ? activeFor(message) : undefined;
       if (active) {
         pinned = { pair: active.pair, target: active.target };
         showActive(pinned);
@@ -1583,24 +1952,36 @@ export function createPreview(ctx: ViewerContext): Preview {
         // A diagram in a folded range of the detailed design is shown.
         revealHidden(message);
         if (!isVisible(message)) {
-          scrollColumnTo(message, true, scroll);
+          // At once while diagrams are drawn: a smooth scroll would not end where the arrow is once they move it.
+          scrollColumnTo(message, pendingItems().length === 0, scroll);
         }
       }
       return;
     }
 
+    // An arrow of a diagram not drawn yet: marked and shown once it is (or the line around it, if mermaid could not draw
+    // it), the line around it marked until then. Its step is pinned unless another one was meanwhile.
+    const drawing = ensureDrawn([pendingAt(line)].filter((item) => item !== undefined));
+    const pinnedThen = pinned;
+    void drawing?.then((drawn) => {
+      if (drawn && currentLine === line) {
+        markLine(line, reveal, pin && pinned === pinnedThen);
+      }
+    });
+    const show = reveal && !drawing;
+
     // One in a folded range of the detailed design, left folded when the preview is updated, is not: its bar is marked
     // instead. The cursor moved into it opens it (below).
-    const { prev } = elementsAround(line, (el) => reveal || !isHiddenByDetails(el));
+    const { prev } = elementsAround(line, (el) => show || !isHiddenByDetails(el));
     // Highlight the group heading or tree parent if the row at the cursor is folded away.
     const found = prev && tableRowShownAt(prev);
     if (found) {
       currentElements = [found];
       found.classList.add(CURRENT);
-      if (reveal) {
+      if (show) {
         revealHidden(found);
       }
-      if (reveal && !isVisible(found)) {
+      if (show && !isVisible(found)) {
         scroll.reveal(found, 'center', 'smooth');
       }
     }
@@ -1745,6 +2126,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // What it wrote on the viewer's element.
     el.classList.remove('seqnotes-wide', 'seqnotes-limit-width', 'seqnotes-sticky-table-header', 'seqnotes-table-tree-highlight');
     el.style.removeProperty('--seqnotes-split');
+    el.removeAttribute(RENDERED);
   }
 
   function relabelDiff(label: string): void {
@@ -1754,5 +2136,9 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
   }
 
-  return { handle, destroy, relabelDiff };
+  function drawn(): Promise<void> {
+    return pendingDraw?.done ?? Promise.resolve();
+  }
+
+  return { handle, drawn, destroy, relabelDiff };
 }
