@@ -171,8 +171,29 @@ describe('diagramTitle', () => {
     expect(diagramTitle('---\n"title": |\n  First\n  Second\n---\nflowchart TD', 'flowchart')).toBe('First\nSecond');
     expect(diagramTitle('---\ntitle: [\n---\nflowchart TD', 'flowchart')).toBeUndefined();
     expect(diagramTitle('---\ntitle: [First, Second]\n---\nflowchart TD', 'flowchart')).toBe('First,Second');
-    expect(diagramTitle('---\ntitle: [[First], Second]\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+    // Mermaid 13 writes a list as String() does, nested ones too; a mapping would be [object Object].
+    expect(diagramTitle('---\ntitle: [[First], Second]\n---\nflowchart TD', 'flowchart')).toBe('First,Second');
     expect(diagramTitle('---\ntitle: { name: Flow }\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+    expect(diagramTitle('---\ntitle: [First, { name: Flow }]\n---\nflowchart TD', 'flowchart')).toBeUndefined();
+  });
+
+  it('reads the front matter title with the scalars and the fences of Mermaid 13', () => {
+    const title = (yaml: string): string | undefined => diagramTitle(`---\n${yaml}\n---\nflowchart TD`, 'flowchart');
+    expect(title('title: ~')).toBeUndefined();
+    expect(title('title: Null')).toBeUndefined();
+    expect(title('title: false')).toBeUndefined();
+    expect(title('title: 0')).toBeUndefined();
+    expect(title('title: True')).toBe('true');
+    expect(title('title: 1.50')).toBe('1.5');
+    expect(title('title: 0x1F')).toBe('31');
+    expect(title('title: 1_000')).toBe('1_000');
+    expect(title('title: yes')).toBe('yes');
+    expect(title('title: "  Spaced  "')).toBe('Spaced');
+    // An alias is an error of Mermaid's reader: the front matter is not read.
+    expect(title('title: &name Anchored')).toBeUndefined();
+    expect(diagramTitle('  ---\n  title: Indented\n  ---\n  flowchart TD', 'flowchart')).toBe('Indented');
+    expect(diagramTitle('%%{init: {}}%%\n---\ntitle: After a directive\n---\nflowchart TD', 'flowchart')).toBe('After a directive');
+    expect(diagramTitle('\ufeff---\ntitle: After a BOM\n---\nflowchart TD', 'flowchart')).toBe('After a BOM');
   });
 
   it('reads the title statement of a sequence diagram only', () => {

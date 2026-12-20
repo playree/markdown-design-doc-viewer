@@ -17,7 +17,7 @@ HTML エクスポートは、vscode 非依存の共通部分（画像の解決�
 
 エクスポートの Markdown リンクは [src/export/exportLinks.ts](../src/export/exportLinks.ts) で一時的なフラグメントに置き換え、webview の描画とサニタイズの後に相対リンクや別ドライブの `file:` URL に戻す。CLI と VS Code の一括エクスポートでは前方参照をいったん元のファイルに向け、参照先の HTML の保存に成功した場合に、保存済みページの該当リンクだけを更新する。更新版は先に一時ファイルに書き出してから置き換える。
 
-webview は `src/shared/protocol.ts`（メッセージ型）、`src/markdown/render.ts`（`DiagramMeta` 型）、`src/diagrams/labels.ts`（`normalizeLabel` などラベルの比較。js-yaml を使う `sequence.ts` は import しない）、`src/shared/slug.ts`、`src/markdown/wireframe.ts`（`partNumber`。`src/markdown/tables.ts`・`src/shared/l10n.ts` も一緒に入る）、`src/shared/wireframeRefs.ts` を import する。これらに `vscode` や Node 依存を持ち込まないこと。
+webview は `src/shared/protocol.ts`（メッセージ型）、`src/markdown/render.ts`（`DiagramMeta` 型）、`src/diagrams/labels.ts`（`normalizeLabel` などラベルの比較。パーサの `sequence.ts` は import しない）、`src/shared/slug.ts`、`src/markdown/wireframe.ts`（`partNumber`。`src/markdown/tables.ts`・`src/shared/l10n.ts` も一緒に入る）、`src/shared/wireframeRefs.ts` を import する。これらに `vscode` や Node 依存を持ち込まないこと。
 
 ## 変換パイプライン（拡張ホスト側）
 

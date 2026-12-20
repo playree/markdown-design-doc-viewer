@@ -1,7 +1,6 @@
 /**
- * The text of the labels of the diagrams and of the headings, as they are compared. Without the parsers (sequence.ts,
- * which reads `%% @link-headings` options with js-yaml), so that the webview and the script of exported HTML do not
- * bundle them.
+ * The text of the labels of the diagrams and of the headings, as they are compared. Without the parsers (sequence.ts and
+ * the others), so that the webview and the script of exported HTML do not bundle them.
  */
 
 /**

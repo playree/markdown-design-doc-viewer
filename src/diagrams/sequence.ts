@@ -6,7 +6,7 @@
  * Also the notes that label a place of the diagram (`Note over A: Ⓒ`, `else Ⓒ Error`, `%% @anchor`) and the notes that
  * jump to such a label (`Note over A: … → Ⓒ`, `%% @goto`).
  */
-import { JSON_SCHEMA, load } from 'js-yaml';
+import { isYamlMap, parseYaml } from '@mermaid-js/core/preprocess';
 import { compactLabel, normalizeLabel, toAsciiDigits, withoutLabelFormatting } from './labels';
 
 export { compactLabel, normalizeLabel, toAsciiDigits, withoutLabelFormatting } from './labels';
@@ -200,18 +200,17 @@ const PARTICIPANT_RE = /^\s*(?:create\s+)?(?:participant|actor)\s+(.+?)\s*$/i;
 const PARTICIPANT_ALIAS_RE = /^(.+?)\s+as\s+(.*)$/i;
 /**
  * The `alias` of the metadata of a participant (`@{ "type": "actor", "alias": "Name" }`, or `alias: Name` on its own line),
- * read as YAML as Mermaid reads it.
+ * read as YAML with Mermaid's own reader.
  */
 function metadataAliasOf(metadata: string): string | undefined {
   const content = metadata.trim();
-  let doc: unknown;
-  try {
-    doc = load(content.includes('\n') ? `${content}\n` : `{\n${content}\n}`, { schema: JSON_SCHEMA });
-  } catch {
+  const { value, diagnostics } = parseYaml(content.includes('\n') ? `${content}\n` : `{\n${content}\n}`);
+  if (diagnostics.some((diagnostic) => diagnostic.severity === 'error') || !isYamlMap(value)) {
     return undefined;
   }
-  const alias = typeof doc === 'object' && doc !== null ? (doc as { alias?: unknown }).alias : undefined;
-  return alias ? String(alias) : undefined;
+  // Mermaid ignores an alias that is not a string (a number, true, a list).
+  const { alias } = value;
+  return typeof alias === 'string' && alias !== '' ? alias : undefined;
 }
 
 /**
