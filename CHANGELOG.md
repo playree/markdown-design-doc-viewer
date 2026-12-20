@@ -2,7 +2,7 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
-## Unreleased
+## 1.7.0
 
 - The extension is also published on [Open VSX](https://open-vsx.org/extension/playree/markdown-design-doc-viewer), to install it in Cursor, Windsurf, VSCodium and other editors based on VS Code.
 - Updated Mermaid to 13.0.0, a rewrite of Mermaid that makes the scripts of the extension, the desktop app and exported HTML smaller. The diagrams look different:
