@@ -6,18 +6,19 @@
  *
  * Built to dist/cli.js, next to the webview files it loads (webview.js, webview.css, export.js, export.css).
  */
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { capture } from './capture';
-import { collectDocuments, fileHref, linkResolver, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
+import { collectDocuments, fileHref, linkResolver, indexPath, isInFolder, outputPath, parseCommandLine, readDiffWith, sharedAssetsDir, UsageError, USAGE, type CaptureOptions, type ExportOptions } from './cliOptions';
 import { collectTraceReport, formatTraceReport } from './trace';
 import { readTraceFiles } from './traceFiles';
 import { RulesConfigFiles } from './rulesConfigFiles';
 import { writeNewDocument } from './newDocument';
 import { documentInfoOf, indexBody, type IndexEntry } from '../export/exportIndex';
 import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate, type PendingExportLink } from '../export/exportLinks';
-import { replaceLocalExport } from '../export/replaceLocalExport';
-import { detailsTitles, exportDiff, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { replaceLocalExport, writeSharedAsset } from '../export/replaceLocalExport';
+import { detailsTitles, exportDiff, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap, type ExportAssets } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
 import { HeadlessRenderer } from './headless';
@@ -155,11 +156,31 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     throw new UsageError(`A document would be exported to the file of --index: ${display(index)}`);
   }
 
-  const t = translator(options.lang);
-  const md = createMarkdown();
   const readDist = (name: string): string => stripSourceMap(readFileSync(join(DIST, name), 'utf8'));
   const styles = [readDist('webview.css'), readDist('export.css')];
   const script = readDist('export.js');
+  // With --shared-assets, the files of the styles and the script, written once before the first page.
+  const assetsDir = options.sharedAssets && options.outDir !== undefined ? sharedAssetsDir(options.outDir) : undefined;
+  const assetFiles = assetsDir === undefined ? undefined : sharedAssets(styles, script, (text) => createHash('sha256').update(text).digest('hex'));
+  const shared = assetFiles && [assetFiles.css, assetFiles.js].map((asset) => ({ ...asset, path: join(assetsDir!, asset.name) }));
+  let sharedWritten = false;
+  /** The styles and the script of a page written to `file`: inlined, or its links to the files of --shared-assets. */
+  const assetsFor = async (file: string): Promise<ExportAssets> => {
+    if (!shared || assetsDir === undefined) {
+      return { styles, script };
+    }
+    if (!sharedWritten) {
+      for (const { name, text } of shared) {
+        await writeSharedAsset(assetsDir, name, text);
+      }
+      sharedWritten = true;
+    }
+    const [css, js] = shared.map(({ path }) => fileHref(dirname(file), path));
+    return { assets: { css, js } };
+  };
+
+  const t = translator(options.lang);
+  const md = createMarkdown();
   const tocTitle = t(WEBVIEW_TITLES['toc-title']);
   const splitterTitle = t(WEBVIEW_TITLES['splitter-title']);
 
@@ -320,7 +341,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
   };
 
   /** Reports the problems of a rendered document and saves it, in its turn. */
-  const save = ({ problems, result, error }: Rendered, document: string, target: string): void => {
+  const save = async ({ problems, result, error }: Rendered, document: string, target: string): Promise<void> => {
     for (const problem of problems) {
       report(problem.severity, document, problem.message, problem.line);
       ok &&= problem.severity === 'warning' && !options.strict;
@@ -332,7 +353,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       const { title: renderedTitle, body, diff, info, documentLinks } = result!;
       const file = basename(document);
       const title = renderedTitle || file;
-      const page = exportPage({ lang: options.lang, title, body, styles, script, settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+      const page = exportPage({ lang: options.lang, title, body, ...await assetsFor(target), settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
       const saved = documentLinks.prepare(page);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, saved.html);
@@ -374,7 +395,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       const rendered = await rendering[i];
       delete rendering[i];
       start(i + ahead);
-      save(rendered, document, targets[i]);
+      await save(rendered, document, targets[i]);
       saving[i].done();
     }
   } finally {
@@ -402,7 +423,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
     mkdirSync(dirname(index), { recursive: true });
     // Its only headings are the folders of the documents.
     const settings = { ...options.settings, toc: false };
-    writeFileSync(index, exportPage({ lang: options.lang, title, body: indexBody(title, indexEntries, t), styles, script, settings }));
+    writeFileSync(index, exportPage({ lang: options.lang, title, body: indexBody(title, indexEntries, t), ...await assetsFor(index), settings }));
     console.log(`-> ${display(index)}`);
   } else if (index !== undefined && options.indexDesignDocs) {
     console.error(`No design doc (type: design_doc) was exported: ${display(index)} is not written.`);

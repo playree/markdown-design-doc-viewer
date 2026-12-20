@@ -1,16 +1,61 @@
-import { chmod, mkdtemp, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
+import type { Stats } from 'node:fs';
+import { chmod, lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 /** Replaces an existing export only after the updated page has been saved on the same filesystem. */
 export async function replaceLocalExport(target: string, html: string): Promise<void> {
   const file = await realpath(target);
   const { mode } = await stat(file);
+  await writeLocalExport(file, html, mode & 0o777);
+}
+
+/**
+ * Writes the shared asset `name` in `folder` (the assets folder of the output), or reuses the file there with the same
+ * content, without truncating an existing asset. Never through a link, so that the pages depend only on files of the
+ * output: a link as the folder is refused, and a link as the file is replaced with the file itself.
+ */
+export async function writeSharedAsset(folder: string, name: string, text: string): Promise<void> {
+  const entry = await lstatIfAny(folder);
+  if (entry?.isSymbolicLink()) {
+    throw new Error(`${folder} is a link: the shared assets are written only in the output folder.`);
+  }
+  if (!entry) {
+    await mkdir(folder, { recursive: true });
+  }
+  const file = join(folder, name);
+  const existing = await lstatIfAny(file);
+  let mode: number | undefined;
+  if (existing?.isFile()) {
+    if ((await readFile(file)).equals(Buffer.from(text))) {
+      return;
+    }
+    mode = existing.mode & 0o777;
+  }
+  await writeLocalExport(file, text, mode);
+}
+
+/** The entry of `path` itself (not what a link points to), or undefined when there is none. */
+async function lstatIfAny(path: string): Promise<Stats | undefined> {
+  try {
+    return await lstat(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/** Publishes a complete file by renaming a temporary file on the same filesystem. */
+async function writeLocalExport(file: string, text: string, mode?: number): Promise<void> {
   const folder = await mkdtemp(join(dirname(file), '.mddv-export-'));
   try {
-    const temporary = join(folder, 'page.html');
-    await writeFile(temporary, html, { mode: mode & 0o777 });
-    // With the permissions of the page replaced, which the umask may have narrowed.
-    await chmod(temporary, mode & 0o777);
+    const temporary = join(folder, 'file');
+    await writeFile(temporary, text, { mode });
+    if (mode !== undefined) {
+      // With the permissions of the page replaced, which the umask may have narrowed.
+      await chmod(temporary, mode);
+    }
     await rename(temporary, file);
   } finally {
     await rm(folder, { recursive: true, force: true }).catch(() => undefined);

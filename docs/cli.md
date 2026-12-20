@@ -66,6 +66,7 @@ md-design-doc export docs -o site
 | `--index` | Also write `index.html` in `--out-dir` (required), a list of the exported documents: a table for each folder, with their title (linked), file name, and the `version`, `product`, `status` and `updated` of their front matter. The page has a search box that filters the documents, and its column headers sort them. |
 | `--index-title <title>` | Title of `index.html`. Default: `Design Docs` (`設計書一覧` with `--lang ja`). |
 | `--index-design-docs` | List only the design docs (`type: design_doc` in their front matter) in `index.html`. The other documents are still exported. |
+| `--shared-assets` | Write the styles and the script of the pages once, to `assets/` in `--out-dir` (required), instead of in each HTML file (about 85 KB each), and refer to them from the pages and `index.html`. Their file names have a digest of their content (`md-design-doc.<hash>.css` and `.js`), so pages exported by another version keep theirs. The pages then need that folder at the same place beside them, so copy or publish the whole `--out-dir`. The files of an earlier export are not deleted. |
 | `-h`, `--help` | Show the help. |
 | `-v`, `--version` | Show the version. |
 

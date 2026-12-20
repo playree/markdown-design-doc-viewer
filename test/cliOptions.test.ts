@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import { collectDocuments, indexPath, linkResolver, isInFolder, outputPath, parseCommandLine, readDiffWith, splitFill, UsageError } from '../src/cli/cliOptions';
+import { collectDocuments, indexPath, linkResolver, isInFolder, outputPath, parseCommandLine, readDiffWith, sharedAssetsDir, splitFill, UsageError } from '../src/cli/cliOptions';
 
 const cwd = join(tmpdir(), 'work');
 
@@ -146,13 +146,14 @@ describe('parseCommandLine', () => {
       index: false,
       indexTitle: undefined,
       indexDesignDocs: false,
+      sharedAssets: false,
     });
   });
 
   it('reads the options', () => {
     expect(
       parseCommandLine(
-        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--details', '--chrome', './chrome', '--strict', '--config', 'rules/team.json', '--index', '--index-title', 'Docs', '--index-design-docs'],
+        ['export', 'a.md', '-o', 'out', '--root', 'docs', '--lang', 'ja', '--diagram-look', 'classic', '--split-min-width', '800', '--full-width', '--no-heading-numbers', '--message-wrap-width', '0', '--no-front-matter', '--no-sticky-table-header', '--no-table-tree-highlight', '--no-toc', '--details', '--chrome', './chrome', '--strict', '--config', 'rules/team.json', '--index', '--index-title', 'Docs', '--index-design-docs', '--shared-assets'],
         cwd,
       ),
     ).toEqual({
@@ -173,6 +174,7 @@ describe('parseCommandLine', () => {
       index: true,
       indexTitle: 'Docs',
       indexDesignDocs: true,
+      sharedAssets: true,
     });
   });
 
@@ -221,6 +223,7 @@ describe('parseCommandLine', () => {
     [['export', 'a.md', '--index']],
     [['export', 'a.md', '-o', 'out', '--index-title', 'Docs']],
     [['export', 'a.md', '-o', 'out', '--index-design-docs']],
+    [['export', 'a.md', '--shared-assets']],
     [['export', 'a.md', '--diff-base', ' ']],
     [['export', 'a.md', '--no-details', '--details']],
     [['export', 'a.md', '--no-details', '--diff-base', 'v1.0']],
@@ -388,6 +391,12 @@ describe('linkResolver', () => {
     } finally {
       rmSync(site, { recursive: true, force: true });
     }
+  });
+});
+
+describe('sharedAssetsDir', () => {
+  it('writes the assets in a folder of the output folder', () => {
+    expect(sharedAssetsDir(join(cwd, 'out'))).toBe(join(cwd, 'out/assets'));
   });
 });
 

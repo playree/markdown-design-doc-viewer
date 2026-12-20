@@ -56,6 +56,8 @@ Options:
       --index                  Also write index.html, a list of the exported documents, in --out-dir.
       --index-title <title>    Title of index.html. Default: "Design Docs" in --lang.
       --index-design-docs      List only the design docs (type: design_doc in their front matter) in index.html.
+      --shared-assets          Write the styles and the script of the pages once, in the assets folder of --out-dir,
+                               instead of in each HTML file. The pages then need that folder beside them.
   -h, --help                   Show this help.
   -v, --version                Show the version.
 
@@ -145,6 +147,8 @@ export interface ExportOptions {
   indexTitle?: string;
   /** List only the design documents (`type: design_doc`). */
   indexDesignDocs: boolean;
+  /** Write the styles and the script of the pages once, in `sharedAssetsDir`, instead of in each page (`--shared-assets`). */
+  sharedAssets: boolean;
 }
 
 /** An action on the page before it is captured (`--fill`, `--click`, `--hover`, `--press`). */
@@ -235,6 +239,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
         index: { type: 'boolean' },
         'index-title': { type: 'string' },
         'index-design-docs': { type: 'boolean' },
+        'shared-assets': { type: 'boolean' },
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
       },
@@ -305,6 +310,9 @@ export function parseCommandLine(args: string[], cwd: string): Command {
   if (values.index && values['out-dir'] === undefined) {
     throw new UsageError('--index requires --out-dir.');
   }
+  if (values['shared-assets'] && values['out-dir'] === undefined) {
+    throw new UsageError('--shared-assets requires --out-dir.');
+  }
   if (values['index-title'] !== undefined && !values.index) {
     throw new UsageError('--index-title requires --index.');
   }
@@ -338,6 +346,7 @@ export function parseCommandLine(args: string[], cwd: string): Command {
     index: values.index ?? false,
     indexTitle: values['index-title'],
     indexDesignDocs: values['index-design-docs'] ?? false,
+    sharedAssets: values['shared-assets'] ?? false,
   };
 }
 
@@ -647,6 +656,11 @@ export function outputPath(document: string, outDir: string | undefined, root: s
 /** The list of the documents written with `--index`. */
 export function indexPath(outDir: string): string {
   return join(outDir, 'index.html');
+}
+
+/** The folder of `--out-dir` the styles and the script of the pages are written in with `--shared-assets`. */
+export function sharedAssetsDir(outDir: string): string {
+  return join(outDir, 'assets');
 }
 
 /**

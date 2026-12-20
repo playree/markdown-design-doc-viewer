@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exportLinks, updateExportLinks } from '../src/export/exportLinks';
-import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
+import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap } from '../src/export/exportPage';
 import { formatMessage, type Translate } from '../src/shared/l10n';
 import { createMarkdown } from '../src/markdown/render';
 import { attachTraceSources } from '../src/markdown/traceability';
@@ -204,6 +204,15 @@ describe('renderDiffForExport', () => {
   });
 });
 
+describe('sharedAssets', () => {
+  it('names the files with the digest of their content', () => {
+    const hash = (text: string): string => `${text.length.toString(16).padStart(4, '0')}0123456789abcdef`;
+    const { css, js } = sharedAssets(['a{}', 'b{}'], 'x()', hash);
+    expect(css).toEqual({ name: 'md-design-doc.000701234567.css', text: 'a{}\nb{}' });
+    expect(js).toEqual({ name: 'md-design-doc.000301234567.js', text: 'x()' });
+  });
+});
+
 describe('stripSourceMap', () => {
   it('removes the source map comment at the end', () => {
     expect(stripSourceMap('code();\n//# sourceMappingURL=webview.js.map\n')).toBe('code();');
@@ -223,6 +232,18 @@ describe('exportPage', () => {
     expect(html).toContain('a{}\nb{}<\\/style>');
     expect(html).toContain('x("<\\/script>")');
     expect(html).toContain('<div id="seqnotes-root" class="seqnotes-viewer-root"><p>body</p></div>');
+  });
+
+  it('refers to the files of the styles and the script, where the inlined ones would be', () => {
+    const settings = { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: false };
+    const inline = exportPage({ lang: 'ja', title: 'A', body: '<p>body</p>', styles: ['a{}'], script: 'x()', settings });
+    const linked = exportPage({ lang: 'ja', title: 'A', body: '<p>body</p>', assets: { css: '../assets/a&b.css', js: '../assets/"c".js' }, settings });
+    expect(linked).toContain('<link rel="stylesheet" href="../assets/a&amp;b.css">\n</head>');
+    expect(linked).toContain('</div>\n<script src="../assets/&quot;c&quot;.js"></script>\n</body>');
+    expect(linked).not.toContain('<style>');
+    expect(linked).toBe(inline
+      .replace('<style>\na{}\n</style>', '<link rel="stylesheet" href="../assets/a&amp;b.css">')
+      .replace('<script>\nx()\n</script>', '<script src="../assets/&quot;c&quot;.js"></script>'));
   });
 
   it('gives the differences and the texts of their bar to the script', () => {

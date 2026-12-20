@@ -66,6 +66,7 @@ md-design-doc export docs -o site
 | `--index` | 書き出した文書の一覧を `--out-dir`（必須）の `index.html` にも書き出す。フォルダごとの表に、タイトル（リンク）・ファイル名と、front matter の `version`・`product`・`status`・`updated` を載せる。ページの検索欄で文書を絞り込め、列見出しで並べ替えられる |
 | `--index-title <title>` | `index.html` のタイトル。既定は `Design Docs`（`--lang ja` では `設計書一覧`） |
 | `--index-design-docs` | `index.html` に設計書（front matter に `type: design_doc`）だけを載せる。ほかの文書もエクスポートはする |
+| `--shared-assets` | ページのスタイルとスクリプトを、各 HTML ファイル（1 つあたり約 85KB）に入れる代わりに、`--out-dir`（必須）の `assets/` に 1 回だけ書き出し、各ページと `index.html` から参照する。ファイル名には内容のダイジェストが付く（`md-design-doc.<hash>.css`・`.js`）ので、別のバージョンで書き出したページも自分のファイルを使い続ける。ページはそのフォルダが同じ位置にないと表示が崩れるので、`--out-dir` ごとコピー・公開する。前に書き出したファイルは削除しない |
 | `-h`, `--help` | ヘルプを表示する |
 | `-v`, `--version` | バージョンを表示する |
 
