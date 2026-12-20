@@ -10,11 +10,15 @@ const hasMapping = (value: YamlValue | undefined): boolean => isYamlMap(value) |
 
 /** The front matter title read by Mermaid's own reader: any truthy value, as a string (a list joined with commas). */
 function frontMatterTitle(source: string): string | undefined {
-  const frontMatter = preprocess(source).frontMatter;
-  if (!frontMatter?.data || hasMapping(frontMatter.data.title)) {
-    return undefined;
+  try {
+    const frontMatter = preprocess(source).frontMatter;
+    if (frontMatter?.data && !hasMapping(frontMatter.data.title)) {
+      return frontMatter.title?.trim() || undefined;
+    }
+  } catch {
+    // Mermaid can throw when converting YAML values to strings. Keep the rest of the document renderable.
   }
-  return frontMatter.title?.trim() || undefined;
+  return undefined;
 }
 
 /** The title displayed by Mermaid. A sequence diagram's `title` statement updates the front matter title. */

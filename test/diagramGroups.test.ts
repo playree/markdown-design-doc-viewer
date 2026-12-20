@@ -101,6 +101,17 @@ describe('diagrams written one right after the other', () => {
     expect(tabLabels(renderDocument(md, doc(...SEQUENCE, ...flowchart, ...STEPS)))).toEqual(['Sequence diagram', 'First\n---\nLast']);
   });
 
+  it.each([
+    'title: {toString: broken}',
+    'title: [{toString: broken}]',
+    'displayMode: {toString: broken}',
+  ])('uses the diagram kind when front matter preprocessing throws (%s)', (yaml) => {
+    const flowchart = ['```mermaid', '---', yaml, '---', ...FLOWCHART.slice(1)];
+    const html = renderDocument(md, doc(...SEQUENCE, ...flowchart, ...STEPS));
+    expect(tabLabels(html)).toEqual(['Sequence diagram', 'Flowchart']);
+    expect(html).toContain('<h2 id="sn-注文を受け付ける"');
+  });
+
   it('uses a quoted overview heading to identify a group without top-level headings', () => {
     const heading = '注文を受け付ける';
     const html = renderDocument(md, doc(...SEQUENCE, ...FLOWCHART, `> ## ${heading}`));
