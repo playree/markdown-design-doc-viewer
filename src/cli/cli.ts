@@ -160,17 +160,18 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
   const styles = [readDist('webview.css'), readDist('export.css')];
   const script = readDist('export.js');
   // With --shared-assets, the files of the styles and the script, written once before the first page.
-  const assetFiles = options.sharedAssets && options.outDir !== undefined ? sharedAssets(styles, script, (text) => createHash('sha256').update(text).digest('hex')) : undefined;
-  const shared = assetFiles && [assetFiles.css, assetFiles.js].map((asset) => ({ ...asset, path: join(sharedAssetsDir(options.outDir!), asset.name) }));
+  const assetsDir = options.sharedAssets && options.outDir !== undefined ? sharedAssetsDir(options.outDir) : undefined;
+  const assetFiles = assetsDir === undefined ? undefined : sharedAssets(styles, script, (text) => createHash('sha256').update(text).digest('hex'));
+  const shared = assetFiles && [assetFiles.css, assetFiles.js].map((asset) => ({ ...asset, path: join(assetsDir!, asset.name) }));
   let sharedWritten = false;
   /** The styles and the script of a page written to `file`: inlined, or its links to the files of --shared-assets. */
   const assetsFor = async (file: string): Promise<ExportAssets> => {
-    if (!shared) {
+    if (!shared || assetsDir === undefined) {
       return { styles, script };
     }
     if (!sharedWritten) {
-      for (const { path, text } of shared) {
-        await writeSharedAsset(path, text);
+      for (const { name, text } of shared) {
+        await writeSharedAsset(assetsDir, name, text);
       }
       sharedWritten = true;
     }
