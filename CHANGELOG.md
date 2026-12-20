@@ -21,6 +21,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
   - When the document changes, the preview reuses unchanged diagrams and untouched wireframes, while resetting the state of wireframes that have been interacted with.
   - `export` on the command line renders several documents at the same time in Chrome (up to 4, fewer with fewer processors). The exported files, the messages and their order are the same as before.
   - **Export Design Docs as HTML...** reads each document without opening it in VS Code (so the diagnostics do not check each of them) and parses it once.
+  - `export --out-dir <dir> --shared-assets` on the command line writes the styles and the script of the pages once, to `<dir>/assets/`, instead of in each HTML file, which makes each file about 85 KB smaller. The pages refer to them, so copy or publish the whole folder.
 
 ## 1.6.3
 

@@ -172,16 +172,32 @@ export interface ExportSettings {
   toc: boolean;
 }
 
-export interface ExportPage {
+/** The styles and the script of an exported page, inlined in it. */
+interface InlineAssets {
+  /** dist/webview.css and dist/export.css. */
+  styles: string[];
+  /** dist/export.js. */
+  script: string;
+  assets?: undefined;
+}
+
+/** The styles and the script of an exported page, in files written once for all the pages (`sharedAssets`). */
+interface LinkedAssets {
+  /** The URLs of the files from the page. */
+  assets: { css: string; js: string };
+  styles?: undefined;
+  script?: undefined;
+}
+
+/** The styles and the script of an exported page. */
+export type ExportAssets = InlineAssets | LinkedAssets;
+
+export type ExportPage = ExportAssets & {
   /** `lang` of the page. */
   lang: string;
   title: string;
   /** The body rendered by the webview (`exportBody` in webview/main.ts). */
   body: string;
-  /** dist/webview.css and dist/export.css. */
-  styles: string[];
-  /** dist/export.js. */
-  script: string;
   settings: ExportSettings;
   /** The title of the table of contents, in the language of the page (`WEBVIEW_TITLES['toc-title']`), with `settings.toc`. */
   tocTitle?: string;
@@ -191,6 +207,22 @@ export interface ExportPage {
   diff?: ExportDiff;
   /** The texts of the button that opens and folds the ranges of the detailed design, by their attribute name (`detailsTitles`). */
   detailsTitles?: Record<string, string>;
+};
+
+/** A file of the styles or the script of exported pages: its name, which changes with its content, and its content. */
+export interface SharedAsset {
+  name: string;
+  text: string;
+}
+
+/**
+ * The styles and the script of exported pages as files to write once, which the pages refer to (`assets` of
+ * `exportPage`): their names have `hash` (a hex digest) of their content, so that pages of another version do not take
+ * those of this one.
+ */
+export function sharedAssets(styles: string[], script: string, hash: (text: string) => string): { css: SharedAsset; js: SharedAsset } {
+  const asset = (text: string, extension: string): SharedAsset => ({ name: `md-design-doc.${hash(text).slice(0, 12)}.${extension}`, text });
+  return { css: asset(styles.join('\n'), 'css'), js: asset(script, 'js') };
 }
 
 /** The differences of an exported page: what it is compared with, the number of blocks changed, and the bar's texts. */
@@ -214,8 +246,8 @@ export function detailsTitles(t: Translate): Record<string, string> {
   return Object.fromEntries(['details-show-title', 'details-hide-title'].map((name) => [`data-seqnotes-${name}`, t(WEBVIEW_TITLES[name])]));
 }
 
-/** The exported HTML file: a single page with its styles and script inlined. */
-export function exportPage({ lang, title, body, styles, script, settings, tocTitle, splitterTitle, diff, detailsTitles: details }: ExportPage): string {
+/** The exported HTML file: a single page with its styles and script inlined, or with `assets`, referring to their files. */
+export function exportPage({ lang, title, body, styles, script, assets, settings, tocTitle, splitterTitle, diff, detailsTitles: details }: ExportPage): string {
   const classes = [
     'seqnotes-viewer',
     'seqnotes-export',
@@ -244,15 +276,15 @@ export function exportPage({ lang, title, body, styles, script, settings, tocTit
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>${escapeHtml(title)}</title>
-<style>
+${assets ? `<link rel="stylesheet" href="${escapeHtml(assets.css)}">` : `<style>
 ${styles.join('\n').replace(/<\/style/gi, '<\\/style')}
-</style>
+</style>`}
 </head>
 <body data-seqnotes-theme="light" class="${classes.join(' ')}" data-seqnotes-split-min-width="${splitMinWidth}"${splitterAttrs}${tocAttrs}${detailsAttrs}${diffAttrs}>
 <div id="seqnotes-root" class="seqnotes-viewer-root">${body}</div>
-<script>
+${assets ? `<script src="${escapeHtml(assets.js)}"></script>` : `<script>
 ${script.replace(/<\/script/gi, '<\\/script')}
-</script>
+</script>`}
 </body>
 </html>
 `;
