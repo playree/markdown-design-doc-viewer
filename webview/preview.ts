@@ -1,6 +1,7 @@
 import DOMPurify from 'dompurify';
 import mermaid, { type MermaidConfig } from 'mermaid';
 import type { DiagramLook, DiffView, PreviewTheme, ToWebview } from '../src/shared/protocol';
+import { receivedWireframes } from '../src/shared/wireframeRefs';
 import type { DiagramMeta } from '../src/markdown/render';
 import { compactLabel, normalizeLabel, withoutLabelFormatting } from '../src/diagrams/labels';
 import {
@@ -82,6 +83,8 @@ export function createPreview(ctx: ViewerContext): Preview {
   let lastHtml: string | undefined;
   /** The differences shown with `lastHtml`, if any. */
   let lastDiff: DiffView | undefined;
+  /** The HTML of the wireframes the last update refers to by their IDs (`wireframes` of the `update` message). */
+  let lastWireframes = new Map<string, string>();
   let splitMinWidth = 1000;
   let syncEditor = true;
   let tocEnabled = true;
@@ -353,6 +356,15 @@ export function createPreview(ctx: ViewerContext): Preview {
   const sanitize = (html: string): DocumentFragment =>
     DOMPurify.sanitize(html, { RETURN_DOM_FRAGMENT: true }) ?? document.createDocumentFragment();
 
+  /** Puts the HTML of the wireframes referred to by their IDs (`wireframeRefs` of `RenderEnv`) back into `fragment`. */
+  function withWireframes(fragment: DocumentFragment, wireframes: ReadonlyMap<string, string>): DocumentFragment {
+    for (const pre of Array.from(fragment.querySelectorAll('.seqnotes-wireframe-src[data-seqnotes-wireframe-ref]'))) {
+      pre.textContent = wireframes.get(pre.getAttribute('data-seqnotes-wireframe-ref')!) ?? '';
+      pre.removeAttribute('data-seqnotes-wireframe-ref');
+    }
+    return fragment;
+  }
+
   /** Whether the raw HTML is restricted now (`ctx.restrictHtml`). */
   const isRestricted = (): boolean => ctx.restrictHtml?.() === true;
 
@@ -421,6 +433,7 @@ export function createPreview(ctx: ViewerContext): Preview {
    * Not when `isCurrent` is false by then (undefined), and the diagrams are not all rendered once it is
    * (`renderDiagrams`): the render was replaced by a newer one, or by default, the preview destroyed. With `reuse`, the
    * diagrams and wireframes shown already are taken from the content shown when the content is (`reuse` of the result).
+   * The wireframes the HTML refers to by their IDs are those of `wireframes`.
    */
   function buildContent(
     html: string,
@@ -429,7 +442,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     look: DiagramLook,
     diff: DiffView | undefined,
     isCurrent: () => boolean = () => !destroyed,
-    { reuse = false } = {},
+    { reuse = false, wireframes = new Map<string, string>() }: { reuse?: boolean; wireframes?: ReadonlyMap<string, string> } = {},
   ): Promise<{ content: HTMLElement; cache: Map<string, string>; restricted: boolean; reuse?: Reuse } | undefined> {
     return queueRender(async () => {
       // Replaced while it waited for the renders before it, e.g. while typing: the newer one does it.
@@ -440,7 +453,7 @@ export function createPreview(ctx: ViewerContext): Preview {
       // while the update that follows waits for its files) does not have the wireframes of this one add the rules
       // that only work in the document (`@font-face`, `@property`) to its page.
       const restricted = isRestricted();
-      const sanitizeContent = restricted ? sanitizeRestricted : sanitize;
+      const sanitizeContent = (source: string): DocumentFragment => withWireframes((restricted ? sanitizeRestricted : sanitize)(source), wireframes);
       const content = document.createElement('div');
       content.append(sanitizeContent(html));
       if (diff) {
@@ -654,7 +667,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     }
   }
 
-  async function update(html: string, diff: DiffView | undefined): Promise<void> {
+  async function update(html: string, diff: DiffView | undefined, wireframes: ReadonlyMap<string, string>): Promise<void> {
     lastHtml = html;
     lastDiff = diff;
     const seq = ++renderSeq;
@@ -663,7 +676,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     // The font of the diagrams (`renderDiagrams`), which a host may change.
     const content = { seq, html, diff: JSON.stringify(diff), uri: currentUri, look: diagramLook, dark, font: getComputedStyle(el).fontFamily };
     const isCurrent = (): boolean => seq === renderSeq;
-    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: !pendingScroll?.newDocument });
+    const built = await buildContent(html, `${ctx.idPrefix}-svg-${seq}`, dark, diagramLook, diff, isCurrent, { reuse: !pendingScroll?.newDocument, wireframes });
     if (!built || !isCurrent()) {
       // Not shown: the newer update can reuse the SVGs rendered before it stopped. Only those of the last one that
       // rendered any (with those it reused), so that they do not pile up while typing goes faster than the renders.
@@ -1625,6 +1638,8 @@ export function createPreview(ctx: ViewerContext): Preview {
           !message.headingId &&
           message.diagramLook === shown.look &&
           isRestricted() === shown.restricted;
+        // Those this update refers to, the same as the HTML shown when the content is.
+        lastWireframes = receivedWireframes(lastWireframes, message.wireframes);
         splitMinWidth = message.splitMinWidth;
         syncEditor = message.syncEditor;
         tocEnabled = message.toc;
@@ -1657,7 +1672,7 @@ export function createPreview(ctx: ViewerContext): Preview {
         }
         // Applied by the render before it scrolls, not after it: it may open the range of the heading it scrolls to.
         resetDetails ||= detailsChanged;
-        await update(message.html, message.diff);
+        await update(message.html, message.diff, lastWireframes);
         break;
       }
       case 'scrollToLine':
@@ -1684,7 +1699,7 @@ export function createPreview(ctx: ViewerContext): Preview {
   // VS Code switches the body class when the color theme changes.
   const themeObserver = new MutationObserver(() => {
     if (lastHtml !== undefined && isDarkTheme() !== renderedDark) {
-      void update(lastHtml, lastDiff);
+      void update(lastHtml, lastDiff, lastWireframes);
     }
   });
   themeObserver.observe(el, { attributes: true, attributeFilter: ['class'] });

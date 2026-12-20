@@ -15,6 +15,12 @@ export interface DiffView {
   stats: { added: number; changed: number; deleted: number };
 }
 
+/**
+ * The wireframes of an `update` by their IDs: all those its HTML refers to, with their HTML, or null for those of the
+ * update before it (which the webview keeps until the next update).
+ */
+export type WireframeRefs = Record<string, string | null>;
+
 export type ToWebview =
   /**
    * Render this document. With another `uri` than the previous update (another document opened in the same
@@ -22,8 +28,9 @@ export type ToWebview =
    * `fragment` (a link from another document to this one, `other.md#heading`) and `headingId` (a rendered heading by
    * its exact ID) also scroll on updates of the same document.
    * With `diff`, the HTML is that of `renderDiff`, and the preview shows the differences.
+   * With `wireframes`, the HTML (and that of `diff`) has the wireframes by their IDs (`wireframeRefs` of `RenderEnv`).
    */
-  | { type: 'update'; uri: string; html: string; splitMinWidth: number; syncEditor: boolean; toc: boolean; diagramLook: DiagramLook; theme: PreviewTheme; limitContentWidth: boolean; stickyTableHeader: boolean; tableTreeHighlight: boolean; showDetails: boolean; fragment?: string; headingId?: string; diff?: DiffView }
+  | { type: 'update'; uri: string; html: string; splitMinWidth: number; syncEditor: boolean; toc: boolean; diagramLook: DiagramLook; theme: PreviewTheme; limitContentWidth: boolean; stickyTableHeader: boolean; tableTreeHighlight: boolean; showDetails: boolean; fragment?: string; headingId?: string; diff?: DiffView; wireframes?: WireframeRefs }
   /** Editor scrolled: align the preview so that this line is at the top. */
   | { type: 'scrollToLine'; line: number }
   /** Editor cursor moved: mark the element for this line. */
