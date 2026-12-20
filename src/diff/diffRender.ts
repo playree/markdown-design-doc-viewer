@@ -228,6 +228,7 @@ export function renderDiff(
     headingNumbers: env.headingNumbers,
     messageWrapWidth: env.messageWrapWidth,
     wireframes: env.wireframes,
+    wireframeRefs: env.wireframeRefs,
     ...revisionParseEnv(env.t),
   };
   let beforeEnv: RenderEnv;

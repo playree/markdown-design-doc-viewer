@@ -47,6 +47,12 @@ export type RenderEnv = Env & {
    * shown by their text, and their parts are not linked.
    */
   wireframes?: WireframeFiles;
+  /**
+   * Puts the HTML of each wireframe (`composeWireframe`) aside, by the ID this returns for it, rather than in the HTML of
+   * the document: a host that sends its wireframes to the webview once (`wireframes` of the `update` message), and not
+   * at each update. The block then has the ID as `data-seqnotes-wireframe-ref`, and the webview puts the HTML back.
+   */
+  wireframeRefs?: (html: string) => string;
   /** Source ledgers read by the host, indexed by the paths declared in the front matter. */
   traceSources?: TraceSourceFiles;
   /** The rules of the `.mdddrc.json` of the document, read by the host: what breaks them is warned of with the other warnings. */
@@ -258,7 +264,11 @@ function wireframeBlock(md: MarkdownIt): void {
       return `<div class="seqnotes-wireframe seqnotes-wireframe-missing"${attrs}><p>${escapeHtml(text)}</p></div>\n`;
     }
     const resolve = env?.resolveResource ?? ((s: string) => s);
-    return `<div class="seqnotes-wireframe"${attrs}><pre class="seqnotes-wireframe-src">${escapeHtml(composeWireframe(md, file, src, resolve))}</pre></div>\n`;
+    const html = composeWireframe(md, file, src, resolve);
+    if (env?.wireframeRefs) {
+      return `<div class="seqnotes-wireframe"${attrs}><pre class="seqnotes-wireframe-src" data-seqnotes-wireframe-ref="${escapeHtml(env.wireframeRefs(html))}"></pre></div>\n`;
+    }
+    return `<div class="seqnotes-wireframe"${attrs}><pre class="seqnotes-wireframe-src">${escapeHtml(html)}</pre></div>\n`;
   };
 }
 
