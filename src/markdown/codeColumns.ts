@@ -56,8 +56,10 @@ const hasWideChar = (text: string): boolean => {
 };
 
 // A tag (left as it is: its attributes may hold the non-ASCII name of a language), a run of box-drawing characters, or a
-// word (between spaces, tags and box-drawing characters) with a non-ASCII character.
-const CODE_RUN_RE = /(<[^>]*>)|([\u2500-\u257f]+)|([^ \t\r\n<\u2500-\u257f]*[^\x00-\x7f\u2500-\u257f][^ \t\r\n<\u2500-\u257f]*)/gu;
+// word (between spaces, tags and box-drawing characters). Read the whole word before checking whether it needs a span:
+// searching for a non-ASCII character within this pattern would backtrack over long ASCII words.
+const CODE_RUN_RE = /(<[^>]*>)|([\u2500-\u257f]+)|[^ \t\r\n<\u2500-\u257f]+/gu;
+const NON_ASCII_RE = /[^\x00-\x7f]/;
 /** An entity of the escaped code, which shows one character. */
 const ENTITY_RE = /&(?:#\d+|#x[\da-f]+|[a-z]+);/gi;
 
@@ -86,6 +88,9 @@ export function alignCodeColumns(html: string): string {
     }
     if (box !== undefined) {
       return Array.from(box, (char) => `<span class="seqnotes-box">${char}</span>`).join('');
+    }
+    if (!NON_ASCII_RE.test(match)) {
+      return match;
     }
     return `<span class="seqnotes-cols" style="--seqnotes-cols:${textColumns(match.replace(ENTITY_RE, '_'))}">${match}</span>`;
   });
@@ -166,7 +171,9 @@ function bordersOf(text: string): Border[] {
  * (`┐`) after a top left one (`┌`), and ends at the line with a bottom right corner (`┘`) at its right border. A line of
  * the box is fine with a border at that column, whatever follows it (a box or a line beside it). Without, the border
  * nearest to it (by at most `MAX_SHIFT` columns, and right of the left border of the box) is taken as its right border
- * drawn at the wrong column. The lines without a border near it, and those with a tab, are not checked.
+ * drawn at the wrong column. A new row of top corners starts a new box even if the previous bottom was too far from
+ * its expected column. A top beside a row of an existing box does not replace that box. The lines without a border
+ * near it, and those with a tab, are not checked.
  */
 export function boxBorderProblems(content: string): BorderProblem[] {
   const problems: BorderProblem[] = [];
@@ -181,14 +188,20 @@ export function boxBorderProblems(content: string): BorderProblem[] {
     if (text.includes('\t')) {
       return;
     }
+    if (text === '') {
+      expected = undefined;
+      return;
+    }
     const borders = bordersOf(text);
+    const last = borders.at(-1);
+    const topLeft = borders.filter((border) => TOP_LEFT.includes(border.char)).at(-1);
+    if (last && topLeft && last.index + last.char.length === text.length && TOP_RIGHT.includes(last.char) &&
+        (expected === undefined || TOP_LEFT.includes(borders[0].char))) {
+      expected = last.column;
+      left = topLeft.column;
+      return;
+    }
     if (expected === undefined) {
-      const last = borders.at(-1);
-      const topLeft = borders.filter((border) => TOP_LEFT.includes(border.char)).at(-1);
-      if (last && topLeft && last.index + last.char.length === text.length && TOP_RIGHT.includes(last.char)) {
-        expected = last.column;
-        left = topLeft.column;
-      }
       return;
     }
     const target = expected;

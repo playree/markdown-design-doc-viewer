@@ -5,6 +5,7 @@ The desktop app has its own version, apart from the extension and the command li
 ## Unreleased
 
 - In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters the width of one, so that screens and tables drawn with box-drawing characters line up, also with a Japanese font. A line of such a box whose right border is not at the column of its top right corner is warned of. Code blocks have a tighter line height. See [CHANGELOG.md](../CHANGELOG.md).
+- Code blocks laid on columns keep their alignment in a comparison, with the previous version of a changed block folded below it.
 
 ## 0.6.0
 

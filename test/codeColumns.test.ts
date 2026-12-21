@@ -39,6 +39,13 @@ describe('code columns', () => {
     expect(alignCodeColumns('e\u0301 👍🏻 😀\u200d🔥 𠮷')).toBe(`${cols(1, 'e\u0301')} ${cols(4, '👍🏻')} ${cols(4, '😀\u200d🔥')} ${cols(2, '𠮷')}`);
   });
 
+  it('scans a long ASCII word only once in a block with wide characters', () => {
+    const ascii = 'A'.repeat(100_000);
+    const start = performance.now();
+    expect(alignCodeColumns(`${ascii}\n本文\n`)).toBe(`${ascii}\n${cols(4, '本文')}\n`);
+    expect(performance.now() - start).toBeLessThan(2_000);
+  });
+
   it('lays the characters of the code blocks on columns', () => {
     expect(renderDocument(md, doc('```text', '│ 本 │', '```'))).toContain(
       `<code data-line="0" class="language-text">${box('│')} ${cols(2, '本')} ${box('│')}\n</code>`,
@@ -79,6 +86,16 @@ describe('boxBorderProblems', () => {
     // Too far from it, or at the left border: not taken as its right border.
     expect(boxBorderProblems(doc('┌──────┐', '│ 長い文字列 │', '│ a', '└──────┘'))).toEqual([]);
     expect(boxBorderProblems(doc('┌──┐', '│ a', '└──┘'))).toEqual([]);
+  });
+
+  it('starts a new box after a bottom border too far from its expected column', () => {
+    const malformed = ['┌──────┐', '│ a    │', '└────────────┘'];
+    const aligned = ['┌────────┐', '│ b      │', '└────────┘'];
+    expect(boxBorderProblems(doc(...malformed, '', ...aligned))).toEqual([]);
+    expect(boxBorderProblems(doc(...malformed, ...aligned))).toEqual([]);
+    expect(boxBorderProblems(doc(...malformed, '┌────────┐', '│ b     │', '└────────┘'))).toEqual([
+      { line: 4, column: 9, expected: 10, fix: { at: 8, remove: 0, insert: ' ' } },
+    ]);
   });
 
   it('checks only the lines in a box with a border near its right border', () => {

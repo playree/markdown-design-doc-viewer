@@ -262,6 +262,7 @@
   "Stop comparing": "比較を終了",
   "Diagram before the change": "変更前の図",
   "Wireframe before the change": "変更前のワイヤーフレーム",
+  "Code block before the change": "変更前のコードブロック",
   "Hide changes": "差分を隠す",
   "Show changes": "差分を表示",
   "New since the version of {0}": "以前（{0}）にない新しい文書",

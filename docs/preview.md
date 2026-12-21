@@ -35,7 +35,7 @@ The preview follows VS Code's color theme by default. The button in the preview'
 
 `Markdown Design Doc Viewer: Compare Design Doc with Git Revision...` lists the commits of the document and shows its differences from the one you choose in the preview, and `Markdown Design Doc Viewer: Compare Design Doc with Another File...` shows its differences from another Markdown file you choose, such as an earlier design document, one written by AI or a revised copy. Both are in the menu of the history button in the preview's title bar and in its context menu.
 
-- The blocks added, changed and deleted are marked with green, blue and red bands, the words changed are highlighted in the changed blocks, and the previous version of a changed diagram or wireframe is shown folded below it when available.
+- The blocks added, changed and deleted are marked with green, blue and red bands, and the words changed are highlighted in the changed blocks. The previous version of a changed diagram, wireframe or code block laid on columns is shown folded below it when available, keeping the figures in both versions aligned.
 - Only Markdown changes appear in the diff. Both versions use the current HTML when they reference a wireframe at the same path.
 - The bar at the bottom shows what the document is compared with (the commit, or the name of the file), goes from one change to the next, and closes the comparison.
 - The differences follow the edits of the document and of the other file, saved or not.

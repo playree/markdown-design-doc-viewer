@@ -16,7 +16,10 @@ let segmenter: ReturnType<typeof wordSegmenter> | undefined;
 const WIREFRAME = '.seqnotes-wireframe';
 const AVAILABLE_WIREFRAME = `${WIREFRAME}:not(.seqnotes-wireframe-missing)`;
 const DIAGRAMS = `.seqnotes-mermaid, ${WIREFRAME}`;
-const SKIPPED = `${DIAGRAMS}, .seqnotes-table-group-count, script, style`;
+const CODE_BLOCK = 'pre:has(> code)';
+const CODE_COLUMNS = 'pre:has(.seqnotes-cols, .seqnotes-box)';
+const DIFF_CODE = 'seqnotes-diff-code';
+const SKIPPED = `${DIAGRAMS}, .${DIFF_CODE}, .seqnotes-diff-old-diagram, .seqnotes-table-group-count, script, style`;
 /**
  * The cells hidden by the table options (src/markdown/tables.ts), shown in a plain table, and their text merged into another
  * cell, shown otherwise. Only one of them is compared at a time, so that the words are not changed twice.
@@ -42,11 +45,10 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
     if (block.matches(DIAGRAMS)) {
       const previous = before.querySelector(`.seqnotes-mermaid, ${AVAILABLE_WIREFRAME}`);
       if (previous) {
-        block.after(oldDiagram(previous, titles));
+        block.after(oldBlock(previous, titles));
       }
     } else {
-      unlayCodeColumns(block);
-      unlayCodeColumns(before);
+      preserveCodeColumns(block, before, titles);
       const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
       const beforeCells = Array.from(before.querySelector('tr')?.cells ?? []);
       for (const cell of detailCells) {
@@ -66,24 +68,56 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
 }
 
 /**
- * Takes the characters of the code blocks out of their columns (`alignCodeColumns` in src/markdown/markdownExtras.ts),
- * so that the changed words are marked as in the other blocks, not in boxes of a fixed width.
+ * Compares code blocks laid on columns as a whole. Inserting deleted words into a box drawn with text would move its
+ * borders. Keep both versions on their columns and show the previous code below the changed one, as with diagrams.
+ * Match unchanged code first, including code in a changed list item, so its layout and text are preserved.
  */
-function unlayCodeColumns(root: HTMLElement): void {
-  for (const span of Array.from(root.querySelectorAll('pre :is(.seqnotes-cols, .seqnotes-box)'))) {
-    const parent = span.parentNode!;
-    span.replaceWith(...Array.from(span.childNodes));
-    parent.normalize();
+function preserveCodeColumns(block: HTMLElement, before: HTMLElement, titles: DOMStringMap): void {
+  const current = block.matches(CODE_BLOCK) ? [block] : Array.from(block.querySelectorAll<HTMLElement>(CODE_BLOCK));
+  const previous = Array.from(before.querySelectorAll<HTMLElement>(CODE_BLOCK));
+  if (![...current, ...previous].some((code) => code.matches(CODE_COLUMNS))) {
+    return;
+  }
+
+  const changed = current.filter((code) => {
+    const same = previous.findIndex((old) => old.textContent === code.textContent);
+    if (same === -1) {
+      return true;
+    }
+    const [old] = previous.splice(same, 1);
+    if (code.matches(CODE_COLUMNS) || old.matches(CODE_COLUMNS)) {
+      code.classList.add(DIFF_CODE);
+      old.classList.add(DIFF_CODE);
+    }
+    return false;
+  });
+
+  // The remaining blocks are compared in their order within the changed block. A block that starts or stops needing
+  // columns is also compared as a whole, so the text of its other version does not enter the surrounding word diff.
+  changed.forEach((code, index) => {
+    const old = previous[index];
+    if (code.matches(CODE_COLUMNS) || old?.matches(CODE_COLUMNS)) {
+      code.classList.add(DIFF_CODE);
+      if (old) {
+        code.after(oldBlock(old, titles));
+      }
+    }
+  });
+  for (const old of previous.slice(changed.length)) {
+    if (old.matches(CODE_COLUMNS)) {
+      block.append(oldBlock(old, titles));
+    }
   }
 }
 
-/** Folds a diagram or wireframe of the revision, which is rendered with the others. */
-function oldDiagram(diagram: Element, titles: DOMStringMap): HTMLDetailsElement {
+/** Folds a diagram, wireframe or code block of the revision below the current one. */
+function oldBlock(previous: Element, titles: DOMStringMap): HTMLDetailsElement {
   const details = document.createElement('details');
   details.className = 'seqnotes-diff-old-diagram';
   const summary = document.createElement('summary');
-  summary.textContent = (diagram.matches(WIREFRAME) ? titles.seqnotesDiffOldWireframe : titles.seqnotesDiffOldDiagram) ?? '';
-  details.append(summary, diagram);
+  summary.textContent = (previous.matches(WIREFRAME) ? titles.seqnotesDiffOldWireframe :
+    previous.matches('pre') ? titles.seqnotesDiffOldCodeBlock : titles.seqnotesDiffOldDiagram) ?? '';
+  details.append(summary, previous);
   return details;
 }
 
@@ -108,11 +142,11 @@ function addOldWireframes(block: HTMLElement, before: HTMLElement, titles: DOMSt
     const sameLabel = previous.findIndex((old) => label(old) === label(wireframe));
     if (sameLabel !== -1) {
       const [old] = previous.splice(sameLabel, 1);
-      wireframe.after(oldDiagram(old, titles));
+      wireframe.after(oldBlock(old, titles));
     }
   }
   for (const old of previous) {
-    block.append(oldDiagram(old, titles));
+    block.append(oldBlock(old, titles));
   }
 }
 
