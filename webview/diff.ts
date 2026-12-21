@@ -99,15 +99,26 @@ function preserveCodeColumns(block: HTMLElement, before: HTMLElement, titles: DO
     if (code.matches(CODE_COLUMNS) || old?.matches(CODE_COLUMNS)) {
       code.classList.add(DIFF_CODE);
       if (old) {
-        code.after(oldBlock(old, titles));
+        code.after(oldBlock(withoutIds(old), titles));
       }
     }
   });
   for (const old of previous.slice(changed.length)) {
     if (old.matches(CODE_COLUMNS)) {
-      block.append(oldBlock(old, titles));
+      block.append(oldBlock(withoutIds(old), titles));
     }
   }
+}
+
+/**
+ * A code block of the revision without the ids of its elements (raw HTML in the Markdown may have some), so that the
+ * links of the document still go to the elements of the current version, not to those of the previous one shown with it.
+ */
+function withoutIds(code: HTMLElement): HTMLElement {
+  for (const element of [code, ...Array.from(code.querySelectorAll('[id]'))]) {
+    element.removeAttribute('id');
+  }
+  return code;
 }
 
 /** Folds a diagram, wireframe or code block of the revision below the current one. */

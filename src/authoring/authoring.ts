@@ -408,7 +408,7 @@ function fixesByLine(md: MarkdownIt, document: QuickFixDocument, lines: number[]
 
 /**
  * The fixes of the right borders of the boxes in the code blocks (`boxBorderProblems`) on the requested lines: to the column
- * of the top of the box, and with the first line of a block with several, all those of the block.
+ * of the top of the box, and with the first line of a block with several, all those of the block that can be fixed.
  */
 function borderFixes(lines: string[], tokens: Token[], requested: number[], t: Translate): Map<number, QuickFix[]> {
   const fixes = new Map<number, QuickFix[]>();
@@ -440,7 +440,10 @@ function borderFixes(lines: string[], tokens: Token[], requested: number[], t: T
       if (edits.size > 1 && line === first) {
         const others = [...edits.entries()].filter(([other]) => other !== line);
         lineFixes.push({
-          title: t('Align all the right borders of the code block'),
+          // The lines without a fix keep their warnings: say how many are fixed.
+          title: edits.size === borders.problems.length ?
+            t('Align all the right borders of the code block') :
+            t('Align the right borders of {0} of the {1} misaligned lines of the code block', edits.size, borders.problems.length),
           edit,
           otherEdits: others.map(([, other]) => other.edit),
           fixedLines: others.map(([other]) => other),

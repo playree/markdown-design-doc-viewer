@@ -149,4 +149,13 @@ describe('right borders of the code blocks', () => {
     expect(byLine.get(7)?.length).toBe(2);
     expect(byLine.get(8)?.map((f) => f.title)).toEqual(['Align the right border at column 8']);
   });
+
+  it('says how many lines the fix of the block aligns when some cannot be fixed', () => {
+    const partial = doc('```text', '┌──────┐', '│ 本文   │', '│ 本  │', '│ 本文本 │', '└──────┘', '```');
+    expect(collectIssues(md, partial).map((i) => i.line)).toEqual([2, 3, 4]);
+    const fixes = quickFixes(md, partial, 2);
+    expect(fixes.map((f) => f.title)).toEqual(['Align the right border at column 8', 'Align the right borders of 2 of the 3 misaligned lines of the code block']);
+    expect(fixes[1].fixedLines).toEqual([3]);
+    expect(quickFixes(md, partial, 4)).toEqual([]);
+  });
 });

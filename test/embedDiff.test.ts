@@ -95,12 +95,19 @@ describe('viewerContent', () => {
     const source = (label: string, code: string) => `- Check the account details (${label}) before saving.\n\n  \`\`\`text\n  ${code}\n  \`\`\``;
     const { diff } = viewerContent(source('current', text), env, source('previous', oldText));
     expect(diff?.stats.changed).toBe(1);
-    const codeBlock = (textContent: string, hasColumns: boolean) => ({
-      textContent,
-      matches: (selector: string) => selector === 'pre' || (selector === 'pre:has(.seqnotes-cols, .seqnotes-box)' && hasColumns),
-      classList: { add: vi.fn() },
-      after: vi.fn(),
-    });
+    const codeBlock = (textContent: string, hasColumns: boolean) => {
+      // An element with an id in raw HTML, which the previous version shown in the document must not keep.
+      const child = { removeAttribute: vi.fn() };
+      return {
+        textContent,
+        matches: (selector: string) => selector === 'pre' || (selector === 'pre:has(.seqnotes-cols, .seqnotes-box)' && hasColumns),
+        classList: { add: vi.fn() },
+        after: vi.fn(),
+        removeAttribute: vi.fn(),
+        querySelectorAll: (selector: string) => selector === '[id]' ? [child] : [],
+        child,
+      };
+    };
     const current = codeBlock(text, columns);
     const previous = codeBlock(oldText, oldColumns);
     const block = {
@@ -134,6 +141,8 @@ describe('viewerContent', () => {
         expect(summary.textContent).toBe('Code block before the change');
         expect(details.append).toHaveBeenCalledWith(summary, previous);
         expect(current.after).toHaveBeenCalledWith(details);
+        expect(previous.removeAttribute).toHaveBeenCalledWith('id');
+        expect(previous.child.removeAttribute).toHaveBeenCalledWith('id');
       }
     } finally {
       vi.unstubAllGlobals();

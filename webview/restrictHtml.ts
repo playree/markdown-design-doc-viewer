@@ -23,10 +23,11 @@ export const RESTRICTED_FORBID_ATTR = ['popover', 'popovertarget', 'popovertarge
 
 /**
  * A declaration of a `style` kept: the alignment of a table cell, the depth of a row of a table tree (src/markdown/tables.ts),
- * and the columns of the characters of a code block (`alignCodeColumns` in src/markdown/markdownExtras.ts).
+ * and the columns of the characters of a code block (`alignCodeColumns` in src/markdown/codeColumns.ts), with as many
+ * digits as the renderer writes (a word of a code block has no limit of columns).
  */
 const TEXT_ALIGN_RE = /^text-align\s*:\s*(left|center|right)$/i;
-const NUMBER_RE = /^(--seqnotes-(?:depth|cols))\s*:\s*(\d{1,5})$/;
+const NUMBER_RE = /^(--seqnotes-(?:depth|cols))\s*:\s*(\d+)$/;
 
 /** The declarations of `style` that the renderer writes, in their order, or '' without any. */
 export function restrictStyle(style: string): string {
