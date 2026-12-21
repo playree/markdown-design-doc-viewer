@@ -9,6 +9,8 @@ describe('restrictStyle', () => {
     // A tree cell of a table (src/markdown/tables.ts).
     ['text-align:center;--seqnotes-depth:2', 'text-align:center;--seqnotes-depth:2'],
     ['--seqnotes-depth:0', '--seqnotes-depth:0'],
+    // The non-ASCII characters of a code block (src/markdown/markdownExtras.ts).
+    ['--seqnotes-cols:12', '--seqnotes-cols:12'],
   ])('keeps the declarations of the renderer: %s', (style, expected) => {
     expect(restrictStyle(style)).toBe(expected);
   });
@@ -22,6 +24,7 @@ describe('restrictStyle', () => {
     ['text-align:left /* ; */', ''],
     ['--seqnotes-depth:1;--seqnotes-split:90%', '--seqnotes-depth:1'],
     ['--seqnotes-depth:calc(1e9)', ''],
+    ['--seqnotes-cols:-1', ''],
     ['background:url(https://example.com/a.png)', ''],
     ['', ''],
   ])('removes the others: %s', (style, expected) => {

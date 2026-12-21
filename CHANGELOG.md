@@ -2,6 +2,10 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters (box-drawing characters, `…`, `◆` and the like) the width of one, so that screens and tables drawn with box-drawing characters (or `|` and `-`) line up whatever font draws them. The copied text is unchanged.
+
 ## 1.7.0
 
 - The extension is also published on [Open VSX](https://open-vsx.org/extension/playree/markdown-design-doc-viewer), to install it in Cursor, Windsurf, VSCodium and other editors based on VS Code.

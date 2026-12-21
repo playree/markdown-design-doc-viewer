@@ -17,7 +17,7 @@ The preview follows the editor's scroll position and cursor (an arrow or node is
 ## Markdown of design documents
 
 - YAML front matter is shown as a table of the document's metadata (title, version, status...), or as a header with `type: design_doc` (see [Design document header](../README.md#design-document-header)).
-- Code blocks are syntax highlighted, and GitHub alerts (`> [!NOTE]`), task lists (`- [ ]`) and footnotes (`[^1]`, whose note pops up when hovering the reference) are rendered.
+- Code blocks are syntax highlighted. In a code block with Japanese (or other wide) characters, each of them takes the width of two other characters and the other non-ASCII characters (box-drawing characters, `…` and the like) the width of one, so that screens and tables drawn with box-drawing characters line up whatever font draws them. GitHub alerts (`> [!NOTE]`), task lists (`- [ ]`) and footnotes (`[^1]`, whose note pops up when hovering the reference) are rendered.
 - **Sticky table headers**: when scrolling through a long table, its header row stays at the top of the preview, so you can always see which column is which. It works in exported HTML too, and can be turned off with `mdDesignDoc.stickyTableHeader`.
 
 ## Table of contents, find and zoom

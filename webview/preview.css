@@ -161,6 +161,13 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   overflow: auto;
 }
 :where(.seqnotes-viewer) pre code { background: none; padding: 0; }
+/* The non-ASCII characters of a code block laid on columns (alignCodeColumns): spread over two for each wide character, whatever font draws them. */
+:where(.seqnotes-viewer) pre .seqnotes-cols {
+  display: inline-block;
+  width: calc(var(--seqnotes-cols, 1) * 1ch);
+  text-align: justify;
+  text-align-last: justify;
+}
 
 :where(.seqnotes-viewer) blockquote {
   margin: 0 0 1em;

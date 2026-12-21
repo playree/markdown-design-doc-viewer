@@ -45,6 +45,8 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
         block.after(oldDiagram(previous, titles));
       }
     } else {
+      unlayCodeColumns(block);
+      unlayCodeColumns(before);
       const detailCells = block.querySelectorAll<HTMLTableCellElement>(`:scope > ${DETAIL_CELL}`);
       const beforeCells = Array.from(before.querySelector('tr')?.cells ?? []);
       for (const cell of detailCells) {
@@ -60,6 +62,18 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
       markWords(block, before, `${skipped}, ${HIDDEN}`);
       addOldWireframes(block, before, titles);
     }
+  }
+}
+
+/**
+ * Takes the characters of the code blocks out of their columns (`alignCodeColumns` in src/markdown/markdownExtras.ts),
+ * so that the changed words are marked as in the other blocks, not in boxes of a fixed width.
+ */
+function unlayCodeColumns(root: HTMLElement): void {
+  for (const span of Array.from(root.querySelectorAll('pre .seqnotes-cols'))) {
+    const parent = span.parentNode!;
+    span.replaceWith(...Array.from(span.childNodes));
+    parent.normalize();
   }
 }
 

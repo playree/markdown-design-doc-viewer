@@ -21,9 +21,12 @@ export const RESTRICTED_FORBID_TAGS = ['style', 'link', 'meta', 'base', 'form', 
  */
 export const RESTRICTED_FORBID_ATTR = ['popover', 'popovertarget', 'popovertargetaction', 'autofocus', 'tabindex', 'for', 'usemap', 'form', 'name'];
 
-/** A declaration of a `style` kept: the alignment of a table cell, and the depth of a row of a table tree (src/markdown/tables.ts). */
+/**
+ * A declaration of a `style` kept: the alignment of a table cell, the depth of a row of a table tree (src/markdown/tables.ts),
+ * and the columns of the characters of a code block (`alignCodeColumns` in src/markdown/markdownExtras.ts).
+ */
 const TEXT_ALIGN_RE = /^text-align\s*:\s*(left|center|right)$/i;
-const DEPTH_RE = /^--seqnotes-depth\s*:\s*(\d{1,3})$/;
+const NUMBER_RE = /^(--seqnotes-(?:depth|cols))\s*:\s*(\d{1,5})$/;
 
 /** The declarations of `style` that the renderer writes, in their order, or '' without any. */
 export function restrictStyle(style: string): string {
@@ -31,11 +34,11 @@ export function restrictStyle(style: string): string {
   for (const declaration of style.split(';')) {
     const text = declaration.trim();
     const align = TEXT_ALIGN_RE.exec(text);
-    const depth = DEPTH_RE.exec(text);
+    const number = NUMBER_RE.exec(text);
     if (align) {
       kept.push(`text-align:${align[1].toLowerCase()}`);
-    } else if (depth) {
-      kept.push(`--seqnotes-depth:${depth[1]}`);
+    } else if (number) {
+      kept.push(`${number[1]}:${number[2]}`);
     }
   }
   return kept.join(';');
