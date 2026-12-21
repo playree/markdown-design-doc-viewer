@@ -5,6 +5,7 @@ import { columnBoundaries, findDetailRanges } from '../markdown/detail';
 import { headingText, linkDiagrams, numberMismatches } from '../markdown/linker';
 import { normalizeLabel } from '../diagrams/sequence';
 import { tableWarnings } from '../markdown/tables';
+import { codeBlockWarnings } from '../markdown/codeColumns';
 import { traceabilityOf } from '../markdown/traceability';
 import type { WireframeFiles } from '../markdown/wireframe';
 import { checkRules } from '../rules/check';
@@ -50,7 +51,7 @@ export interface DocumentChecks extends RenderChecks {
 export function checkDocument(tokens: Token[], t: Translate = formatMessage, rules?: RulesConfig): DocumentChecks {
   const { diagrams, warnings } = linkDiagrams(tokens, t);
   const details = findDetailRanges(tokens, columnBoundaries(diagrams), t);
-  const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
+  const issues: Issue[] = [...warnings, ...tableWarnings(tokens), ...codeBlockWarnings(tokens), ...details.warnings].map((w) => ({ line: w.line, message: w.message, severity: 'warning' }));
 
   for (const diagram of diagrams.filter((d) => d.paired)) {
     const wording = diagramWording(diagram.kind, t);

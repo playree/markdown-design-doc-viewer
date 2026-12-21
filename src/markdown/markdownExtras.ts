@@ -1,10 +1,12 @@
 /**
  * markdown-it plugins for Markdown found in design documents that markdown-it does not handle
- * by itself: YAML front matter, GitHub alerts and task lists, plus code highlighting and the columns of code blocks.
+ * by itself: YAML front matter, GitHub alerts and task lists, plus code highlighting and the columns of code blocks
+ * (codeColumns.ts).
  */
 import hljs from 'highlight.js/lib/common';
 import type { MarkdownIt, StateBlock, StateCore, Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { codeColumns } from './codeColumns';
 import type { RenderEnv } from './render';
 
 /** `highlight` option of markdown-it. An empty string makes markdown-it escape the code itself. */
@@ -16,83 +18,6 @@ export function highlight(code: string, lang: string): string {
     return hljs.highlight(code, { language: lang, ignoreIllegals: true }).value;
   } catch {
     return '';
-  }
-}
-
-/** The main ranges of the wide and fullwidth characters (East Asian Width W and F), sorted. */
-const WIDE_RANGES: readonly [number, number][] = [
-  [0x1100, 0x115f], // Hangul Jamo
-  [0x2e80, 0x303e], // CJK radicals, punctuation
-  [0x3041, 0x33ff], // Kana, CJK symbols
-  [0x3400, 0x4dbf], // CJK Extension A
-  [0x4e00, 0x9fff], // CJK Unified Ideographs
-  [0xa000, 0xa4cf], // Yi
-  [0xac00, 0xd7a3], // Hangul syllables
-  [0xf900, 0xfaff], // CJK Compatibility Ideographs
-  [0xfe30, 0xfe4f], // CJK Compatibility Forms
-  [0xff00, 0xff60], // Fullwidth forms
-  [0xffe0, 0xffe6],
-  [0x1f200, 0x1f2ff], // Enclosed ideographs (the emoji are told by Emoji_Presentation)
-  [0x20000, 0x3fffd], // CJK Extensions B and later
-];
-
-const EMOJI_RE = /^\p{Emoji_Presentation}$/u;
-const ZERO_WIDTH_RE = /^[\p{M}\p{Cf}]$/u;
-
-/** Whether the character takes two columns in a terminal (East Asian Width W or F, approximately). */
-export function isWideChar(char: string): boolean {
-  const codePoint = char.codePointAt(0)!;
-  return WIDE_RANGES.some(([from, to]) => codePoint >= from && codePoint <= to) || EMOJI_RE.test(char);
-}
-
-/** The columns that the character takes in a terminal: none for a combining mark or a format character (ZWJ). */
-const columnsOf = (char: string): number => (ZERO_WIDTH_RE.test(char) ? 0 : isWideChar(char) ? 2 : 1);
-
-const hasWideChar = (text: string): boolean => {
-  for (const char of text) {
-    if (isWideChar(char)) {
-      return true;
-    }
-  }
-  return false;
-};
-
-// A tag (left as it is: its attributes may hold the non-ASCII name of a language), or the non-ASCII characters between
-// ASCII ones, but for the combining marks after an ASCII character.
-const CODE_RUN_RE = /(<[^>]*>)|([^\x00-\x7f\p{M}\p{Cf}][^\x00-\x7f]*)/gu;
-
-/**
- * Lays the characters of a code block on the columns of a terminal, so that the lines drawn with box-drawing characters
- * (or `|` and `-`) around Japanese text line up whatever font draws the Japanese: when the block has a wide character,
- * wraps each run of non-ASCII characters of its text in a span as wide as the columns they take, two for a wide character
- * and one for the others (`--seqnotes-cols`, webview/preview.css). The characters of a run are spread over it, and the
- * words are not split, so that they can still be found in the page. `html` is the HTML of the block (escaped or
- * highlighted). The copied text is unchanged.
- */
-export function alignCodeColumns(html: string): string {
-  if (!hasWideChar(html)) {
-    return html;
-  }
-  return html.replace(CODE_RUN_RE, (match, tag: string | undefined) => {
-    if (tag !== undefined) {
-      return match;
-    }
-    let columns = 0;
-    for (const char of match) {
-      columns += columnsOf(char);
-    }
-    return `<span class="seqnotes-cols" style="--seqnotes-cols:${columns}">${match}</span>`;
-  });
-}
-
-/** Lays the characters of the code blocks (fenced or indented) on columns (`alignCodeColumns`). */
-function codeColumns(md: MarkdownIt): void {
-  for (const type of ['fence', 'code_block']) {
-    const render = md.renderer.rules[type]!;
-    md.renderer.rules[type] = (tokens, idx, options, env, self) => {
-      const html = render(tokens, idx, options, env, self);
-      return hasWideChar(tokens[idx].content) ? alignCodeColumns(html) : html;
-    };
   }
 }
 

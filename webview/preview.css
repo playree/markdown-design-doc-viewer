@@ -157,6 +157,8 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :where(.seqnotes-viewer) pre {
   background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
   padding: 12px 16px;
+  /* Tighter than the text, so that the lines drawn with box-drawing characters are less broken between the lines. */
+  line-height: 1.45;
   border-radius: 4px;
   overflow: auto;
 }
