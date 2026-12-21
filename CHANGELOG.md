@@ -4,7 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
-- In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters (box-drawing characters, `…`, `◆` and the like) the width of one, so that screens and tables drawn with box-drawing characters (or `|` and `-`) line up whatever font draws them. The copied text is unchanged.
+- In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters (box-drawing characters, `…`, `◆` and the like) the width of one, so that screens and tables drawn with box-drawing characters (or `|` and `-`) line up whatever font draws them. In code blocks with box-drawing characters, these are also centered on one column and cut where the font draws them wider (Japanese fonts draw them two columns wide), so that the lines of the boxes still meet. The copied text is unchanged.
 - A line of a box drawn with box-drawing characters in a code block whose right border is not at the column of the top right corner of the box (counting two columns for a wide character and one for the others) is warned of in the preview, the Problems panel and on the command line (`--strict` fails), with quick fixes that align it, or all those of the code block. See [examples/box-drawing.ja.md](examples/box-drawing.ja.md).
 - Code blocks have a tighter line height (1.45), so that the lines drawn with box-drawing characters are less broken.
 

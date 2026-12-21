@@ -170,6 +170,13 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   text-align: justify;
   text-align-last: justify;
 }
+/* A box-drawing character on one column: centered, and cut where a font draws it wider (two columns in Japanese fonts). */
+:where(.seqnotes-viewer) pre .seqnotes-box {
+  display: inline-flex;
+  justify-content: center;
+  width: 1ch;
+  clip-path: inset(-1em 0);
+}
 
 :where(.seqnotes-viewer) blockquote {
   margin: 0 0 1em;

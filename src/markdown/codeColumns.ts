@@ -61,23 +61,34 @@ const CODE_RUN_RE = /(<[^>]*>)|([\u2500-\u257f]+)|([^ \t\r\n<\u2500-\u257f]*[^\x
 /** An entity of the escaped code, which shows one character. */
 const ENTITY_RE = /&(?:#\d+|#x[\da-f]+|[a-z]+);/gi;
 
+const BOX_DRAWING_RE = /[\u2500-\u257f]/;
+
+/** Whether the characters of a code block are laid on columns: when it has a wide or a box-drawing character. */
+const needsColumns = (text: string): boolean => BOX_DRAWING_RE.test(text) || hasWideChar(text);
+
 /**
  * Lays the characters of a code block on the columns of a terminal, so that the lines drawn with box-drawing characters
- * (or `|` and `-`) around Japanese text line up whatever font draws the Japanese: when the block has a wide character,
- * wraps each word with a non-ASCII character, and each run of box-drawing characters, in a span as wide as the columns
- * they take, two for a wide character and one for the others (`--seqnotes-cols`, webview/preview.css). The characters of
- * a span are spread over it. Its words are not split, so that they can still be found in the page (but not across the
- * spaces next to them). `html` is the HTML of the block (escaped or highlighted). The copied text is unchanged.
+ * (or `|` and `-`) around Japanese text line up whatever font draws them: when the block has a wide or a box-drawing
+ * character, wraps each word with a non-ASCII character in a span as wide as the columns it takes, two for a wide
+ * character and one for the others (`--seqnotes-cols`, webview/preview.css), over which its characters are spread, and
+ * each box-drawing character in a span of one column, which centers it and cuts what overflows: a Japanese font draws
+ * them two columns wide, and their lines still meet. The words are not split, so that they can still be found in the page
+ * (but not across the spaces next to them). `html` is the HTML of the block (escaped or highlighted). The copied text is
+ * unchanged.
  */
 export function alignCodeColumns(html: string): string {
-  if (!hasWideChar(html)) {
+  if (!needsColumns(html)) {
     return html;
   }
-  return html.replace(CODE_RUN_RE, (match, tag: string | undefined) =>
-    tag !== undefined
-      ? match
-      : `<span class="seqnotes-cols" style="--seqnotes-cols:${textColumns(match.replace(ENTITY_RE, '_'))}">${match}</span>`,
-  );
+  return html.replace(CODE_RUN_RE, (match, tag: string | undefined, box: string | undefined) => {
+    if (tag !== undefined) {
+      return match;
+    }
+    if (box !== undefined) {
+      return Array.from(box, (char) => `<span class="seqnotes-box">${char}</span>`).join('');
+    }
+    return `<span class="seqnotes-cols" style="--seqnotes-cols:${textColumns(match.replace(ENTITY_RE, '_'))}">${match}</span>`;
+  });
 }
 
 const TOP_RIGHT = '┐┓╗╖╕╮';
@@ -230,7 +241,7 @@ export function codeColumns(md: MarkdownIt): void {
     const render = md.renderer.rules[type]!;
     md.renderer.rules[type] = (tokens, idx, options, env, self) => {
       const html = render(tokens, idx, options, env, self);
-      return isCodeBlock(tokens[idx]) && hasWideChar(tokens[idx].content) ? alignCodeColumns(html) : html;
+      return isCodeBlock(tokens[idx]) && needsColumns(tokens[idx].content) ? alignCodeColumns(html) : html;
     };
   }
   md.core.ruler.push('seqnotes_code_borders', (state: StateCore) => {

@@ -70,7 +70,7 @@ export function markChanges(content: HTMLElement, diff: DiffView, sanitize: (htm
  * so that the changed words are marked as in the other blocks, not in boxes of a fixed width.
  */
 function unlayCodeColumns(root: HTMLElement): void {
-  for (const span of Array.from(root.querySelectorAll('pre .seqnotes-cols'))) {
+  for (const span of Array.from(root.querySelectorAll('pre :is(.seqnotes-cols, .seqnotes-box)'))) {
     const parent = span.parentNode!;
     span.replaceWith(...Array.from(span.childNodes));
     parent.normalize();

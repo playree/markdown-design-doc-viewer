@@ -10,21 +10,24 @@ const doc = (...lines: string[]): string => lines.join('\n');
 
 describe('code columns', () => {
   const cols = (n: number, text: string): string => `<span class="seqnotes-cols" style="--seqnotes-cols:${n}">${text}</span>`;
+  const box = (text: string): string => Array.from(text, (c) => `<span class="seqnotes-box">${c}</span>`).join('');
 
   it('tells the wide characters', () => {
     expect(['あ', 'ア', '漢', '、', '・', 'Ａ', '가', '😀', '✅', '🈁', '𠮷'].every((c) => isWideChar(c))).toBe(true);
     expect(['a', 'ｱ', '─', '│', '…', '◆', '·', 'é', '☑', '⟳'].some((c) => isWideChar(c))).toBe(false);
   });
 
-  it('leaves the code without a wide character as it is', () => {
-    expect(alignCodeColumns('┌──┐\n│ é│\n')).toBe('┌──┐\n│ é│\n');
+  it('leaves the code without a wide or a box-drawing character as it is', () => {
+    expect(alignCodeColumns('+--+\n| é|\n')).toBe('+--+\n| é|\n');
   });
 
-  it('lays each word with a non-ASCII character, and each run of box-drawing characters, on its columns', () => {
-    expect(alignCodeColumns('│ 本文 …│')).toBe(`${cols(1, '│')} ${cols(4, '本文')} ${cols(1, '…')}${cols(1, '│')}`);
+  it('lays each word with a non-ASCII character, and each box-drawing character, on its columns', () => {
+    expect(alignCodeColumns('│ 本文 …│')).toBe(`${box('│')} ${cols(4, '本文')} ${cols(1, '…')}${box('│')}`);
     expect(alignCodeColumns('MCP Apps でチケット・ボードを… 1,200本 ├──┤')).toBe(
-      `MCP Apps ${cols(21, 'でチケット・ボードを…')} ${cols(7, '1,200本')} ${cols(4, '├──┤')}`,
+      `MCP Apps ${cols(21, 'でチケット・ボードを…')} ${cols(7, '1,200本')} ${box('├──┤')}`,
     );
+    // Without a wide character, in a Japanese font.
+    expect(alignCodeColumns('┌─┐ é')).toBe(`${box('┌─┐')} ${cols(1, 'é')}`);
     // The ideographic space is wide: in a word.
     expect(alignCodeColumns('本\u3000文')).toBe(cols(6, '本\u3000文'));
   });
@@ -38,15 +41,15 @@ describe('code columns', () => {
 
   it('lays the characters of the code blocks on columns', () => {
     expect(renderDocument(md, doc('```text', '│ 本 │', '```'))).toContain(
-      `<code data-line="0" class="language-text">${cols(1, '│')} ${cols(2, '本')} ${cols(1, '│')}\n</code>`,
+      `<code data-line="0" class="language-text">${box('│')} ${cols(2, '本')} ${box('│')}\n</code>`,
     );
-    expect(renderDocument(md, doc('    │ 本 │'))).toContain(`${cols(2, '本')} ${cols(1, '│')}`);
+    expect(renderDocument(md, doc('    │ 本 │'))).toContain(`${cols(2, '本')} ${box('│')}`);
     expect(renderDocument(md, doc('```js', "const s = '本文'; // 注", '```'))).toContain(`<span class="hljs-string">${cols(6, '&#x27;本文&#x27;')}</span>`);
   });
 
   it('leaves the other blocks as they are', () => {
-    expect(renderDocument(md, doc('```text', '│ é │', '```'))).toContain('<code data-line="0" class="language-text">│ é │\n</code>');
-    expect(renderDocument(md, doc('```mermaid', 'flowchart LR', '  A[本] --> B', '```'))).not.toContain('seqnotes-cols');
+    expect(renderDocument(md, doc('```text', '| é |', '```'))).toContain('<code data-line="0" class="language-text">| é |\n</code>');
+    expect(renderDocument(md, doc('```mermaid', 'flowchart LR', '  A[本] --> B["┌┐"]', '```'))).not.toMatch(/seqnotes-(cols|box)/);
     expect(renderDocument(md, doc('本 `本` …'))).not.toContain('seqnotes-cols');
   });
 });
