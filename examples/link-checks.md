@@ -81,3 +81,12 @@ sequenceDiagram
     %% @ref Health check
     A->>B: Not paired
 ```
+
+The right border of a box drawn with box-drawing characters must be at the column of its top right corner, counting two columns for a wide character (such as Japanese) and one for the others. The second line of this box ends one column too far, and the Problems panel reports it with a quick fix that aligns it:
+
+```text
+┌──────────────────┐
+│ Login            │
+│ ログイン画面      │
+└──────────────────┘
+```

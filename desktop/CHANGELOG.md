@@ -2,6 +2,11 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
+## Unreleased
+
+- In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters the width of one, so that screens and tables drawn with box-drawing characters line up, also with a Japanese font. A line of such a box whose right border is not at the column of its top right corner is warned of. Code blocks have a tighter line height. See [CHANGELOG.md](../CHANGELOG.md).
+- Code blocks laid on columns keep their alignment in a comparison, with the previous version of a changed block folded below it.
+
 ## 0.6.0
 
 - Updated Mermaid to 13.0.0, a rewrite of Mermaid. The diagrams look different: **Diagram Look** chooses a theme of Mermaid, as Mermaid 13 has no `look` any more: `neo`, the default, draws with Mermaid's new default theme (rounder shapes with shadows, and a color for each participant of a sequence diagram), and `classic` with the colors and flat shapes of Mermaid 12. Labels are drawn as SVG text with support for `<br/>`, `<b>`, `<i>` and links (`<a href="…">`). Unsupported HTML tags and math labels (`$$...$$`) are shown as text. Font Awesome icons (`fa:fa-car`), `config: look:` and `config: themeCSS:` in the front matter of a diagram no longer work. The names of participants (`alias`) and the titles of diagrams are read as Mermaid 13 draws them: an `alias` that is not a string is ignored. See [CHANGELOG.md](../CHANGELOG.md).

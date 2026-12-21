@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { alignCodeColumns } from '../src/markdown/codeColumns';
 import { allowedControl, RESTRICTED_FORBID_ATTR, RESTRICTED_FORBID_TAGS, restrictClass, restrictHrefRef, restrictId, restrictIdList, restrictStyle, restrictUrlRefs } from '../webview/restrictHtml';
 
 describe('restrictStyle', () => {
@@ -9,8 +10,16 @@ describe('restrictStyle', () => {
     // A tree cell of a table (src/markdown/tables.ts).
     ['text-align:center;--seqnotes-depth:2', 'text-align:center;--seqnotes-depth:2'],
     ['--seqnotes-depth:0', '--seqnotes-depth:0'],
+    // The non-ASCII characters of a code block (src/markdown/codeColumns.ts).
+    ['--seqnotes-cols:12', '--seqnotes-cols:12'],
   ])('keeps the declarations of the renderer: %s', (style, expected) => {
     expect(restrictStyle(style)).toBe(expected);
+  });
+
+  it.each([49_999, 50_000])('keeps the columns of a long word of a code block: %i wide characters', (length) => {
+    const style = /style="([^"]*)"/.exec(alignCodeColumns('本'.repeat(length)))![1];
+    expect(style).toBe(`--seqnotes-cols:${length * 2}`);
+    expect(restrictStyle(style)).toBe(style);
   });
 
   it.each([
@@ -22,6 +31,7 @@ describe('restrictStyle', () => {
     ['text-align:left /* ; */', ''],
     ['--seqnotes-depth:1;--seqnotes-split:90%', '--seqnotes-depth:1'],
     ['--seqnotes-depth:calc(1e9)', ''],
+    ['--seqnotes-cols:-1', ''],
     ['background:url(https://example.com/a.png)', ''],
     ['', ''],
   ])('removes the others: %s', (style, expected) => {

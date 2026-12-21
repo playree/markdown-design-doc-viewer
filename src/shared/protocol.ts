@@ -116,6 +116,7 @@ export const WEBVIEW_TITLES: Record<string, string> = {
   'diff-show-title': 'Show changes',
   'diff-old-diagram': 'Diagram before the change',
   'diff-old-wireframe': 'Wireframe before the change',
+  'diff-old-code-block': 'Code block before the change',
   'details-show-title': 'Show details',
   'details-hide-title': 'Hide details',
 };

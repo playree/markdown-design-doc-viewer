@@ -2,6 +2,7 @@ import type { MarkdownIt, Token } from 'markdown-it';
 import { diagramWording } from '../diagrams/diagramWording';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { canPlaceDetailMarker } from '../markdown/detail';
+import { codeBlockBorders } from '../markdown/codeColumns';
 import { diagramKind, groupOf, linkDiagrams, numberMismatches, type DiagramInfo, type LinkedMessage, type MermaidKind, type OverviewHeading } from '../markdown/linker';
 import { autonumberStartRange, normalizeLabel, stripStepNumber } from '../diagrams/sequence';
 import { fragmentLinksOf, linkEditsFor, type FragmentLinks } from './fragmentLinks';
@@ -377,6 +378,7 @@ function fixesByLine(md: MarkdownIt, document: QuickFixDocument, lines: number[]
   const firstRemoval = removals.size > 1 ? lines.find((line) => removals.has(line)) : undefined;
   const removeAllLinks = firstRemoval !== undefined ? linkEdits([...removals.values()]) : undefined;
   const starts = new Map(diagrams.filter((d) => d.numbers?.expected !== undefined).map((d) => [d.numbers!.start!.line, d] as const));
+  const borders = borderFixes(sourceLines, tokens, lines, t);
   return new Map(
     lines.map((line) => {
       const fixes = fixesAt(sourceLines, tokens, diagrams, line, t);
@@ -399,9 +401,58 @@ function fixesByLine(md: MarkdownIt, document: QuickFixDocument, lines: number[]
       }
       const start = starts.get(line);
       const renumber = start && continueNumbersFix(sourceLines, start, t);
-      return [line, [...fixes, ...(remove ? [remove] : []), ...(removeAll ? [removeAll] : []), ...(renumber ? [renumber] : [])]];
+      return [line, [...fixes, ...(borders.get(line) ?? []), ...(remove ? [remove] : []), ...(removeAll ? [removeAll] : []), ...(renumber ? [renumber] : [])]];
     }),
   );
+}
+
+/**
+ * The fixes of the right borders of the boxes in the code blocks (`boxBorderProblems`) on the requested lines: to the column
+ * of the top of the box, and with the first line of a block with several, all those of the block that can be fixed.
+ */
+function borderFixes(lines: string[], tokens: Token[], requested: number[], t: Translate): Map<number, QuickFix[]> {
+  const fixes = new Map<number, QuickFix[]>();
+  const wanted = new Set(requested);
+  for (const token of tokens) {
+    const borders = codeBlockBorders(token);
+    if (!borders || !borders.problems.some((p) => wanted.has(borders.start + p.line))) {
+      continue;
+    }
+    const code = token.content.split('\n');
+    const edits = new Map<number, { edit: TextEdit; expected: number }>();
+    for (const { line: index, expected, fix } of borders.problems) {
+      const line = borders.start + index;
+      const text = code[index].trimEnd();
+      const source = lines[line]?.trimEnd();
+      // The code is the end of its line, after the indentation of a list or the `>` of a quote.
+      if (!fix || source === undefined || !source.endsWith(text)) {
+        continue;
+      }
+      const at = source.length - text.length + fix.at;
+      edits.set(line, { edit: { start: { line, character: at }, end: { line, character: at + fix.remove }, text: fix.insert }, expected });
+    }
+    const first = requested.find((line) => edits.has(line));
+    for (const [line, { edit, expected }] of edits) {
+      if (!wanted.has(line)) {
+        continue;
+      }
+      const lineFixes: QuickFix[] = [{ title: t('Align the right border at column {0}', expected), edit }];
+      if (edits.size > 1 && line === first) {
+        const others = [...edits.entries()].filter(([other]) => other !== line);
+        lineFixes.push({
+          // The lines without a fix keep their warnings: say how many are fixed.
+          title: edits.size === borders.problems.length ?
+            t('Align all the right borders of the code block') :
+            t('Align the right borders of {0} of the {1} misaligned lines of the code block', edits.size, borders.problems.length),
+          edit,
+          otherEdits: others.map(([, other]) => other.edit),
+          fixedLines: others.map(([other]) => other),
+        });
+      }
+      fixes.set(line, lineFixes);
+    }
+  }
+  return fixes;
 }
 
 /** false when a `%% @ref` written above the line would go to another arrow or node on it. */

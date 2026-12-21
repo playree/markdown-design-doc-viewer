@@ -11,6 +11,7 @@ import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
 import { localLink } from '../shared/documentLinks';
 import { detailCells, tableOptions, tableWarnings } from './tables';
+import { codeBlockWarnings } from './codeColumns';
 import { traceability, traceabilityOf } from './traceability';
 import type { TraceSourceFiles } from './traceSources';
 import { checkRules } from '../rules/check';
@@ -433,7 +434,7 @@ export function renderChecks(tokens: Token[], env: RenderEnv): RenderChecks {
   const ruleWarnings = checkRules(tokens, env.rules, t, details.ranges)
     .filter((issue) => issue.severity === 'warning')
     .map((issue) => ({ line: issue.line, message: `${issue.message} [${issue.rule}]` }));
-  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...details.warnings, ...traceWarnings, ...ruleWarnings].sort((a, b) => a.line - b.line);
+  const warnings = [...linkWarnings, ...tableWarnings(tokens), ...codeBlockWarnings(tokens), ...details.warnings, ...traceWarnings, ...ruleWarnings].sort((a, b) => a.line - b.line);
   return { diagrams, details, warnings };
 }
 

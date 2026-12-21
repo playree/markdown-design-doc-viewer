@@ -157,10 +157,26 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :where(.seqnotes-viewer) pre {
   background: var(--vscode-textCodeBlock-background, rgba(128, 128, 128, 0.15));
   padding: 12px 16px;
+  /* Tighter than the text, so that the lines drawn with box-drawing characters are less broken between the lines. */
+  line-height: 1.45;
   border-radius: 4px;
   overflow: auto;
 }
 :where(.seqnotes-viewer) pre code { background: none; padding: 0; }
+/* The non-ASCII characters of a code block laid on columns (alignCodeColumns): spread over two for each wide character, whatever font draws them. */
+:where(.seqnotes-viewer) pre .seqnotes-cols {
+  display: inline-block;
+  width: calc(var(--seqnotes-cols, 1) * 1ch);
+  text-align: justify;
+  text-align-last: justify;
+}
+/* A box-drawing character on one column: centered, and cut where a font draws it wider (two columns in Japanese fonts). */
+:where(.seqnotes-viewer) pre .seqnotes-box {
+  display: inline-flex;
+  justify-content: center;
+  width: 1ch;
+  clip-path: inset(-1em 0);
+}
 
 :where(.seqnotes-viewer) blockquote {
   margin: 0 0 1em;

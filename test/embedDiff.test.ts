@@ -85,4 +85,67 @@ describe('viewerContent', () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it.each([
+    { oldText: '│ 本文 │', text: '│ 本文 │', oldColumns: true, columns: true },
+    { oldText: '│ 旧版 │', text: '│ 新版 │', oldColumns: true, columns: true },
+    { oldText: '| text |', text: '│ 本文 │', oldColumns: false, columns: true },
+    { oldText: '│ 本文 │', text: '| text |', oldColumns: true, columns: false },
+  ])('keeps column code in a changed list item: $oldText → $text', ({ oldText, text, oldColumns, columns }) => {
+    const source = (label: string, code: string) => `- Check the account details (${label}) before saving.\n\n  \`\`\`text\n  ${code}\n  \`\`\``;
+    const { diff } = viewerContent(source('current', text), env, source('previous', oldText));
+    expect(diff?.stats.changed).toBe(1);
+    const codeBlock = (textContent: string, hasColumns: boolean) => {
+      // An element with an id in raw HTML, which the previous version shown in the document must not keep.
+      const child = { removeAttribute: vi.fn() };
+      return {
+        textContent,
+        matches: (selector: string) => selector === 'pre' || (selector === 'pre:has(.seqnotes-cols, .seqnotes-box)' && hasColumns),
+        classList: { add: vi.fn() },
+        after: vi.fn(),
+        removeAttribute: vi.fn(),
+        querySelectorAll: (selector: string) => selector === '[id]' ? [child] : [],
+        child,
+      };
+    };
+    const current = codeBlock(text, columns);
+    const previous = codeBlock(oldText, oldColumns);
+    const block = {
+      dataset: { seqnotesDiffOld: '0' },
+      matches: () => false,
+      querySelectorAll: (selector: string) => selector === 'pre:has(> code)' ? [current] : [],
+      querySelector: () => null,
+    };
+    const content = { querySelectorAll: () => [block] } as unknown as HTMLElement;
+    const before = {
+      append: vi.fn(),
+      querySelectorAll: (selector: string) => selector === 'pre:has(> code)' ? [previous] : [],
+      querySelector: () => null,
+    };
+    const details = { className: '', append: vi.fn() };
+    const summary = { textContent: '' };
+    const elements: Record<string, object> = { div: before, details, summary };
+    vi.stubGlobal('document', {
+      createElement: (tag: string) => elements[tag],
+      createTreeWalker: () => ({ nextNode: () => null }),
+    });
+    vi.stubGlobal('NodeFilter', { SHOW_TEXT: 4 });
+    try {
+      markChanges(content, diff!, () => ({}) as DocumentFragment, { seqnotesDiffOldCodeBlock: 'Code block before the change' });
+      expect(current.classList.add).toHaveBeenCalledWith('seqnotes-diff-code');
+      if (oldText === text) {
+        expect(previous.classList.add).toHaveBeenCalledWith('seqnotes-diff-code');
+        expect(current.after).not.toHaveBeenCalled();
+      } else {
+        expect(details.className).toBe('seqnotes-diff-old-diagram');
+        expect(summary.textContent).toBe('Code block before the change');
+        expect(details.append).toHaveBeenCalledWith(summary, previous);
+        expect(current.after).toHaveBeenCalledWith(details);
+        expect(previous.removeAttribute).toHaveBeenCalledWith('id');
+        expect(previous.child.removeAttribute).toHaveBeenCalledWith('id');
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
 });

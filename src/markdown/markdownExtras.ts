@@ -1,10 +1,12 @@
 /**
  * markdown-it plugins for Markdown found in design documents that markdown-it does not handle
- * by itself: YAML front matter, GitHub alerts and task lists, plus code highlighting.
+ * by itself: YAML front matter, GitHub alerts and task lists, plus code highlighting and the columns of code blocks
+ * (codeColumns.ts).
  */
 import hljs from 'highlight.js/lib/common';
 import type { MarkdownIt, StateBlock, StateCore, Token } from 'markdown-it';
 import { formatMessage, type Translate } from '../shared/l10n';
+import { codeColumns } from './codeColumns';
 import type { RenderEnv } from './render';
 
 /** `highlight` option of markdown-it. An empty string makes markdown-it escape the code itself. */
@@ -360,5 +362,5 @@ function taskLists(md: MarkdownIt): void {
 
 export function markdownExtras(md: MarkdownIt): void {
   md.set({ highlight });
-  md.use(frontMatter).use(githubAlerts).use(taskLists);
+  md.use(frontMatter).use(githubAlerts).use(taskLists).use(codeColumns);
 }
