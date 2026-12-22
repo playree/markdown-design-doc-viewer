@@ -1396,7 +1396,7 @@ async fn git_pull(window: Window, windows: State<'_, Windows>) -> Result<Pulled,
 
 /// Runs the app (src/main.rs).
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         // First, so that another launch ends before setting up the rest. Its files open in this process.
         .plugin(tauri_plugin_single_instance::init(|app, args, cwd| {
             let paths = arg_paths(args.into_iter().skip(1), Path::new(&cwd));
@@ -1468,9 +1468,15 @@ pub fn run() {
                 state.shown.remove(label);
             }
         })
-        .build(tauri::generate_context!())
-        .expect("error while building the app")
-        .run(on_run_event);
+        .build(tauri::generate_context!());
+    match app {
+        Ok(app) => app.run(on_run_event),
+        // Not a panic, which aborts: on Linux it is an error when the running app quits before it takes the files of this launch.
+        Err(error) => {
+            eprintln!("error while building the app: {error}");
+            std::process::exit(1);
+        }
+    }
 }
 
 /// macOS gives the files opened from the Finder to the running app, also those of its launch (which are not on its
