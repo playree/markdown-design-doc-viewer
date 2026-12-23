@@ -2,6 +2,10 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
+## Unreleased
+
+- On Windows, `export --shared-assets` on the command line no longer fails with `EPERM` when several exports write to the same `--out-dir` at the same time. Replacing an exported HTML file also waits a moment (up to about a second) when another program has the file open.
+
 ## 1.7.1
 
 - In code blocks with Japanese (or other wide) characters, each wide character takes the width of two other characters and the other non-ASCII characters (box-drawing characters, `…`, `◆` and the like) the width of one, so that screens and tables drawn with box-drawing characters (or `|` and `-`) line up whatever font draws them. In code blocks with box-drawing characters, these are also centered on one column and cut where the font draws them wider (Japanese fonts draw them two columns wide), so that the lines of the boxes still meet. The copied text is unchanged.

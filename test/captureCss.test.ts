@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { assetPlaceholder, assetType, capturedFrom, importConditions, inlineImports, replaceAssets, splitTopLevel, styleText, viewportUnitsToPx } from '../src/cli/captureCss';
 
@@ -66,6 +68,6 @@ describe('captured styles', () => {
 
   it('writes where the page was captured from without its secrets', () => {
     expect(capturedFrom('https://user:pass@example.com:8443/reset?token=abc#top')).toBe('https://example.com:8443/reset');
-    expect(capturedFrom('file:///home/me/proto/index.html')).toBe('index.html');
+    expect(capturedFrom(pathToFileURL(resolve('proto/index.html')).href)).toBe('index.html');
   });
 });
