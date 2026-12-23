@@ -147,3 +147,14 @@ pnpm desktop:bundle                               # インストーラを deskto
 ```
 
 `pnpm desktop:build` は Web 側（desktop/dist/）だけをビルドします（上の 2 つのコマンドは最初にこれを実行します）。Rust の依存（Cargo.lock）を変えたら、`pnpm desktop:licenses` でそのライセンスを desktop/src-tauri/ThirdPartyLicenses.txt に書き出してください（インストーラに入ります。[cargo-about](https://github.com/EmbarkStudios/cargo-about) が要ります: `cargo install cargo-about --version 0.9.2 --locked --features cli`。CI が検査に使うのと同じバージョンです）。アプリの動作確認は画面のある環境で行ってください。CI での Windows・macOS・Linux のビルドは時間がかかるので、手動で実行したときだけ動きます（[desktop.yml](../.github/workflows/desktop.yml)）。desktop/src-tauri・Tauri の設定・依存を変えたときと、リリースの前に実行してください。
+
+### Microsoft Store 用のパッケージ
+
+`pnpm desktop:msix` は、`pnpm desktop:bundle` でビルドしたアプリを、Microsoft Store に出す MSIX パッケージにして .work/msix/ に作ります。Windows と Windows SDK（makeappx と makepri）が要ります。Store が受け付けるのは 1.0.0 以降のバージョンだけなので、それより前のものは `--version 1.0.0` を付けて試します。パッケージには署名がない（Store が署名する）ので、インストールはできません。Store 版としての動作を試すには、Windows の設定で開発者モードをオンにし、インストーラで入れたアプリがあればアンインストールしてから、パッケージのフォルダを登録します。
+
+```powershell
+pnpm desktop:bundle
+pnpm desktop:msix --version 1.0.0
+Add-AppxPackage -Register .work\msix\layout\AppxManifest.xml
+Get-AppxPackage *MarkdownDesignDocViewer* | Remove-AppxPackage   # 終わったら、次に作り直す前に外す
+```

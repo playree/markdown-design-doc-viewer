@@ -45,6 +45,12 @@ Release を続けて作ると、release.yml は同じグループの実行を順
    - タグのコミットが main にあること、タグと tauri.conf.json の `version` が一致することを確かめる。
    - その Release が Latest になっていたら、拡張の Release（タグ `vX.Y.Z`、プレリリースを除く）のうちバージョンが最も大きいものを Latest に戻す（上の確認が失敗しても行う）。
    - インストーラ（Windows の .msi と NSIS の .exe、macOS の Apple シリコン用と Intel 用の .dmg、Linux の .deb・.rpm・.AppImage）を各 OS でビルドし、Release に添付する。署名はまだしていない。ビルド（desktop-build.yml を `release: true` で呼ぶ。ほかのワークフローが書いたキャッシュを使わない）は依存のコードを実行するので読み取りの権限だけで行い、成果物を受け取った別のジョブ（`upload`、checkout も依存のインストールもしない）が書き込みの権限で添付する。MSI は Tauri が数字だけのバージョンしか作れない（`-rc.1` などのプレリリースや `+build.1` などのビルドメタデータでは失敗する）ので、プレリリースかビルドメタデータがあるときの Windows は NSIS だけにする（desktop-build.yml で判定するので desktop.yml も同じ）。
+   - 1.0.0 以降の `X.Y.Z` では、Microsoft Store に出す MSIX も作り、ワークフローの成果物 `desktop-msix` にする（後述）。署名がなく利用者はインストールできないので、Release には添付しない。
    - Release を続けて作ると、desktop-release.yml も release.yml と同じように `queue: max` で最大 100 件の実行を待機させ、同じグループの実行を順次処理する。
+3. Microsoft Store に出す（1.0.0 以降の `X.Y.Z` だけ）。desktop-release.yml の実行のページから成果物 `desktop-msix` をダウンロードし、その .msix を Partner Center（https://partner.microsoft.com/dashboard ）のアプリの新しい提出にアップロードする（成果物の保存期間のうちに行う）。Store が認定の後に署名して配信する。
+   - .msix は、`pnpm desktop:msix`（[scripts/desktop-msix.mjs](../scripts/desktop-msix.mjs)）がビルドしたアプリ・ライセンス・ロゴと [AppxManifest.xml](../desktop/src-tauri/windows/msix/AppxManifest.xml) を Windows SDK の makepri・makeappx で包んで作る。Store はバージョンの先頭の 0 とプレリリースを受け付けないので、0.x・プレリリース・ビルドメタデータのある版では作らない。
+   - AppxManifest.xml の `Identity` の `Name` と `Publisher` は、Partner Center でアプリ名を予約すると決まる値（製品 ID のページ。秘密ではない）にする。仮の値のままだと MSIX を作れず、1.0.0 以降では Release の前に実行する desktop.yml が失敗する。
+   - リリースでは、MSIX を作れなくてもインストーラは Release に添付する（ワークフローは成功し、エラーの注釈が付く）。成果物 `desktop-msix` がなければ、注釈を確かめて直す。
+   - 初回の提出では、掲載情報（英語・日本語）・スクリーンショット・年齢区分も入力する。制限付きの機能 `runFullTrust` を使う理由には、デスクトップアプリ（Win32）であり、利用者が開いた文書のフォルダの監視と Git の実行を行うことを書く。
 
 README・docs/desktop.md・ランディングページ（site/）はデスクトップの Release の一覧（`releases?q=desktop`）にリンクしている。`q=desktop-v` では Release の検索に何も出ない（`desktop-` や `desktop-v0` なら出る）ので使わない。ノートも検索するので、拡張の Release のノートに desktop という語があるとそれも一覧に出る。タグの形を変えるならリンクも直す。
