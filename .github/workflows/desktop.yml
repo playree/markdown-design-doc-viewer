@@ -2,25 +2,38 @@ name: Desktop
 
 # デスクトップアプリ（desktop/、Tauri 2）のインストーラ（署名なし）を、リリースと同じ OS・ターゲットでビルドし、成果物としてアップロードする。
 # ビルドの手順は desktop-build.yml にあり、リリース（desktop-release.yml）と共通。ここではキャッシュを使い、cargo clippy と
-# ThirdPartyLicenses.txt の検査も行う。
+# ThirdPartyLicenses.txt の検査（Linux だけ）も行う。
 # 時間がかかるので手動実行（Actions の Run workflow、または gh workflow run desktop.yml --ref <ブランチ>）だけにしている。
+# OS を選んで実行できる（gh では -f platform=windows など。既定は全部）。
 # desktop/src-tauri・Tauri の設定・依存を変えた PR のブランチと、リリースの前の main で実行する。
 # Web 側（pnpm desktop:build）は ci.yml の build ジョブで毎回確かめる。
 
 on:
   workflow_dispatch:
+    inputs:
+      platform:
+        description: ビルドする OS
+        type: choice
+        options: [all, windows, linux, macos]
+        default: all
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # OS を選んだ実行は、ほかの OS の実行を取り消さない
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ inputs.platform }}
   cancel-in-progress: true
 
 jobs:
   desktop:
+    strategy:
+      fail-fast: false
+      matrix:
+        platform: ${{ fromJSON(inputs.platform == 'all' && '["windows","linux","macos"]' || format('["{0}"]', inputs.platform)) }}
     uses: ./.github/workflows/desktop-build.yml
     permissions:
       contents: read
     with:
+      platform: ${{ matrix.platform }}
       release: false
