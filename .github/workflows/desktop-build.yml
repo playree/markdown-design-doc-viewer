@@ -1,7 +1,7 @@
 name: Desktop build
 
-# デスクトップアプリ（desktop/、Tauri 2）のインストーラを 1 つの OS（入力 platform）でビルドし、成果物（desktop-<名前>）としてアップロードする（署名なし）。
-# macOS のランナーは不足してジョブが始まらないことがあるので、呼び出しを OS ごとに分け、ほかの OS のビルドとリリースを巻き込まない。
+# デスクトップアプリ（desktop/、Tauri 2）のインストーラを 1 つの環境（入力 platform。OS と、macOS では CPU）でビルドし、成果物（desktop-<名前>）としてアップロードする（署名なし）。
+# macOS のランナーは不足してジョブが始まらないことがあるので、呼び出しを環境ごとに分け（macOS も Apple シリコン用と Intel 用に分ける）、ほかのビルドとリリースを巻き込まない。
 # desktop.yml（手動実行）と desktop-publish.yml（リリース。desktop-release.yml が呼ぶ）から呼ぶ。片方だけ直してリリースでだけ失敗することがないよう、ビルドの手順はここにだけ書く。
 # リリースのビルド（release: true）は公開するインストーラを作るので、ほかのワークフローが書いたキャッシュを使わない。
 # サードパーティのアクションは、どちらのビルドでもコミットで固定する。
@@ -10,7 +10,7 @@ on:
   workflow_call:
     inputs:
       platform:
-        description: ビルドする OS（windows、linux、macos。macos は Apple シリコン用と Intel 用）
+        description: ビルドする環境（windows、linux、macos-aarch64、macos-x64）
         type: string
         required: true
       release:
@@ -26,12 +26,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # 名前は platform から始める（desktop-publish.yml が成果物を desktop-<platform>* で選ぶ）。知らない platform では fromJSON が失敗する
+        # 名前は platform と同じにする（desktop-publish.yml が成果物 desktop-<platform> を取得する）。知らない platform では fromJSON が失敗する
         include: >-
           ${{ fromJSON(
             inputs.platform == 'windows' && '[{"name":"windows","os":"windows-latest","target":""}]'
             || inputs.platform == 'linux' && '[{"name":"linux","os":"ubuntu-22.04","target":""}]'
-            || inputs.platform == 'macos' && '[{"name":"macos-aarch64","os":"macos-latest","target":"aarch64-apple-darwin"},{"name":"macos-x64","os":"macos-latest","target":"x86_64-apple-darwin"}]'
+            || inputs.platform == 'macos-aarch64' && '[{"name":"macos-aarch64","os":"macos-latest","target":"aarch64-apple-darwin"}]'
+            || inputs.platform == 'macos-x64' && '[{"name":"macos-x64","os":"macos-latest","target":"x86_64-apple-darwin"}]'
             || ''
           ) }}
     runs-on: ${{ matrix.os }}

@@ -1,13 +1,13 @@
 name: Desktop publish
 
-# デスクトップアプリのインストーラを 1 つの OS（入力 platform）でビルドし、GitHub Release に添付する。
-# desktop-release.yml（Release の公開で動く）から OS ごとに呼ぶ。ビルドの手順は desktop-build.yml にある。
+# デスクトップアプリのインストーラを 1 つの環境（入力 platform）でビルドし、GitHub Release に添付する。
+# desktop-release.yml（Release の公開で動く）から環境ごとに呼ぶ。ビルドの手順は desktop-build.yml にある。
 
 on:
   workflow_call:
     inputs:
       platform:
-        description: ビルドする OS（windows、linux、macos）
+        description: ビルドする環境（desktop-build.yml の platform）
         type: string
         required: true
 
@@ -40,7 +40,7 @@ jobs:
           TAG: ${{ github.event.release.tag_name }}
           PLATFORM: ${{ inputs.platform }}
         run: |
-          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --pattern "desktop-$PLATFORM*" --dir "$RUNNER_TEMP/installers"
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "desktop-$PLATFORM" --dir "$RUNNER_TEMP/installers"
           mapfile -d '' files < <(find "$RUNNER_TEMP/installers" -type f \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -print0)
           if [ "${#files[@]}" -eq 0 ]; then
             echo "::error::No installers were built."

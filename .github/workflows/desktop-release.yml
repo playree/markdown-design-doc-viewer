@@ -1,7 +1,7 @@
 name: Desktop release
 
 # デスクトップアプリ（desktop/、Tauri 2）は拡張・CLI とは別のバージョン（tauri.conf.json の version）・別の Release で出す。
-# GitHub Release（タグ desktop-vX.Y.Z）を公開したら、インストーラを OS ごとにビルドし、その Release に添付する（署名なし。1 つの OS の分は desktop-publish.yml）。
+# GitHub Release（タグ desktop-vX.Y.Z）を公開したら、インストーラを環境（OS と、macOS では CPU）ごとにビルドし、その Release に添付する（署名なし。1 つの環境の分は desktop-publish.yml）。
 # 拡張・CLI の Release（タグ vX.Y.Z）は release.yml が扱う。
 # README などは releases/latest（Agent Skill の zip の固定 URL も）で拡張の Release を指すので、デスクトップの Release は Latest にしない。
 # Latest にして公開されたときは、拡張の最新の Release を Latest に戻す。
@@ -70,16 +70,16 @@ jobs:
           gh release edit "$extension" --latest --repo "$GITHUB_REPOSITORY"
           echo "::notice::$latest was the latest release: $extension is made the latest again (releases/latest is for the extension)."
 
-  # インストーラを OS ごとにビルドし、できた OS から Release に添付する。プレリリースでも行う。
-  # OS ごとに独立しているので、macOS のランナーが足りずに始まらなくても、ほかの OS のインストーラは添付される。
-  # 失敗した OS は、この実行の「Re-run failed jobs」でその OS だけやり直せる。
+  # インストーラを環境ごとにビルドし、できたものから Release に添付する。プレリリースでも行う。
+  # 環境ごとに独立しているので、macOS のランナーが足りずに片方か両方が始まらなくても、ほかのインストーラは添付される。
+  # 失敗したものは、この実行の「Re-run failed jobs」でそれだけやり直せる。
   # ここで渡す権限は上限で、依存のコードを実行するビルドのジョブは desktop-publish.yml で contents: read に絞る
   desktop:
     needs: verify
     strategy:
       fail-fast: false
       matrix:
-        platform: [windows, linux, macos]
+        platform: [windows, linux, macos-aarch64, macos-x64]
     uses: ./.github/workflows/desktop-publish.yml
     permissions:
       contents: write
