@@ -3,8 +3,8 @@
   The manifest of the MSIX package for the Microsoft Store, which signs it. `pnpm desktop:msix` (scripts/desktop-msix.mjs)
   writes the version of the app (tauri.conf.json) in place of 0.0.0.0 and packs it with the built app.
 
-  Name and Publisher of Identity are those Partner Center gives to the reserved app (Product identity; they are not
-  secret). Until then they are placeholders (PLACEHOLDER_IDENTITY in scripts/msix-manifest.mjs).
+  Name and Publisher of Identity, and PublisherDisplayName, are those Partner Center gives to the app (Product identity;
+  they are not secret). The Store takes no package with others.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
@@ -12,7 +12,7 @@
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap uap5 rescap">
-  <Identity Name="Placeholder.MarkdownDesignDocViewer" Publisher="CN=Placeholder" Version="0.0.0.0" ProcessorArchitecture="x64" />
+  <Identity Name="playree.MarkdownDesignDocViewer" Publisher="CN=04D4B3AE-E8FC-4C6F-A5D1-2A700A4209AC" Version="0.0.0.0" ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>Markdown Design Doc Viewer</DisplayName>
     <PublisherDisplayName>playree</PublisherDisplayName>

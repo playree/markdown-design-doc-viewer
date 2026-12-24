@@ -150,11 +150,11 @@ pnpm desktop:bundle                               # インストーラを deskto
 
 ### Microsoft Store 用のパッケージ
 
-`pnpm desktop:msix` は、`pnpm desktop:bundle` でビルドしたアプリを、Microsoft Store に出す MSIX パッケージにして .work/msix/ に作ります。Windows と Windows SDK（makeappx と makepri）が要ります。Store が受け付けるのは 1.0.0 以降のバージョンだけなので、それより前のものは `--version 1.0.0` を付けて試します。パッケージには署名がない（Store が署名する）ので、インストールはできません。Store 版としての動作を試すには、Windows の設定で開発者モードをオンにし、インストーラで入れたアプリがあればアンインストールしてから、パッケージのフォルダを登録します。
+`pnpm desktop:msix` は、`pnpm desktop:bundle` でビルドしたアプリを、Microsoft Store に出す MSIX パッケージにして .work/msix/ に作ります。Windows と Windows SDK（makeappx と makepri）が要ります。Store が受け付けるのは 1.0.0 以降の `X.Y.Z` のバージョンだけなので、プレリリースのときは `--version` でその形のバージョンを指定して試します。パッケージには署名がない（Store が署名する）ので、インストールはできません。Store 版としての動作を試すには、Windows の設定で開発者モードをオンにし、インストーラで入れたアプリがあればアンインストールしてから、パッケージのフォルダを登録します。
 
 ```powershell
 pnpm desktop:bundle
-pnpm desktop:msix --version 1.0.0
+pnpm desktop:msix
 Add-AppxPackage -Register .work\msix\layout\AppxManifest.xml
 Get-AppxPackage *MarkdownDesignDocViewer* | Remove-AppxPackage   # 終わったら、次に作り直す前に外す
 ```

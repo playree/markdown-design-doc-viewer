@@ -117,7 +117,7 @@ jobs:
           if-no-files-found: error
 
       # Microsoft Store に提出する MSIX（Store が署名する）。Store が受け取るのは 1.0.0 以降の X.Y.Z だけなので、ほかのバージョンでは作らない
-      # （scripts/msix-manifest.mjs の msixVersion と同じ判定）。マニフェストの Identity が仮の値のままなら失敗する。
+      # （scripts/msix-manifest.mjs の msixVersion と同じ判定）。
       # リリースでは、失敗しても Windows のインストーラの公開（desktop-publish.yml の upload はこのワークフローの成功を待つ）を止めない。
       # そのため、リリースの前に desktop.yml を main で実行して確かめる
       - id: msix

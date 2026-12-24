@@ -1,8 +1,5 @@
 /** The manifest of the MSIX package of the desktop app (scripts/desktop-msix.mjs), without side effects for the tests. */
 
-/** The identity in the manifest until the app is reserved in Partner Center: the Store takes no package with it. */
-export const PLACEHOLDER_IDENTITY = { name: 'Placeholder.MarkdownDesignDocViewer', publisher: 'CN=Placeholder' };
-
 /** The version in the template, replaced by that of the app. */
 const TEMPLATE_VERSION = 'Version="0.0.0.0"';
 
@@ -25,9 +22,4 @@ export function msixManifest(template, version) {
     throw new Error(`The template of the manifest must have ${TEMPLATE_VERSION} once.`);
   }
   return template.replace(TEMPLATE_VERSION, `Version="${msixVersion(version)}"`);
-}
-
-/** Whether the manifest does not have the identity of Partner Center yet, or only a part of it. */
-export function hasPlaceholderIdentity(manifest) {
-  return manifest.includes(`Name="${PLACEHOLDER_IDENTITY.name}"`) || manifest.includes(`Publisher="${PLACEHOLDER_IDENTITY.publisher}"`);
 }

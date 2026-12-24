@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hasPlaceholderIdentity, msixManifest, msixVersion, PLACEHOLDER_IDENTITY } from '../scripts/msix-manifest.mjs';
+import { msixManifest, msixVersion } from '../scripts/msix-manifest.mjs';
 
 const TAURI = new URL('../desktop/src-tauri/', import.meta.url);
 const template = readFileSync(new URL('windows/msix/AppxManifest.xml', TAURI), 'utf8');
@@ -41,13 +41,5 @@ describe('the manifest of the MSIX package', () => {
     for (const logo of logos) {
       expect(files).toContain(`${logo}.scale-100.png`);
     }
-  });
-
-  it('is known to have a placeholder identity until both values are those of Partner Center', () => {
-    const { name, publisher } = PLACEHOLDER_IDENTITY;
-    const identity = (n: string, p: string) => `<Identity Name="${n}" Publisher="${p}" />`;
-    expect(hasPlaceholderIdentity(identity(name, publisher))).toBe(true);
-    expect(hasPlaceholderIdentity(identity('12345playree.App', publisher))).toBe(true);
-    expect(hasPlaceholderIdentity(identity('12345playree.App', 'CN=0000'))).toBe(false);
   });
 });

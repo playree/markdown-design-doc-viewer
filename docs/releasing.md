@@ -49,7 +49,7 @@ Release を続けて作ると、release.yml は同じグループの実行を順
    - Release を続けて作ると、desktop-release.yml も release.yml と同じように `queue: max` で最大 100 件の実行を待機させ、同じグループの実行を順次処理する。
 3. Microsoft Store に出す（1.0.0 以降の `X.Y.Z` だけ）。desktop-release.yml の実行のページから成果物 `desktop-msix` をダウンロードし、その .msix を Partner Center（https://partner.microsoft.com/dashboard ）のアプリの新しい提出にアップロードする（成果物の保存期間のうちに行う）。Store が認定の後に署名して配信する。
    - .msix は、`pnpm desktop:msix`（[scripts/desktop-msix.mjs](../scripts/desktop-msix.mjs)）がビルドしたアプリ・ライセンス・ロゴと [AppxManifest.xml](../desktop/src-tauri/windows/msix/AppxManifest.xml) を Windows SDK の makepri・makeappx で包んで作る。Store はバージョンの先頭の 0 とプレリリースを受け付けないので、0.x・プレリリース・ビルドメタデータのある版では作らない。
-   - AppxManifest.xml の `Identity` の `Name` と `Publisher` は、Partner Center でアプリ名を予約すると決まる値（製品 ID のページ。秘密ではない）にする。仮の値のままだと MSIX を作れず、1.0.0 以降では Release の前に実行する desktop.yml が失敗する。
+   - AppxManifest.xml の `Identity` の `Name`・`Publisher` と `PublisherDisplayName` は、Partner Center がアプリに割り当てた値（製品 ID のページ。秘密ではない）で、変えると Store が受け付けない。アプリの Store ID は `9P9N1QJ43TVR`。Release の前に実行する desktop.yml でも MSIX を作るので、成果物 `desktop-msix` ができることを確かめる。
    - リリースでは、MSIX を作れなくてもインストーラは Release に添付する（ワークフローは成功し、エラーの注釈が付く）。成果物 `desktop-msix` がなければ、注釈を確かめて直す。
    - 初回の提出では、掲載情報（英語・日本語）・スクリーンショット・年齢区分も入力する。制限付きの機能 `runFullTrust` を使う理由には、デスクトップアプリ（Win32）であり、利用者が開いた文書のフォルダの監視と Git の実行を行うことを書く。
 

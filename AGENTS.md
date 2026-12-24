@@ -48,7 +48,7 @@ pnpm pages        # GitHub Pages のサイトを .work/site/ に作る（ビル�
 pnpm desktop:build   # デスクトップアプリの Web 側だけを desktop/dist/ に出力（app.js, app.css, index.html）
 pnpm desktop:dev -- -- <絶対パス.md>   # デスクトップアプリをビルドして起動（ファイルは省略可。アプリは desktop/src-tauri で動くので絶対パスで渡す）
 pnpm desktop:bundle  # デスクトップアプリのインストーラを desktop/src-tauri/target/release/bundle/ に作る
-pnpm desktop:msix    # ビルド済みのアプリを Microsoft Store に出す MSIX（署名なし）にして .work/msix/ に作る（Windows だけ。1.0.0 より前は --version 1.0.0 を付けて試す）
+pnpm desktop:msix    # ビルド済みのアプリを Microsoft Store に出す MSIX（署名なし）にして .work/msix/ に作る（Windows だけ。プレリリースのときは --version X.Y.Z を付けて試す）
 pnpm notices      # バンドルした npm パッケージのライセンスを ThirdPartyNotices.txt に生成（esbuild の metafile から集める）
 pnpm desktop:licenses # Rust のクレートのライセンスを desktop/src-tauri/ThirdPartyLicenses.txt に生成（cargo-about。`cargo install cargo-about --version 0.9.2 --locked --features cli` で入る）
 pnpm embed:demo   # 埋め込みのビューアのデモ（React のページに 2 つのビューア。HTML の書き出しも）を .work/embed-demo/ に作る（--serve を付けると http://127.0.0.1:8000/ で配信、--package を付けるとソースではなく .work/npm-embed のパッケージを使う）
