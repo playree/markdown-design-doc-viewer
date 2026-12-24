@@ -134,6 +134,7 @@ jobs:
 
       # インストーラとは別の成果物にする。署名がなく利用者はインストールできないので、desktop-release.yml は Release に添付しない（拡張子で選ぶ）
       - if: steps.msix.outputs.made == 'true'
+        continue-on-error: ${{ inputs.release }}
         uses: actions/upload-artifact@v7
         with:
           name: desktop-msix
