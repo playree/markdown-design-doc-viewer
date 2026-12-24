@@ -150,11 +150,11 @@ pnpm desktop:bundle                               # the installers, in desktop/s
 
 ### Package for the Microsoft Store
 
-`pnpm desktop:msix` packs the app built by `pnpm desktop:bundle` in an MSIX package for the Microsoft Store, in .work/msix/. It needs Windows and the Windows SDK (makeappx and makepri). The Store takes only versions from 1.0.0: add `--version 1.0.0` to try it with an older one. The package is not signed (the Store signs it), so it cannot be installed. To try the app as it runs from the Store, turn on Developer Mode in the settings of Windows, uninstall the app if one of its installers installed it, and register the folder of the package:
+`pnpm desktop:msix` packs the app built by `pnpm desktop:bundle` in an MSIX package for the Microsoft Store, in .work/msix/. It needs Windows and the Windows SDK (makeappx and makepri). The Store takes only versions `X.Y.Z` from 1.0.0: for a pre-release, add `--version` with such a version to try it. The package is not signed (the Store signs it), so it cannot be installed. To try the app as it runs from the Store, turn on Developer Mode in the settings of Windows, uninstall the app if one of its installers installed it, and register the folder of the package:
 
 ```powershell
 pnpm desktop:bundle
-pnpm desktop:msix --version 1.0.0
+pnpm desktop:msix
 Add-AppxPackage -Register .work\msix\layout\AppxManifest.xml
 Get-AppxPackage *MarkdownDesignDocViewer* | Remove-AppxPackage   # when done, before packing again
 ```

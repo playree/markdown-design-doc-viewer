@@ -3,7 +3,7 @@
  * .work/msix. Tauri makes no MSIX. The package is not signed: the Store signs it, so it cannot be installed as it is.
  *
  *   pnpm desktop:msix                   # the version of tauri.conf.json, from 1.0.0
- *   pnpm desktop:msix --version 1.0.0   # another version, to try it: also with the placeholder identity of the manifest
+ *   pnpm desktop:msix --version 1.0.1   # another version, to try it
  *
  * To try it, register the folder .work/msix/layout (docs/desktop.md).
  */
@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, write
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { hasPlaceholderIdentity, msixManifest } from './msix-manifest.mjs';
+import { msixManifest } from './msix-manifest.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const TAURI = join(ROOT, 'desktop/src-tauri');
@@ -68,13 +68,6 @@ const { values } = parseArgs({ options: { version: { type: 'string' } } });
 const config = JSON.parse(readFileSync(join(TAURI, 'tauri.conf.json'), 'utf8'));
 const version = values.version ?? config.version;
 const manifest = msixManifest(readFileSync(join(SOURCE, 'AppxManifest.xml'), 'utf8'), version);
-if (hasPlaceholderIdentity(manifest)) {
-  const message = 'desktop/src-tauri/windows/msix/AppxManifest.xml has a placeholder identity: set Name and Publisher to those of the app in Partner Center.';
-  if (values.version === undefined) {
-    throw new Error(message);
-  }
-  console.warn(`Warning: ${message}`);
-}
 const exe = `${config.mainBinaryName}.exe`;
 const built = join(TAURI, 'target/release', exe);
 if (!existsSync(built)) {
