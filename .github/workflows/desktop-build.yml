@@ -1,13 +1,18 @@
 name: Desktop build
 
-# デスクトップアプリ（desktop/、Tauri 2）のインストーラを各 OS でビルドし、成果物（desktop-<名前>）としてアップロードする（署名なし）。
-# desktop.yml（手動実行）と desktop-release.yml（リリース）から呼ぶ。片方だけ直してリリースでだけ失敗することがないよう、ビルドの手順はここにだけ書く。
+# デスクトップアプリ（desktop/、Tauri 2）のインストーラを 1 つの環境（入力 platform。OS と、macOS では CPU）でビルドし、成果物（desktop-<名前>）としてアップロードする（署名なし）。
+# macOS のランナーは不足してジョブが始まらないことがあるので、呼び出しを環境ごとに分け（macOS も Apple シリコン用と Intel 用に分ける）、ほかのビルドとリリースを巻き込まない。
+# desktop.yml（手動実行）と desktop-publish.yml（リリース。desktop-release.yml が呼ぶ）から呼ぶ。片方だけ直してリリースでだけ失敗することがないよう、ビルドの手順はここにだけ書く。
 # リリースのビルド（release: true）は公開するインストーラを作るので、ほかのワークフローが書いたキャッシュを使わない。
 # サードパーティのアクションは、どちらのビルドでもコミットで固定する。
 
 on:
   workflow_call:
     inputs:
+      platform:
+        description: ビルドする環境（windows、linux、macos-aarch64、macos-x64）
+        type: string
+        required: true
       release:
         description: 公開するインストーラを作る（キャッシュを使わず、clippy とライセンスの検査を行わない）
         type: boolean
@@ -21,19 +26,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - os: macos-latest
-            target: aarch64-apple-darwin
-            name: macos-aarch64
-          - os: macos-latest
-            target: x86_64-apple-darwin
-            name: macos-x64
-          - os: ubuntu-22.04
-            target: ''
-            name: linux
-          - os: windows-latest
-            target: ''
-            name: windows
+        # 名前は platform と同じにする（desktop-publish.yml が成果物 desktop-<platform> を取得する）。知らない platform では fromJSON が失敗する
+        include: >-
+          ${{ fromJSON(
+            inputs.platform == 'windows' && '[{"name":"windows","os":"windows-latest","target":""}]'
+            || inputs.platform == 'linux' && '[{"name":"linux","os":"ubuntu-22.04","target":""}]'
+            || inputs.platform == 'macos-aarch64' && '[{"name":"macos-aarch64","os":"macos-latest","target":"aarch64-apple-darwin"}]'
+            || inputs.platform == 'macos-x64' && '[{"name":"macos-x64","os":"macos-latest","target":"x86_64-apple-darwin"}]'
+            || ''
+          ) }}
     runs-on: ${{ matrix.os }}
     steps:
       # pnpm install（依存のスクリプト）やビルドからジョブのトークンを読めないよう、checkout に残さない
@@ -117,7 +118,7 @@ jobs:
 
       # Microsoft Store に提出する MSIX（Store が署名する）。Store が受け取るのは 1.0.0 以降の X.Y.Z だけなので、ほかのバージョンでは作らない
       # （scripts/msix-manifest.mjs の msixVersion と同じ判定）。マニフェストの Identity が仮の値のままなら失敗する。
-      # リリースでは、失敗してもインストーラの公開（desktop-release.yml の upload はこのワークフローの成功を待つ）を止めない。
+      # リリースでは、失敗しても Windows のインストーラの公開（desktop-publish.yml の upload はこのワークフローの成功を待つ）を止めない。
       # そのため、リリースの前に desktop.yml を main で実行して確かめる
       - id: msix
         if: runner.os == 'Windows'
@@ -132,7 +133,7 @@ jobs:
           pnpm desktop:msix || { echo "::error::The MSIX package for the Microsoft Store was not made."; exit 1; }
           echo "made=true" >> "$GITHUB_OUTPUT"
 
-      # インストーラとは別の成果物にする。署名がなく利用者はインストールできないので、desktop-release.yml は Release に添付しない（拡張子で選ぶ）
+      # インストーラとは別の成果物にする。署名がなく利用者はインストールできないので、desktop-publish.yml は Release に添付しない（成果物の名前と拡張子で選ぶ）
       - if: steps.msix.outputs.made == 'true'
         continue-on-error: ${{ inputs.release }}
         uses: actions/upload-artifact@v7

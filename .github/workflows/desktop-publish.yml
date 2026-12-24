@@ -1,0 +1,50 @@
+name: Desktop publish
+
+# デスクトップアプリのインストーラを 1 つの環境（入力 platform）でビルドし、GitHub Release に添付する。
+# desktop-release.yml（Release の公開で動く）から環境ごとに呼ぶ。ビルドの手順は desktop-build.yml にある。
+
+on:
+  workflow_call:
+    inputs:
+      platform:
+        description: ビルドする環境（desktop-build.yml の platform）
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  # ビルドは依存のコード（pnpm の依存・Rust のビルドスクリプト）を実行するので、Release に書き込めるトークンを渡さない（contents: read）。
+  # Release への添付は upload ジョブで行う
+  build:
+    uses: ./.github/workflows/desktop-build.yml
+    permissions:
+      contents: read
+    with:
+      platform: ${{ inputs.platform }}
+      release: true
+
+  # build ジョブのインストーラを Release に添付する。Release に書き込むので contents: write にし、
+  # checkout も依存のインストールもしない（ファイル名の空白は GitHub がアップロード時に . に置き換える）
+  upload:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      # このワークフロー実行の成果物を gh run download で取得するため
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "desktop-$PLATFORM" --dir "$RUNNER_TEMP/installers"
+          mapfile -d '' files < <(find "$RUNNER_TEMP/installers" -type f \( -name '*.msi' -o -name '*.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) -print0)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "::error::No installers were built."
+            exit 1
+          fi
+          printf '%s\n' "${files[@]}"
+          gh release upload "$TAG" "${files[@]}" --clobber --repo "$GITHUB_REPOSITORY"
