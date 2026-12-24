@@ -147,3 +147,14 @@ pnpm desktop:bundle                               # the installers, in desktop/s
 ```
 
 `pnpm desktop:build` builds only the web part (desktop/dist/); both commands above run it first. After changing the Rust dependencies (Cargo.lock), run `pnpm desktop:licenses` to write their licenses to desktop/src-tauri/ThirdPartyLicenses.txt, which the installers include (it needs [cargo-about](https://github.com/EmbarkStudios/cargo-about): `cargo install cargo-about --version 0.9.2 --locked --features cli`, the version CI checks the file with). The app has to be tried on a machine with a display. In CI, the build on Windows, macOS and Linux takes a while, so it runs only when started by hand ([desktop.yml](../.github/workflows/desktop.yml)): run it for changes of desktop/src-tauri, of the Tauri settings or of the dependencies, and before a release.
+
+### Package for the Microsoft Store
+
+`pnpm desktop:msix` packs the app built by `pnpm desktop:bundle` in an MSIX package for the Microsoft Store, in .work/msix/. It needs Windows and the Windows SDK (makeappx and makepri). The Store takes only versions from 1.0.0: add `--version 1.0.0` to try it with an older one. The package is not signed (the Store signs it), so it cannot be installed. To try the app as it runs from the Store, turn on Developer Mode in the settings of Windows, uninstall the app if one of its installers installed it, and register the folder of the package:
+
+```powershell
+pnpm desktop:bundle
+pnpm desktop:msix --version 1.0.0
+Add-AppxPackage -Register .work\msix\layout\AppxManifest.xml
+Get-AppxPackage *MarkdownDesignDocViewer* | Remove-AppxPackage   # when done, before packing again
+```

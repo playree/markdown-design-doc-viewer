@@ -114,3 +114,31 @@ jobs:
             desktop/src-tauri/target/**/release/bundle/rpm/*.rpm
             desktop/src-tauri/target/**/release/bundle/appimage/*.AppImage
           if-no-files-found: error
+
+      # Microsoft Store に提出する MSIX（Store が署名する）。Store が受け取るのは 1.0.0 以降の X.Y.Z だけなので、ほかのバージョンでは作らない
+      # （scripts/msix-manifest.mjs の msixVersion と同じ判定）。マニフェストの Identity が仮の値のままなら失敗する。
+      # リリースでは、失敗してもインストーラの公開（desktop-release.yml の upload はこのワークフローの成功を待つ）を止めない。
+      # そのため、リリースの前に desktop.yml を main で実行して確かめる
+      - id: msix
+        if: runner.os == 'Windows'
+        continue-on-error: ${{ inputs.release }}
+        shell: bash
+        run: |
+          version=$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')
+          if ! [[ "$version" =~ ^[1-9][0-9]*\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::notice::No MSIX package for the Microsoft Store is made for the version $version (only for X.Y.Z from 1.0.0)."
+            exit 0
+          fi
+          pnpm desktop:msix || { echo "::error::The MSIX package for the Microsoft Store was not made."; exit 1; }
+          echo "made=true" >> "$GITHUB_OUTPUT"
+
+      # インストーラとは別の成果物にする。署名がなく利用者はインストールできないので、desktop-release.yml は Release に添付しない（拡張子で選ぶ）
+      - if: steps.msix.outputs.made == 'true'
+        continue-on-error: ${{ inputs.release }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: desktop-msix
+          path: .work/msix/*.msix
+          # .work は隠しフォルダ
+          include-hidden-files: true
+          if-no-files-found: error
