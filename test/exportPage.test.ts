@@ -261,9 +261,10 @@ describe('exportPage', () => {
 
   it('gives the texts of the buttons to the script in the language of the page', () => {
     const settings = { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: false };
-    const t: Translate = (message) => ({ 'Copy code': 'コードをコピー', Copied: 'コピーしました', 'Show details': '詳細を表示' })[message] ?? message;
+    const t: Translate = (message) => ({ 'Copy code': 'コードをコピー', Copied: 'コピーしました', 'Line numbers': '行番号', 'Spaces and line breaks': '空白と改行の記号', 'Show details': '詳細を表示' })[message] ?? message;
     const html = exportPage({ lang: 'ja', title: 'A', body: '', styles: [], script: '', settings, controlTitles: controlTitles(t) });
     expect(html).toContain(' data-seqnotes-copy-code-title="コードをコピー" data-seqnotes-copy-code-done-title="コピーしました"');
+    expect(html).toContain(' data-seqnotes-code-line-numbers-title="行番号" data-seqnotes-code-whitespace-title="空白と改行の記号"');
     expect(html).toContain(' data-seqnotes-details-show-title="詳細を表示"');
   });
 

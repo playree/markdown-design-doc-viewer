@@ -3,6 +3,7 @@
  * without the parts that talk to VS Code.
  */
 import { setUpCodeCopy } from './codeCopy';
+import { createCodeView } from './codeView';
 import {
   allDetailsOpen,
   DETAIL_COLUMNS_EVENT,
@@ -116,7 +117,8 @@ if (hasDetails(root)) {
 }
 
 remountWireframes(root);
-setUpCodeCopy(root, titles);
+// The line numbers and the marks of the spaces are not kept: the file opens without them.
+setUpCodeCopy(root, titles, createCodeView(document.body, titles));
 
 // The forms of the document do not leave it, as in the preview.
 root.addEventListener('submit', (e) => e.preventDefault());

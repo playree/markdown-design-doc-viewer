@@ -64,6 +64,15 @@ export interface WebviewState {
   indexList?: IndexListState;
   /** The selected diagram in each group of the document. */
   diagramTabs?: { uri: string; groups: DiagramTabState[] };
+  /** What is shown in the code blocks (webview/codeView.ts). */
+  codeView?: CodeViewState;
+}
+
+/** What the buttons of the code blocks show in all of them (webview/codeView.ts): nothing without it. */
+export interface CodeViewState {
+  lineNumbers?: boolean;
+  /** The marks of the spaces, the tabs and the line breaks. */
+  whitespace?: boolean;
 }
 
 export interface DiagramTabState {
@@ -107,6 +116,8 @@ export const WEBVIEW_TITLES: Record<string, string> = {
   'zoom-close-title': 'Close',
   'copy-code-title': 'Copy code',
   'copy-code-done-title': 'Copied',
+  'code-line-numbers-title': 'Line numbers',
+  'code-whitespace-title': 'Spaces and line breaks',
   'diff-added': '{0} added',
   'diff-changed': '{0} changed',
   'diff-deleted': '{0} deleted',

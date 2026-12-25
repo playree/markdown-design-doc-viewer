@@ -36,7 +36,7 @@ For other assistants, or without VS Code, see [Writing with AI](#writing-with-ai
 - **Traceability** — badges of the requirements, source processes and changes of each section, and open questions and omissions, listed in a view of the Explorer and reported by the command line.
 - **Team rules** — a `.mdddrc.json` checks the front matter, the chapters, the columns of the tables, the names of the systems, the error codes and the words of the documents.
 - **Design document friendly** — front matter as the document's header, syntax highlighting, GitHub alerts, task lists, footnotes and sticky table headers.
-- **Preview tools** — editor sync, table of contents, find, zoom of diagrams and images, copying of code blocks, resizable columns and a light / dark switch.
+- **Preview tools** — editor sync, table of contents, find, zoom of diagrams and images, copying, line numbers and visible spaces of code blocks, resizable columns and a light / dark switch.
 - **Compare with Git history or another file** — the blocks added, changed and deleted are marked in the preview, with the words changed highlighted.
 - **Design doc list** — the design documents of the workspace in a table of their metadata, and in the **Design Docs** view of the Explorer.
 - **HTML export** — a single HTML file with the same layout and links, for one document or all of them, from VS Code or the command line.

@@ -16,6 +16,7 @@ import {
   spanDetailColumnsForPrint,
 } from './details';
 import { setUpCodeCopy } from './codeCopy';
+import { createCodeView } from './codeView';
 import { initTabs, markTabChanges, setUpDiagramTabs, tabStates } from './diagramTabs';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
@@ -184,6 +185,14 @@ export function createPreview(ctx: ViewerContext): Preview {
   }
 
   setSplit(ctx.getState()?.split);
+
+  /** The line numbers and the marks of the spaces of the code blocks, kept with the state. */
+  const codeView = createCodeView(el, titles, ctx.getState()?.codeView, (changed) => {
+    const state = ctx.getState();
+    if (state) {
+      ctx.setState({ ...state, codeView: { ...state.codeView, ...changed } });
+    }
+  });
 
   // ---------------------------------------------------------------------------
   // Rendering
@@ -1110,7 +1119,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     diffBar.show(lastDiff);
     watchWireframes(root);
     addZoomButtons();
-    setUpCodeCopy(root, titles);
+    setUpCodeCopy(root, titles, codeView);
     markZoomableImages();
     // Not a diagram while some are not drawn yet (`placeDrawn` and `drawPending` show it then), which may be it: the
     // overlay is not closed meanwhile.
@@ -2169,6 +2178,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     insetObserver.disconnect();
     toc.dispose();
     footnotePopup.dispose();
+    codeView.dispose();
     noteJumps.clear();
     unwatchWireframes(root);
     diffBar.dispose();
