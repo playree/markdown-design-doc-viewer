@@ -175,6 +175,36 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `omitDetails` | `false` | 詳細設計の範囲（`<!-- detail -->`）と、`detail=` を書いた表の列を、畳まずにファイルから除きます（コマンドラインの `--no-details` と同じ）。範囲の中の見出しは目次に出ず、範囲の中を指す矢印・Markdown のリンクは紐付けのない表示になります。`showDetails` は効きません。`compareWith` とは併用できません（`exportHtml` が失敗します）。 |
 | `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | ビューアと同じ | 書き出すファイルについての、ビューアと同じオプション（[オプション](#オプション)）。 |
 
+## サーバーで検査する
+
+`checkDesignDoc` は、設計書を表示せずに問題を返します。たとえば設計書を保存するサーバーで、直すところを作成者（や AI アシスタント）に伝えるときに使います。Node で動き、ページの document も mermaid も使いません。
+
+```ts
+import { checkDesignDoc } from 'markdown-design-doc-viewer-embed/check';
+
+const issues = checkDesignDoc(markdown, { lang: 'ja' });
+// [{ line: 11, severity: 'warning', message: '表のオプションの直後に表がありません。' }, …]
+const warnings = issues.filter((issue) => issue.severity === 'warning');
+```
+
+`checkDesignDoc(markdown, options)` は、行順の配列を返します（問題がなければ空）。
+
+| プロパティ | |
+| --- | --- |
+| `line` | Markdown の行。ほかの API と同じ 0 始まり。 |
+| `message` | 問題の内容。 |
+| `severity` | ビューアが設計書の上に出すものは `'warning'`、それ以外は `'info'`（紐付いていない矢印・見出しなど。ビューアではその場所に印を付けます）。 |
+| `rule` | `config` の規則への違反だけに付く、規則の ID（規則自体の誤りは `config`）。ビューアでは文言の後ろに表示します。 |
+
+| オプション | 既定 | |
+| --- | --- | --- |
+| `lang` | `'en'` | `'en'` か `'ja'`。文言の言語。ビューアの `lang` と違い、環境によって変わりません。 |
+| `config` | | 設計書を検査する[チームの規則](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.ja.md)。ビューアと同じです。 |
+
+- 設計書が参照するファイルは読みません。ビューアが警告する、[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.ja.md)のパーツの紐付けと、出典の台帳の処理（[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.ja.md)）は検査しません。
+- 図を mermaid で読むわけではないので、図の構文エラーは返しません。
+- 同期関数です。検査の間、サーバーはほかの処理をしません。特殊な設計書では、同じ大きさのほかの設計書よりずっと多くの時間やメモリを使うことがあります（たとえば `level=` を指定した表の行が何千段も深くなると、プロセスのメモリを使い切ることがあります）。信頼できない人が書いた設計書を検査するときは、大きさを制限し、時間とメモリの上限を付けたワーカー（`node:worker_threads` の `resourceLimits`）で実行してください。
+
 ## スタイル
 
 `viewer.css` はビューアのスタイルで、すべてビューアの要素（`.seqnotes-viewer`）の下に効き、ライト・ダークのテーマの色も含みます。**カスケードレイヤーに入れずに**（`@import "…" layer(components)` などにせずに）そのまま読み込んでください。設計書の要素（見出し・リスト・表など）のスタイルは詳細度を持たない（`:where()`）もので、ビューアはレイヤーに入れた CSS リセット（レイヤー `base` に入る Tailwind CSS v4 の preflight など）が消すブラウザの既定のスタイルを戻します。レイヤーの外にあるので、それらに勝ちます。レイヤーの外にある、ページの要素に対するグローバルなスタイル（`h1 { … }` や、Tailwind CSS v3 の preflight・normalize.css などのリセット）はビューアの中にも効きます。

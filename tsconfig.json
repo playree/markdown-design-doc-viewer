@@ -17,7 +17,8 @@
     "paths": {
       "markdown-design-doc-viewer-embed": ["./embed/viewer.ts"],
       "markdown-design-doc-viewer-embed/react": ["./embed/react.tsx"],
-      "markdown-design-doc-viewer-embed/export": ["./embed/export.ts"]
+      "markdown-design-doc-viewer-embed/export": ["./embed/export.ts"],
+      "markdown-design-doc-viewer-embed/check": ["./embed/check.ts"]
     }
   },
   "include": ["src", "webview", "desktop", "embed", "test", "scripts"],

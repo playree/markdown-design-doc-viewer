@@ -35,8 +35,8 @@ if (usePackage && !existsSync(join(packageDir, 'package.json'))) {
 }
 /** The modules of the package, in the sources or in the package. */
 const modules = usePackage
-  ? { '': join(packageDir, 'index.js'), '/react': join(packageDir, 'react.js'), '/export': join(packageDir, 'export.js'), '/viewer.css': join(packageDir, 'viewer.css') }
-  : { '': join(ROOT, 'embed', 'viewer.ts'), '/react': join(ROOT, 'embed', 'react.tsx'), '/export': join(ROOT, 'embed', 'export.ts'), '/viewer.css': join(ROOT, 'embed', 'viewer.css') };
+  ? { '': join(packageDir, 'index.js'), '/react': join(packageDir, 'react.js'), '/export': join(packageDir, 'export.js'), '/check': join(packageDir, 'check.js'), '/viewer.css': join(packageDir, 'viewer.css') }
+  : { '': join(ROOT, 'embed', 'viewer.ts'), '/react': join(ROOT, 'embed', 'react.tsx'), '/export': join(ROOT, 'embed', 'export.ts'), '/check': join(ROOT, 'embed', 'check.ts'), '/viewer.css': join(ROOT, 'embed', 'viewer.css') };
 const viewerPackage = {
   name: 'viewer-package',
   setup(build) {
