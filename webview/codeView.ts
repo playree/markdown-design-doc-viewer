@@ -14,8 +14,8 @@ const LINES_ADDED = 'seqnotes-code-lines-added';
 const WHITESPACE_ADDED = 'seqnotes-code-whitespace-added';
 /** The words a comparison put back in the code (diff.ts), which are not in its lines. */
 const DELETED = 'del.seqnotes-diff-del';
-/** The characters laid on columns (`alignCodeColumns` in src/markdown/codeColumns.ts), in which nothing can be put. */
-const COLUMNS = '.seqnotes-cols, .seqnotes-box';
+/** Put numbers before fixed-width runs and before spaces, whose relative positioning would anchor the number inside the code. */
+const LINE_ANCHORS = '.seqnotes-cols, .seqnotes-box, .seqnotes-code-space';
 
 const LINES_ICON =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M7 3.5h7M7 8h7M7 12.5h7M2 2.5l1.5-.7v3.7M2 10.8c.3-1 2-1 2 .1 0 .8-2 1.5-2 2.6h2.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
@@ -92,10 +92,10 @@ function addLineNumbers(pre: HTMLElement): void {
   for (let i = 0; i < starts.length; ) {
     const { piece } = starts[i];
     const node = nodes[piece];
-    const columns = node.parentElement?.closest(COLUMNS);
-    if (columns || !(node instanceof Text)) {
-      // A single line: there is no line break in the characters laid on columns.
-      (columns ?? node).before(lineMark(i));
+    const anchor = node.parentElement?.closest(LINE_ANCHORS);
+    if (anchor || !(node instanceof Text)) {
+      // None of these spans contains a line break.
+      (anchor ?? node).before(lineMark(i));
       i++;
       continue;
     }
