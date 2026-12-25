@@ -44,6 +44,13 @@ describe('rowDepths and treeGuides', () => {
     expect(rowDepths([2, 3, 5, 3, undefined, 4])).toEqual([0, 1, 2, 1, 0, 1]);
     // The rows after a skipped level are compared with the levels of the rows above, not their depths.
     expect(rowDepths([1, 3, 4, 3, 2])).toEqual([0, 1, 2, 1, 1]);
+    expect(rowDepths([undefined, undefined])).toEqual([0, 0]);
+    // A level of hundreds of digits is the lowest one when it is the only one.
+    expect(rowDepths([undefined, Number('9'.repeat(309))])).toEqual([0, 0]);
+  });
+
+  it('reads any number of rows', () => {
+    expect(rowDepths(Array.from({ length: 300_000 }, () => 2)).every((depth) => depth === 0)).toBe(true);
   });
 
   it('draws the lines of the levels above and the row itself', () => {

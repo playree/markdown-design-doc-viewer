@@ -141,8 +141,8 @@ export const MAX_TREE_LEVELS = 50;
  * A row is a child of the last row above it with a lower level, so a row more than one level deeper is a child too.
  */
 export function rowDepths(levels: (number | undefined)[]): number[] {
-  const lowest = levels.reduce<number>((min, l) => Math.min(min, l ?? min), Infinity);
-  const top = lowest === Infinity ? 0 : lowest;
+  // Not `Math.min(...levels)`, whose arguments are limited in number. A level of hundreds of digits is `Infinity`.
+  const top = levels.reduce((min, l) => (min === undefined || (l !== undefined && l < min) ? l : min), undefined) ?? 0;
   // The levels of the ancestors of the current row, and its own.
   const stack: number[] = [];
   return levels.map((l) => {
