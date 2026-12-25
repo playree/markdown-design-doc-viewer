@@ -15,6 +15,7 @@ import {
   setupDetailColumns,
   spanDetailColumnsForPrint,
 } from './details';
+import { setUpCodeCopy } from './codeCopy';
 import { initTabs, markTabChanges, setUpDiagramTabs, tabStates } from './diagramTabs';
 import { markChanges, markDetailChanges } from './diff';
 import { setupDiffBar } from './diffBar';
@@ -1109,6 +1110,7 @@ export function createPreview(ctx: ViewerContext): Preview {
     diffBar.show(lastDiff);
     watchWireframes(root);
     addZoomButtons();
+    setUpCodeCopy(root, titles);
     markZoomableImages();
     // Not a diagram while some are not drawn yet (`placeDrawn` and `drawPending` show it then), which may be it: the
     // overlay is not closed meanwhile.

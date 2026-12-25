@@ -18,7 +18,7 @@ import { writeNewDocument } from './newDocument';
 import { documentInfoOf, indexBody, type IndexEntry } from '../export/exportIndex';
 import { exportLinks, hasExportLinkUpdates, updateExportLinks, type ExportLinkUpdate, type PendingExportLink } from '../export/exportLinks';
 import { replaceLocalExport, writeSharedAsset } from '../export/replaceLocalExport';
-import { detailsTitles, exportDiff, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap, type ExportAssets } from '../export/exportPage';
+import { controlTitles, exportDiff, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap, type ExportAssets } from '../export/exportPage';
 import { GitError, gitFilesAt, gitRevision, gitShowAt } from '../git/gitCli';
 import { formatRevisionDate, type Revision } from '../git/gitLog';
 import { HeadlessRenderer } from './headless';
@@ -353,7 +353,7 @@ async function exportDocuments(options: ExportOptions): Promise<boolean> {
       const { title: renderedTitle, body, diff, info, documentLinks } = result!;
       const file = basename(document);
       const title = renderedTitle || file;
-      const page = exportPage({ lang: options.lang, title, body, ...await assetsFor(target), settings: options.settings, tocTitle, splitterTitle, detailsTitles: detailsTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
+      const page = exportPage({ lang: options.lang, title, body, ...await assetsFor(target), settings: options.settings, tocTitle, splitterTitle, controlTitles: controlTitles(t), ...(diff ? { diff: exportDiff(diff.view, t) } : {}) });
       const saved = documentLinks.prepare(page);
       mkdirSync(dirname(target), { recursive: true });
       writeFileSync(target, saved.html);

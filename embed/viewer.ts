@@ -18,7 +18,7 @@
 import type { Translate } from '../src/shared/l10n';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type WebviewState } from '../src/shared/protocol';
 import { renderDiff } from '../src/diff/diffRender';
-import { detailsTitles, documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
+import { controlTitles, documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
 import { createMarkdown, renderDocument, renderTokens, type RenderEnv } from '../src/markdown/render';
 import { attachWireframes, loadWireframes, wireframeSources, type WireframeFiles } from '../src/markdown/wireframe';
 import { attachTraceSources, traceSourcePaths } from '../src/markdown/traceability';
@@ -797,7 +797,7 @@ export async function exportDocument(options: ExportOptions, assets: ExportAsset
     },
     tocTitle: t(WEBVIEW_TITLES['toc-title']),
     splitterTitle: t(WEBVIEW_TITLES['splitter-title']),
-    detailsTitles: detailsTitles(t),
+    controlTitles: controlTitles(t),
     ...(diff ? { diff: exportDiff(diff, t) } : {}),
   });
 }

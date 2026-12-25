@@ -16,7 +16,7 @@ import { renderDiff } from '../src/diff/diffRender';
 import { documentInfo, indexBody, isDesignDocSource, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
 import { exportLinks } from '../src/export/exportLinks';
 import { markdownLinkPaths } from '../src/shared/documentLinks';
-import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
+import { controlTitles, documentTitle, exportDiff, exportFileName, exportPage, imageType, renderDiffForExport, renderForExport, stripSourceMap } from '../src/export/exportPage';
 import { formatRevisionDate, parseGitLog, type Revision } from '../src/git/gitLog';
 import { WEBVIEW_TITLES, type DiffView, type FromWebview, type PreviewTheme, type ToWebview } from '../src/shared/protocol';
 import { createMarkdown, escapeHtml, renderTokens, type RenderEnv } from '../src/markdown/render';
@@ -1103,7 +1103,7 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
     settings,
     tocTitle: t(WEBVIEW_TITLES['toc-title']),
     splitterTitle: t(WEBVIEW_TITLES['splitter-title']),
-    detailsTitles: detailsTitles(t),
+    controlTitles: controlTitles(t),
     ...(diff ? { diff: exportDiff(diff, t) } : {}),
   });
   await invoke('write_export', { html: page });
