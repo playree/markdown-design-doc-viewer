@@ -2,7 +2,7 @@
 
 This changelog covers the extension, the command line and the embeddable viewer (npm package `markdown-design-doc-viewer-embed`). The desktop app has its own version and [changelog](desktop/CHANGELOG.md).
 
-## Unreleased
+## 1.7.2
 
 - Code blocks have a button that copies their code, shown at the top right corner while hovering them, in the preview, the embeddable viewer and exported HTML. If automatic copying fails, the code is selected for manual copying.
 - Two more buttons on the code blocks show and hide the line numbers, and the marks of the spaces, tabs and line breaks (also of the fullwidth spaces), in all the code blocks of the document at once, in the preview, the embeddable viewer and exported HTML. They are not copied with the code.
