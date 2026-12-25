@@ -4,7 +4,7 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
-- Code blocks have a button that copies their code, shown at the top right corner while hovering them, in the preview, the embeddable viewer and exported HTML.
+- Code blocks have a button that copies their code, shown at the top right corner while hovering them, in the preview, the embeddable viewer and exported HTML. If automatic copying fails, the code is selected for manual copying.
 - The embeddable viewer has a new module, `markdown-design-doc-viewer-embed/check`, whose `checkDesignDoc(markdown, { lang, config })` returns the warnings the viewer shows above a design document (and the arrows and headings without a link), with their lines. It runs in Node, without a document or Mermaid, for a server that stores design documents. See [Checking documents on a server](docs/embed.md#checking-documents-on-a-server).
 - Documents with thousands of headings of the same text are no longer slow to check and render (it took seconds). The ids of the headings are unchanged.
 - Some unusual documents no longer take seconds or minutes to check and render, or use up the memory: tables with `level=` whose rows go thousands of levels deep, long runs of spaces in a line of a sequence diagram, thousands of links in a line of a flowchart, and thousands of footnotes or `alt` sections.

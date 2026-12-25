@@ -17,20 +17,29 @@ const COPIED_ICON =
 
 /**
  * Adds the button to the code blocks of `root`, once they are shown. `titles` are the translated titles of the viewer
- * (`data-seqnotes-copy-code-*`). Not to a <pre> of the raw HTML with its own style, which may lay it out in its parent
- * (`flex`, `width`), and would not in the wrapper.
+ * (`data-seqnotes-copy-code-*`). Keep a styled <pre> in its parent so its width and flex rules still apply.
  */
 export function setUpCodeCopy(root: Element, titles: DOMStringMap): void {
   // Not `pre:has(> code)`, which throws in the older browsers that exported HTML may be opened in.
   const blocks = new Set(Array.from(root.querySelectorAll('pre > code'), (code) => code.parentElement!));
   for (const pre of blocks) {
+    const button = copyButton(pre, titles);
     if (pre.hasAttribute('style')) {
+      if (pre.style.position === 'static') {
+        pre.style.position = 'relative';
+      }
+      pre.classList.add(WRAPPER);
+      pre.append(button);
+      // Keep the controls in the visible corner of the scrolling <pre>.
+      const follow = () => pre.style.setProperty('--seqnotes-code-offset', `translate(${pre.scrollLeft}px, ${pre.scrollTop}px)`);
+      pre.addEventListener('scroll', follow);
+      follow();
       continue;
     }
     const wrapper = document.createElement('div');
     wrapper.className = WRAPPER;
     pre.replaceWith(wrapper);
-    wrapper.append(pre, copyButton(pre, titles));
+    wrapper.append(pre, button);
   }
 }
 
@@ -54,9 +63,6 @@ function copyButton(pre: HTMLElement, titles: DOMStringMap): HTMLButtonElement {
       show(copied);
       if (copied) {
         timer = window.setTimeout(() => show(false), COPIED_MS);
-      } else {
-        // To be copied with the keyboard.
-        window.getSelection()?.selectAllChildren(pre);
       }
     });
   });
@@ -68,7 +74,7 @@ function copyButton(pre: HTMLElement, titles: DOMStringMap): HTMLButtonElement {
 /** The code of a block as it is written, without its last line break, nor the words a comparison put back in it (diff.ts). */
 function codeOf(pre: HTMLElement): string {
   const code = pre.cloneNode(true) as HTMLElement;
-  code.querySelectorAll('del.seqnotes-diff-del').forEach((deleted) => deleted.remove());
+  code.querySelectorAll(`del.seqnotes-diff-del, .${COPY_BUTTON}, .seqnotes-copy-source`).forEach((el) => el.remove());
   // The line breaks of raw HTML, such as those of a code block in a cell of a table.
   code.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
   return (code.textContent ?? '').replace(/\n$/, '');
@@ -89,7 +95,7 @@ async function copyText(text: string, button: HTMLElement): Promise<boolean> {
   return copyWithSelection(text, button);
 }
 
-/** Copies `text` from a text area next to `button`, selected for the time of the copy. */
+/** Copies `text` from a text area next to `button`, kept selected for manual copying on failure. */
 function copyWithSelection(text: string, button: HTMLElement): boolean {
   const focused = document.activeElement;
   const area = document.createElement('textarea');
@@ -97,12 +103,26 @@ function copyWithSelection(text: string, button: HTMLElement): boolean {
   area.readOnly = true;
   area.className = 'seqnotes-copy-source';
   button.after(area);
+  area.focus({ preventScroll: true });
   area.select();
   let copied = false;
   try {
     copied = document.execCommand('copy');
   } catch {
     // Not copied.
+  }
+  if (!copied && area.matches(':focus')) {
+    // Selecting the <pre> itself would also copy the deleted words of a comparison.
+    area.classList.add('seqnotes-copy-manual');
+    area.setAttribute('aria-label', button.title);
+    area.addEventListener('blur', () => area.remove(), { once: true });
+    area.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        button.focus({ preventScroll: true });
+      }
+    });
+    return false;
   }
   area.remove();
   if (focused instanceof HTMLElement) {

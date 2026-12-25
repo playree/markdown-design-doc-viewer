@@ -716,17 +716,31 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 
 /* A code block and the button that copies it (webview/codeCopy.ts): the margins are still those of the <pre>. */
 /* It can be narrower than its code, as the <pre> can, in a flex or grid container of the raw HTML. */
-.seqnotes-code { position: relative; min-width: 0; }
+.seqnotes-code { position: relative; }
+div.seqnotes-code { min-width: 0; }
 .seqnotes-copy-button { top: 4px; right: 4px; }
-/* What is copied where the page has no access to the clipboard: selected for the time of the copy, and not seen. */
+pre.seqnotes-code > :is(.seqnotes-copy-button, .seqnotes-copy-source) { transform: var(--seqnotes-code-offset); }
+/* Show the selected text for manual copying only if both clipboard methods failed. */
 .seqnotes-copy-source { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: none; opacity: 0; }
+.seqnotes-copy-manual {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  z-index: 2;
+  opacity: 1;
+  resize: none;
+  white-space: pre;
+  font-family: var(--vscode-editor-font-family, monospace);
+  color: var(--vscode-editor-foreground);
+  background: var(--vscode-editor-background);
+}
 @media (hover: none) {
   .seqnotes-copy-button { opacity: 1; }
   /* Always shown: room for it at the end of the lines, which could not be read under it. */
-  .seqnotes-code > pre { padding-right: 38px; }
+  .seqnotes-code > pre, pre.seqnotes-code { padding-right: 38px; }
 }
 @media print {
-  .seqnotes-copy-button { display: none; }
+  .seqnotes-copy-button, .seqnotes-copy-source { display: none; }
 }
 
 /* Images open in the zoom overlay on click. */
