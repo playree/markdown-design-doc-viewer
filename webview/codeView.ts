@@ -24,9 +24,9 @@ const WHITESPACE_ICON =
 
 export type CodePart = { kind: 'text' | 'space' | 'wide' | 'tab' | 'break'; text: string };
 
-const PART_RE = /( +)|(\u3000)|(\t)|(\r\n|\n)|[^ \u3000\t\n\r]+|\r/g;
+const PART_RE = /( )|(\u3000)|(\t)|(\r\n|\n)|[^ \u3000\t\n\r]+|\r/g;
 
-/** Splits code into its runs of spaces, its fullwidth spaces, tabs and line breaks one by one, and the text between them. */
+/** Splits code into its spaces, fullwidth spaces, tabs and line breaks one by one, and the text between them. */
 export function codeParts(code: string): CodePart[] {
   return Array.from(code.matchAll(PART_RE), ([text, space, wide, tab, br]) => ({
     kind: space ? 'space' : wide ? 'wide' : tab ? 'tab' : br ? 'break' : 'text',

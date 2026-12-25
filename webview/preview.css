@@ -784,18 +784,21 @@ pre.seqnotes-code > :is(.seqnotes-code-buttons, .seqnotes-copy-source) { transfo
 .seqnotes-code-whitespace .seqnotes-code-tab::before { content: "\2192"; }
 .seqnotes-code-whitespace .seqnotes-code-break::before { content: "\21b5"; }
 /*
- * An open box (as U+2423) at the bottom of each space, whatever the font: its bottom line, and its two sides over it.
- * Narrower than the space, so that those next to one another are told apart. In px, so that the sides are rounded to the
- * same pixel as the line, not below it.
+ * An open box (as U+2423) at the bottom of each space, whatever the font. Narrower than the space, so that those next to
+ * one another are told apart. Drawn with borders, which the browser aligns with the pixels: the spaces are not a whole
+ * number of pixels wide, and the lines of a repeated background would be blurred in some of them, and look thicker.
  */
-.seqnotes-code-whitespace .seqnotes-code-space {
-  --seqnotes-space-side: transparent 15%, var(--seqnotes-muted) 15% calc(15% + 1px), transparent calc(15% + 1px);
-  background:
-    linear-gradient(to right, transparent 15%, var(--seqnotes-muted) 15% 85%, transparent 85%) 0 calc(100% - 1px) / 1ch 1px repeat-x,
-    linear-gradient(to right, var(--seqnotes-space-side)) 0 calc(100% - 1px) / 1ch 4px repeat-x,
-    linear-gradient(to left, var(--seqnotes-space-side)) 0 calc(100% - 1px) / 1ch 4px repeat-x;
-  -webkit-print-color-adjust: exact;
-  print-color-adjust: exact;
+.seqnotes-code-whitespace .seqnotes-code-space { position: relative; }
+.seqnotes-code-whitespace .seqnotes-code-space::before {
+  content: "";
+  position: absolute;
+  left: 15%;
+  right: 15%;
+  bottom: 0;
+  height: 3px;
+  border: 1px solid var(--seqnotes-muted);
+  border-top: none;
+  pointer-events: none;
 }
 .seqnotes-code-whitespace .seqnotes-code-wide { outline: 1px dotted var(--seqnotes-muted); outline-offset: -2px; }
 

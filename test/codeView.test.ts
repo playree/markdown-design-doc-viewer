@@ -4,9 +4,9 @@ import { codeParts, lineStarts } from '../webview/codeView';
 const kinds = (code: string): string[] => codeParts(code).map(({ kind, text }) => `${kind}:${JSON.stringify(text)}`);
 
 describe('codeParts', () => {
-  it('splits the runs of spaces, and each fullwidth space, tab and line break', () => {
+  it('splits each space, fullwidth space, tab and line break', () => {
     expect(kinds('\t\ta  b\u3000\u3000c \n\n')).toEqual([
-      'tab:"\\t"', 'tab:"\\t"', 'text:"a"', 'space:"  "', 'text:"b"', 'wide:"\u3000"', 'wide:"\u3000"', 'text:"c"', 'space:" "', 'break:"\\n"', 'break:"\\n"',
+      'tab:"\\t"', 'tab:"\\t"', 'text:"a"', 'space:" "', 'space:" "', 'text:"b"', 'wide:"\u3000"', 'wide:"\u3000"', 'text:"c"', 'space:" "', 'break:"\\n"', 'break:"\\n"',
     ]);
   });
 
