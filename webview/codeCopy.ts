@@ -1,11 +1,14 @@
 /**
- * The button at the top right corner of each code block that copies its code: in the preview (preview.ts) and in an
- * exported HTML file (export.ts).
+ * The buttons at the top right corner of each code block, in the preview (preview.ts) and in an exported HTML file
+ * (export.ts): the one that copies its code, and those of codeView.ts.
  */
+import type { CodeView } from './codeView';
 
-/** What a code block is wrapped in, with its button: in the <pre>, the button would scroll with the code. */
+/** What a code block is wrapped in, with its buttons: in the <pre>, they would scroll with the code. */
 const WRAPPER = 'seqnotes-code';
-export const COPY_BUTTON = 'seqnotes-copy-button';
+/** What the buttons of a code block are in. */
+export const CODE_BUTTONS = 'seqnotes-code-buttons';
+const COPY_BUTTON = 'seqnotes-copy-button';
 const COPIED = 'seqnotes-copied';
 /** How long the button shows that the code was copied, in ms. */
 const COPIED_MS = 2000;
@@ -16,20 +19,24 @@ const COPIED_ICON =
   '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>';
 
 /**
- * Adds the button to the code blocks of `root`, once they are shown. `titles` are the translated titles of the viewer
+ * Adds the buttons to the code blocks of `root`, once they are shown, and what `view` shows in them. `titles` are the translated titles of the viewer
  * (`data-seqnotes-copy-code-*`). Keep a styled <pre> in its parent so its width and flex rules still apply.
  */
-export function setUpCodeCopy(root: Element, titles: DOMStringMap): void {
+export function setUpCodeCopy(root: Element, titles: DOMStringMap, view: CodeView): void {
   // Not `pre:has(> code)`, which throws in the older browsers that exported HTML may be opened in.
   const blocks = new Set(Array.from(root.querySelectorAll('pre > code'), (code) => code.parentElement!));
   for (const pre of blocks) {
-    const button = copyButton(pre, titles);
+    const buttons = document.createElement('div');
+    buttons.className = CODE_BUTTONS;
+    buttons.append(...view.buttons(), copyButton(pre, titles));
+    // Not a jump to the source line.
+    buttons.addEventListener('dblclick', (e) => e.stopPropagation());
     if (pre.hasAttribute('style')) {
       if (pre.style.position === 'static') {
         pre.style.position = 'relative';
       }
       pre.classList.add(WRAPPER);
-      pre.append(button);
+      pre.append(buttons);
       // Keep the controls in the visible corner of the scrolling <pre>.
       const follow = () => pre.style.setProperty('--seqnotes-code-offset', `translate(${pre.scrollLeft}px, ${pre.scrollTop}px)`);
       pre.addEventListener('scroll', follow);
@@ -39,8 +46,9 @@ export function setUpCodeCopy(root: Element, titles: DOMStringMap): void {
     const wrapper = document.createElement('div');
     wrapper.className = WRAPPER;
     pre.replaceWith(wrapper);
-    wrapper.append(pre, button);
+    wrapper.append(pre, buttons);
   }
+  view.update(blocks);
 }
 
 function copyButton(pre: HTMLElement, titles: DOMStringMap): HTMLButtonElement {
@@ -66,15 +74,13 @@ function copyButton(pre: HTMLElement, titles: DOMStringMap): HTMLButtonElement {
       }
     });
   });
-  // Not a jump to the source line.
-  button.addEventListener('dblclick', (e) => e.stopPropagation());
   return button;
 }
 
 /** The code of a block as it is written, without its last line break, nor the words a comparison put back in it (diff.ts). */
 function codeOf(pre: HTMLElement): string {
   const code = pre.cloneNode(true) as HTMLElement;
-  code.querySelectorAll(`del.seqnotes-diff-del, .${COPY_BUTTON}, .seqnotes-copy-source`).forEach((el) => el.remove());
+  code.querySelectorAll(`del.seqnotes-diff-del, .${CODE_BUTTONS}, .seqnotes-copy-source`).forEach((el) => el.remove());
   // The line breaks of raw HTML, such as those of a code block in a cell of a table.
   code.querySelectorAll('br').forEach((br) => br.replaceWith('\n'));
   return (code.textContent ?? '').replace(/\n$/, '');
@@ -95,14 +101,14 @@ async function copyText(text: string, button: HTMLElement): Promise<boolean> {
   return copyWithSelection(text, button);
 }
 
-/** Copies `text` from a text area next to `button`, kept selected for manual copying on failure. */
+/** Copies `text` from a text area next to the buttons, kept selected for manual copying on failure. */
 function copyWithSelection(text: string, button: HTMLElement): boolean {
   const focused = document.activeElement;
   const area = document.createElement('textarea');
   area.value = text;
   area.readOnly = true;
   area.className = 'seqnotes-copy-source';
-  button.after(area);
+  button.closest(`.${CODE_BUTTONS}`)!.after(area);
   area.focus({ preventScroll: true });
   area.select();
   // Not when the code block was replaced or hidden while waiting for the Clipboard API: the command copies whatever is

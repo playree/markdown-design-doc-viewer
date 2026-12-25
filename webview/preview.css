@@ -665,7 +665,7 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 
 .seqnotes-zoom-button,
 .seqnotes-zoom-toolbar button,
-.seqnotes-copy-button,
+.seqnotes-code-buttons button,
 .seqnotes-table-plain-toggle,
 .seqnotes-table-detail-toggle {
   display: inline-flex;
@@ -685,24 +685,29 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 }
 .seqnotes-zoom-button:hover,
 .seqnotes-zoom-toolbar button:hover,
-.seqnotes-copy-button:hover,
+.seqnotes-code-buttons button:hover,
 .seqnotes-table-plain-toggle:hover,
 .seqnotes-table-detail-toggle:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
 .seqnotes-zoom-button:focus-visible,
 .seqnotes-zoom-toolbar button:focus-visible,
-.seqnotes-copy-button:focus-visible,
+.seqnotes-code-buttons button:focus-visible,
 .seqnotes-table-plain-toggle:focus-visible,
 .seqnotes-table-detail-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 
 /* Shown over the top right corner of a diagram (or of a code block, or the header of a table with options) while hovering it. */
 .seqnotes-zoom-button,
-.seqnotes-copy-button,
+.seqnotes-code-buttons,
 .seqnotes-table-plain-toggle,
 .seqnotes-table-detail-toggle {
   position: absolute;
   top: 0;
   right: 0;
   z-index: 1;
+}
+.seqnotes-zoom-button,
+.seqnotes-code-buttons button,
+.seqnotes-table-plain-toggle,
+.seqnotes-table-detail-toggle {
   opacity: 0;
   border: 1px solid var(--vscode-editorWidget-border, var(--seqnotes-border));
   background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
@@ -710,16 +715,22 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 }
 .seqnotes-diagram:hover > .seqnotes-zoom-button,
 .seqnotes-zoom-button:focus-visible,
-.seqnotes-code:hover > .seqnotes-copy-button,
-.seqnotes-copy-button:is(:focus-visible, .seqnotes-copied),
+.seqnotes-code:hover > .seqnotes-code-buttons button,
+.seqnotes-code-buttons button:is(:focus-visible, .seqnotes-copied),
 .seqnotes-table-plain-toggle:focus-visible { opacity: 1; }
 
-/* A code block and the button that copies it (webview/codeCopy.ts): the margins are still those of the <pre>. */
+/* A code block and its buttons (webview/codeCopy.ts): the margins are still those of the <pre>. */
 /* It can be narrower than its code, as the <pre> can, in a flex or grid container of the raw HTML. */
 .seqnotes-code { position: relative; }
 div.seqnotes-code { min-width: 0; }
-.seqnotes-copy-button { top: 4px; right: 4px; }
-pre.seqnotes-code > :is(.seqnotes-copy-button, .seqnotes-copy-source) { transform: var(--seqnotes-code-offset); }
+/* Hidden, they do not take the clicks of what is under them, which can be next to a narrow block. */
+.seqnotes-code-buttons { top: 4px; right: 4px; display: flex; gap: 2px; pointer-events: none; }
+.seqnotes-code:hover > .seqnotes-code-buttons button,
+.seqnotes-code-buttons button:focus-visible { pointer-events: auto; }
+/* Below one another in a block narrower than them, the one that copies the code at the top. */
+div.seqnotes-code > .seqnotes-code-buttons { flex-wrap: wrap-reverse; justify-content: flex-end; max-width: calc(100% - 8px); }
+.seqnotes-code-buttons button[aria-pressed="true"] { color: var(--seqnotes-accent); border-color: var(--seqnotes-accent); }
+pre.seqnotes-code > :is(.seqnotes-code-buttons, .seqnotes-copy-source) { transform: var(--seqnotes-code-offset); }
 /* Show the selected text for manual copying only if both clipboard methods failed. */
 .seqnotes-copy-source { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: none; opacity: 0; }
 .seqnotes-copy-manual {
@@ -735,13 +746,50 @@ pre.seqnotes-code > :is(.seqnotes-copy-button, .seqnotes-copy-source) { transfor
   background: var(--vscode-editor-background);
 }
 @media (hover: none) {
-  .seqnotes-copy-button { opacity: 1; }
+  .seqnotes-code-buttons button { opacity: 1; pointer-events: auto; }
   /* Always shown: room for it at the end of the lines, which could not be read under it. */
-  .seqnotes-code > pre, pre.seqnotes-code { padding-right: 38px; }
+  .seqnotes-code > pre, pre.seqnotes-code { padding-right: 94px; }
 }
 @media print {
-  .seqnotes-copy-button, .seqnotes-copy-source { display: none; }
+  .seqnotes-code-buttons, .seqnotes-copy-source { display: none; }
 }
+
+/*
+ * The line numbers and the marks of the spaces and line breaks of the code blocks (webview/codeView.ts), while they are
+ * shown: drawn without changing the width of the text, so that the tabs and the columns stay where they are.
+ */
+.seqnotes-code-lines .seqnotes-code-lines-added,
+.seqnotes-code-whitespace .seqnotes-code-whitespace-added { position: relative; }
+/* Room for the numbers, also in a <pre> with its own padding in the raw HTML. */
+.seqnotes-code-lines .seqnotes-code-lines-added { padding-left: calc(var(--seqnotes-line-digits, 1) * 1ch + 26px) !important; }
+.seqnotes-code-lines .seqnotes-code-line::before,
+.seqnotes-code-whitespace :is(.seqnotes-code-tab, .seqnotes-code-break)::before {
+  position: absolute;
+  color: var(--seqnotes-muted);
+  font-style: normal;
+  font-weight: normal;
+  /* As high as the line, which is that of the <pre>: its font is larger than that of the <code>. */
+  line-height: calc(1.45 / 0.9);
+  text-decoration: none;
+  pointer-events: none;
+  user-select: none;
+}
+/* At the left edge of the block, on the line of its element. */
+.seqnotes-code-lines .seqnotes-code-line::before {
+  content: attr(data-seqnotes-number);
+  left: 10px;
+  width: calc(var(--seqnotes-line-digits, 1) * 1ch);
+  text-align: right;
+}
+.seqnotes-code-whitespace .seqnotes-code-tab::before { content: "\2192"; }
+.seqnotes-code-whitespace .seqnotes-code-break::before { content: "\21b5"; }
+/* A dot in the middle of each space, whatever the font. */
+.seqnotes-code-whitespace .seqnotes-code-space {
+  background: radial-gradient(circle, var(--seqnotes-muted) 0.07em, transparent 0.1em) 0 0 / 1ch 100% repeat-x;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+.seqnotes-code-whitespace .seqnotes-code-wide { outline: 1px solid var(--seqnotes-muted); outline-offset: -2px; }
 
 /* Images open in the zoom overlay on click. */
 .seqnotes-zoomable { cursor: zoom-in; }

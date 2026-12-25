@@ -243,10 +243,10 @@ export function exportDiff({ label, stats }: DiffView, t: Translate): ExportDiff
 
 /**
  * The texts of the buttons of an exported page (webview/export.ts), in the language of `t`: that opens and folds the
- * ranges of the detailed design, and those that copy the code blocks.
+ * ranges of the detailed design, and those of the code blocks.
  */
 export function controlTitles(t: Translate): Record<string, string> {
-  return Object.fromEntries(['details-show-title', 'details-hide-title', 'copy-code-title', 'copy-code-done-title'].map((name) => [`data-seqnotes-${name}`, t(WEBVIEW_TITLES[name])]));
+  return Object.fromEntries(['details-show-title', 'details-hide-title', 'copy-code-title', 'copy-code-done-title', 'code-line-numbers-title', 'code-whitespace-title'].map((name) => [`data-seqnotes-${name}`, t(WEBVIEW_TITLES[name])]));
 }
 
 /** The exported HTML file: a single page with its styles and script inlined, or with `assets`, referring to their files. */
