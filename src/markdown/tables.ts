@@ -130,12 +130,19 @@ type TokenConstructor = StateCore['Token'];
 type Guide = 'pipe' | 'blank' | 'tee' | 'elbow';
 
 /**
+ * The levels of a tree shown: the deeper rows are shown at the last one. Each row has a guide per level above it, so that
+ * a table whose rows go deeper and deeper would take an amount of memory that is the square of its rows.
+ */
+export const MAX_TREE_LEVELS = 50;
+
+/**
  * The depth of each row (0 for the top), from the level of each row (undefined when it is not an integer, taken as the top).
+ * Not limited to `MAX_TREE_LEVELS`.
  * A row is a child of the last row above it with a lower level, so a row more than one level deeper is a child too.
  */
 export function rowDepths(levels: (number | undefined)[]): number[] {
-  const valid = levels.filter((l): l is number => l !== undefined);
-  const top = valid.length === 0 ? 0 : Math.min(...valid);
+  const lowest = levels.reduce<number>((min, l) => Math.min(min, l ?? min), Infinity);
+  const top = lowest === Infinity ? 0 : lowest;
   // The levels of the ancestors of the current row, and its own.
   const stack: number[] = [];
   return levels.map((l) => {
@@ -479,10 +486,12 @@ function formatTable(
       tokens[tree.open].attrJoin('class', 'seqnotes-tree-head');
     }
     const toggle = state.md.utils.escapeHtml(t('Child rows'));
+    const warnAt = (row: Row, message: string): void => warn(message, tokens[row.open].map?.[0] ?? line);
     for (const group of groups) {
-      formatTree(tokens, group.rows, level, treeColumn, toggle, span, (text, row) =>
-        warn(t('The level "{0}" is not an integer.', text), tokens[row.open].map?.[0] ?? line),
-      );
+      formatTree(tokens, group.rows, level, treeColumn, toggle, span, {
+        notInteger: (text, row) => warnAt(row, t('The level "{0}" is not an integer.', text)),
+        tooDeep: (row) => warnAt(row, t('The tree of the rows is deeper than {0} levels: the deeper rows are shown at level {0}.', MAX_TREE_LEVELS)),
+      });
     }
   }
   const omitDetails = (state.env as RenderEnv | undefined)?.omitDetails === true;
@@ -582,18 +591,23 @@ function groupHeadingCell(
 
 function formatTree(
   tokens: Token[], body: Row[], levelColumn: number, treeColumn: number, toggle: string,
-  span: (html: string) => Token, warn: (text: string, row: Row) => void,
+  span: (html: string) => Token, warn: { notInteger(text: string, row: Row): void; tooDeep(row: Row): void },
 ): void {
-  const depths = rowDepths(
+  const allDepths = rowDepths(
     body.map((row) => {
       const text = toAsciiDigits(row.cells[levelColumn]?.inline.content.trim() ?? '');
       if (/^\d+$/.test(text)) {
         return Number(text);
       }
-      warn(text, row);
+      warn.notInteger(text, row);
       return undefined;
     }),
   );
+  const deep = allDepths.findIndex((depth) => depth >= MAX_TREE_LEVELS);
+  if (deep >= 0) {
+    warn.tooDeep(body[deep]);
+  }
+  const depths = allDepths.map((depth) => Math.min(depth, MAX_TREE_LEVELS - 1));
   const { guides, parent } = treeGuides(depths);
   body.forEach((row, i) => {
     const cell = row.cells[treeColumn];

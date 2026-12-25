@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { renderDiff } from '../src/diff/diffRender';
 import { collectIssues } from '../src/authoring/issues';
+import { translator } from '../embed/translator';
 import { createMarkdown, renderDocument } from '../src/markdown/render';
-import { itemRows, parseTableOptions, rowDepths, treeGuides } from '../src/markdown/tables';
+import { itemRows, MAX_TREE_LEVELS, parseTableOptions, rowDepths, treeGuides } from '../src/markdown/tables';
 
 const md = createMarkdown();
 const doc = (...lines: string[]): string => lines.join('\n');
@@ -49,6 +50,40 @@ describe('rowDepths and treeGuides', () => {
     const { guides, parent } = treeGuides([0, 1, 2, 1, 2, 0, 1]);
     expect(guides).toEqual([[], ['tee'], ['pipe', 'elbow'], ['elbow'], ['blank', 'elbow'], [], ['elbow']]);
     expect(parent).toEqual([true, true, false, true, false, true, false]);
+  });
+});
+
+describe('the limit of the levels of a tree', () => {
+  const treeOf = (levels: (number | string)[], options = 'level=L'): string => doc(`<!-- table: ${options} -->`, '| L | N |', '|---|---|', ...levels.map((level) => `| ${level} | x |`));
+  const deeper = (count: number): number[] => Array.from({ length: count }, (_, i) => i + 1);
+  const depths = (source: string): number[] => Array.from(renderDocument(md, source).matchAll(/data-seqnotes-depth="(\d+)"/g), (m) => Number(m[1]));
+  const message = 'The tree of the rows is deeper than 50 levels: the deeper rows are shown at level 50.';
+
+  it('shows the rows deeper than 50 levels at the last one, with one warning', () => {
+    const source = treeOf([...deeper(53), 51, 2, 3]);
+    expect(depths(source)).toEqual([...Array.from({ length: 50 }, (_, i) => i), 49, 49, 49, 49, 1, 2]);
+    // At the first row too deep: the three lines before the rows, and its 50 rows above.
+    expect(collectIssues(md, source)).toEqual([{ line: 53, severity: 'warning', message }]);
+    expect(collectIssues(md, source, translator('ja')).map((issue) => issue.message)).toEqual([
+      '表の階層が 50 段を超えています。50 段より深い行は 50 段目に表示します。',
+    ]);
+  });
+
+  it('counts the levels of the rows, not their numbers', () => {
+    expect(collectIssues(md, treeOf(deeper(50)))).toEqual([]);
+    expect(depths(treeOf([1, 100, 200]))).toEqual([0, 1, 2]);
+    expect(collectIssues(md, treeOf([1, 100, 200]))).toEqual([]);
+  });
+
+  it('warns once for the tree of each group', () => {
+    const source = doc(treeOf([], 'level=L group'), '|  | One |', ...deeper(52).map((l) => `| ${l} | x |`), '|  | Two |', '| 1 | x |', '|  | Three |', ...deeper(51).map((l) => `| ${l} | x |`));
+    expect(collectIssues(md, source).map((issue) => issue.message)).toEqual([message, message]);
+  });
+
+  it('draws a number of guides proportional to the rows', () => {
+    const rows = 5000;
+    const guides = renderDocument(md, treeOf(deeper(rows))).match(/seqnotes-tree-(?:pipe|blank|tee|elbow)/g)!;
+    expect(guides.length).toBeLessThanOrEqual(rows * (MAX_TREE_LEVELS - 1));
   });
 });
 

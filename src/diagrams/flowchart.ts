@@ -38,13 +38,15 @@ const SHAPES: [string, string[]][] = [
   ['>', [']']],
 ];
 
-// Links, with an optional edge id (`e1@-->`) and edge text in pipes (`-->|yes|`).
-const LINK_RE = /^\s*(?:[^\s"]+@)?(?:[xo<]?--+[-xo>]|[xo<]?==+[=xo>]|[xo<]?-?\.+-[xo>]?|~~~+)\s*(?:\|(?:"[^"]*"|[^|"])*\|\s*)?/;
+// The patterns of the links are sticky: they are read at a position of the line.
+// Links, with edge text in pipes (`-->|yes|`). An edge id may precede them (`e1@-->`, `edgeIds`).
+const LINK_RE = /(?:[xo<]?--+[-xo>]|[xo<]?==+[=xo>]|[xo<]?-?\.+-[xo>]?|~~~+)\s*(?:\|(?:"[^"]*"|[^|"])*\|\s*)?/y;
 // Links with the edge text inside them: `-- text -->`, `== text ==>`, `-. text .->`.
 const TEXT_LINK_RES = [
-  /^\s*[xo<]?--(?![-xo>])(.*?)--+[-xo>]\s*/,
-  /^\s*[xo<]?==(?![=xo>])(.*?)==+[=xo>]\s*/,
-  /^\s*[xo<]?-\.(.*?)\.+-[xo>]?\s*/,
+  /[xo<]?--(?![-xo>]).*?--+[-xo>]\s*/y,
+  /[xo<]?==(?![=xo>]).*?==+[=xo>]\s*/y,
+  // Up to the last dot: `\.+-` would read a run of dots again from each of them.
+  /[xo<]?-\..*?\.-[xo>]?\s*/y,
 ];
 
 const SHAPE_DATA_LABEL_RE = /\blabel\s*:\s*(?:"([^"]*)"|'([^']*)'|([^,}\n]*))/;
@@ -114,15 +116,45 @@ function readNode(s: string): { node: NodeRef; length: number } | undefined {
   return { node: { id: id[0], label }, length: pos };
 }
 
-function readLink(s: string): number | undefined {
-  const link = LINK_RE.exec(s);
-  if (link) {
-    return link[0].length;
+/** The end of the match of a sticky `re` at `pos`. */
+function endOfMatch(re: RegExp, line: string, pos: number): number | undefined {
+  re.lastIndex = pos;
+  return re.test(line) ? re.lastIndex : undefined;
+}
+
+/**
+ * Finds the end of the edge id (`e1@`) at a position of `line`: after the last `@` right before a link, among the characters
+ * up to a space or a quote. It is the same for all the positions of such a run, so each run is only read once.
+ */
+function edgeIds(line: string): (pos: number) => number | undefined {
+  let runEnd = -1;
+  /** The position of that `@` in the run, -1 without one. */
+  let at = -1;
+  return (pos) => {
+    if (pos >= runEnd) {
+      runEnd = endOfMatch(/[^\s"]*/y, line, pos)!;
+      const run = line.slice(pos, runEnd);
+      let index = run.lastIndexOf('@');
+      while (index > 0 && endOfMatch(LINK_RE, line, pos + index + 1) === undefined) {
+        index = run.lastIndexOf('@', index - 1);
+      }
+      at = index > 0 ? pos + index : -1;
+    }
+    // An id has at least one character.
+    return at > pos ? at + 1 : undefined;
+  };
+}
+
+/** The end of the link at `pos`. */
+function readLink(line: string, pos: number, edgeIdEnd: (pos: number) => number | undefined): number | undefined {
+  const link = endOfMatch(LINK_RE, line, edgeIdEnd(pos) ?? pos);
+  if (link !== undefined) {
+    return link;
   }
   for (const re of TEXT_LINK_RES) {
-    const m = re.exec(s);
-    if (m) {
-      return m[0].length;
+    const end = endOfMatch(re, line, pos);
+    if (end !== undefined) {
+      return end;
     }
   }
   return undefined;
@@ -131,37 +163,31 @@ function readLink(s: string): number | undefined {
 /** The nodes of a statement line like `A[label] --> B & C`. Stops at the first part it cannot read. */
 function readStatements(line: string): NodeRef[] {
   const nodes: NodeRef[] = [];
-  let s = line;
+  const edgeIdEnd = edgeIds(line);
+  const skipSpaces = (from: number): number => endOfMatch(/\s*/y, line, from)!;
   let expectNode = true;
-  for (;;) {
-    s = s.replace(/^\s+/, '');
-    if (s === '') {
-      break;
-    }
-    if (s.startsWith(';')) {
-      s = s.slice(1);
+  for (let pos = skipSpaces(0); pos < line.length; pos = skipSpaces(pos)) {
+    if (line[pos] === ';') {
+      pos++;
       expectNode = true;
-      continue;
-    }
-    if (expectNode) {
-      const read = readNode(s);
+    } else if (expectNode) {
+      const read = readNode(line.slice(pos));
       if (!read) {
         break;
       }
       nodes.push(read.node);
-      s = s.slice(read.length);
-      const amp = /^\s*&/.exec(s);
-      if (amp) {
-        s = s.slice(amp[0].length);
+      pos = skipSpaces(pos + read.length);
+      if (line[pos] === '&') {
+        pos++;
       } else {
         expectNode = false;
       }
     } else {
-      const length = readLink(s);
-      if (length === undefined) {
+      const end = readLink(line, pos, edgeIdEnd);
+      if (end === undefined) {
         break;
       }
-      s = s.slice(length);
+      pos = end;
       expectNode = true;
     }
   }

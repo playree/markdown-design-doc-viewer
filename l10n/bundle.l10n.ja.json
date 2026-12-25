@@ -279,6 +279,7 @@
   "Write \"group\" only once in the table options.": "表のオプションの \"group\" は 1 回だけ書いてください。",
   "Write \"group\" without a column: the rows with only one cell filled are the group headings.": "\"group\" に列を指定しないでください。セルを 1 つだけ埋めた行がグループの見出しになります。",
   "The level \"{0}\" is not an integer.": "階層「{0}」が整数ではありません。",
+  "The tree of the rows is deeper than {0} levels: the deeper rows are shown at level {0}.": "表の階層が {0} 段を超えています。{0} 段より深い行は {0} 段目に表示します。",
   "The table options are not followed by a table.": "表のオプションの直後に表がありません。",
   "The right border of this line is at column {0}, not at column {1} as at the top of the box. A wide character (such as Japanese) takes two columns, and the others one.": "この行の右端の罫線は {0} 桁目で、枠の上端（{1} 桁目）と揃っていません。全角文字（日本語など）は 2 桁、そのほかの文字は 1 桁で数えます。",
   "Align the right border at column {0}": "右端の罫線を {0} 桁目に揃える",

@@ -203,7 +203,7 @@ const warnings = issues.filter((issue) => issue.severity === 'warning');
 
 - 設計書が参照するファイルは読みません。ビューアが警告する、[ワイヤーフレーム](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.ja.md)のパーツの紐付けと、出典の台帳の処理（[トレーサビリティ](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.ja.md)）は検査しません。
 - 図を mermaid で読むわけではないので、図の構文エラーは返しません。
-- 同期関数のため、検査が終わるまで呼び出し元のスレッドはほかの処理を実行できません。特殊な設計書では、同じ大きさのほかの設計書よりずっと多くの時間やメモリを使うことがあります（たとえば `level=` を指定した表の行が何千段も深くなると、プロセスのメモリを使い切ることがあります）。信頼できない設計書を検査するときは、入力サイズを制限し、ワーカースレッドで検査してください。JavaScript のヒープサイズは `node:worker_threads` の `resourceLimits` で制限できます。実行時間を制限するには、親スレッドでタイマーを設定し、制限時間を超えたら `worker.terminate()` を呼び出してください。
+- 同期関数のため、検査が終わるまで呼び出し元のスレッドはほかの処理を実行できません。時間とメモリは設計書の大きさに応じて増え、特殊な設計書では、同じ大きさのほかの設計書より多く使うことがあります。信頼できない設計書を検査するときは、入力サイズを制限し、ワーカースレッドで検査してください。JavaScript のヒープサイズは `node:worker_threads` の `resourceLimits` で制限できます。実行時間を制限するには、親スレッドでタイマーを設定し、制限時間を超えたら `worker.terminate()` を呼び出してください。
 
 ## スタイル
 
