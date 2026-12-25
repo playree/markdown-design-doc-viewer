@@ -105,13 +105,16 @@ function copyWithSelection(text: string, button: HTMLElement): boolean {
   button.after(area);
   area.focus({ preventScroll: true });
   area.select();
+  // Not when the code block was replaced or hidden while waiting for the Clipboard API: the command copies whatever is
+  // selected in the page, which would then be something else.
+  const selected = area.matches(':focus') && area.selectionStart === 0 && area.selectionEnd === area.value.length;
   let copied = false;
   try {
-    copied = document.execCommand('copy');
+    copied = selected && document.execCommand('copy');
   } catch {
     // Not copied.
   }
-  if (!copied && area.matches(':focus')) {
+  if (!copied && selected) {
     // Selecting the <pre> itself would also copy the deleted words of a comparison.
     area.classList.add('seqnotes-copy-manual');
     area.setAttribute('aria-label', button.title);
