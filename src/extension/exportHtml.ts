@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import * as vscode from 'vscode';
-import { detailsTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
+import { controlTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, parseForExport, renderDiffForExport, renderForExport, stripSourceMap } from '../export/exportPage';
 import { embeddableFile, readComparedFile, readTokenTraceSources, readTokenWireframes, readTraceSources, readWireframes, realEmbeddableFolders, resolveDocumentPath } from './documentFiles';
 import { attachTraceSources } from '../markdown/traceability';
 import { attachWireframes } from '../markdown/wireframe';
@@ -137,7 +137,7 @@ async function exportDocumentPage(
     settings,
     tocTitle: vscode.l10n.t(WEBVIEW_TITLES['toc-title']),
     splitterTitle: vscode.l10n.t(WEBVIEW_TITLES['splitter-title']),
-    detailsTitles: detailsTitles(vscode.l10n.t),
+    controlTitles: controlTitles(vscode.l10n.t),
     ...(diff ? { diff: exportDiff(diff, vscode.l10n.t) } : {}),
   });
   return { page, title: pageTitle };

@@ -105,6 +105,8 @@ export const WEBVIEW_TITLES: Record<string, string> = {
   'zoom-out-title': 'Zoom out',
   'zoom-fit-title': 'Fit to window',
   'zoom-close-title': 'Close',
+  'copy-code-title': 'Copy code',
+  'copy-code-done-title': 'Copied',
   'diff-added': '{0} added',
   'diff-changed': '{0} changed',
   'diff-deleted': '{0} deleted',

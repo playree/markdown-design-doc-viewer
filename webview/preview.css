@@ -511,8 +511,10 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
   box-shadow: 0 2px 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.16));
 }
 .seqnotes-footnote-popup[hidden] { display: none; }
-.seqnotes-footnote-popup > :first-child { margin-top: 0; }
-.seqnotes-footnote-popup > :last-child { margin-bottom: 0; }
+.seqnotes-footnote-popup > :first-child,
+.seqnotes-footnote-popup > .seqnotes-code:first-child > pre { margin-top: 0; }
+.seqnotes-footnote-popup > :last-child,
+.seqnotes-footnote-popup > .seqnotes-code:last-child > pre { margin-bottom: 0; }
 @media print {
   .seqnotes-footnote-popup { display: none; }
 }
@@ -563,7 +565,8 @@ html:has(> body[data-seqnotes-theme="dark"]:is(.vscode-light, .vscode-high-contr
 :where(.seqnotes-viewer) summary:hover { background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.2)); }
 :where(.seqnotes-viewer) summary:hover::before { border-color: var(--seqnotes-accent); }
 :where(.seqnotes-viewer) summary:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
-:where(.seqnotes-viewer) details > :last-child:not(summary) { margin-bottom: 0; }
+:where(.seqnotes-viewer) details > :last-child:not(summary),
+:where(.seqnotes-viewer) details > .seqnotes-code:last-child > pre { margin-bottom: 0; }
 
 /*
  * A range of the detailed design (`<!-- detail -->`, render.ts): folded into a quiet bar, so that the document reads at
@@ -662,6 +665,7 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 
 .seqnotes-zoom-button,
 .seqnotes-zoom-toolbar button,
+.seqnotes-copy-button,
 .seqnotes-table-plain-toggle,
 .seqnotes-table-detail-toggle {
   display: inline-flex;
@@ -681,15 +685,18 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 }
 .seqnotes-zoom-button:hover,
 .seqnotes-zoom-toolbar button:hover,
+.seqnotes-copy-button:hover,
 .seqnotes-table-plain-toggle:hover,
 .seqnotes-table-detail-toggle:hover { background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.2)); }
 .seqnotes-zoom-button:focus-visible,
 .seqnotes-zoom-toolbar button:focus-visible,
+.seqnotes-copy-button:focus-visible,
 .seqnotes-table-plain-toggle:focus-visible,
 .seqnotes-table-detail-toggle:focus-visible { outline: 1px solid var(--vscode-focusBorder); }
 
-/* Shown over the top right corner of a diagram (or of the header of a table with options) while hovering it. */
+/* Shown over the top right corner of a diagram (or of a code block, or the header of a table with options) while hovering it. */
 .seqnotes-zoom-button,
+.seqnotes-copy-button,
 .seqnotes-table-plain-toggle,
 .seqnotes-table-detail-toggle {
   position: absolute;
@@ -703,7 +710,24 @@ details.seqnotes-detail:not([open]) > summary[data-seqnotes-detail-diff]:not(:wh
 }
 .seqnotes-diagram:hover > .seqnotes-zoom-button,
 .seqnotes-zoom-button:focus-visible,
+.seqnotes-code:hover > .seqnotes-copy-button,
+.seqnotes-copy-button:is(:focus-visible, .seqnotes-copied),
 .seqnotes-table-plain-toggle:focus-visible { opacity: 1; }
+
+/* A code block and the button that copies it (webview/codeCopy.ts): the margins are still those of the <pre>. */
+/* It can be narrower than its code, as the <pre> can, in a flex or grid container of the raw HTML. */
+.seqnotes-code { position: relative; min-width: 0; }
+.seqnotes-copy-button { top: 4px; right: 4px; }
+/* What is copied where the page has no access to the clipboard: selected for the time of the copy, and not seen. */
+.seqnotes-copy-source { position: absolute; top: 0; left: 0; width: 1px; height: 1px; padding: 0; border: none; opacity: 0; }
+@media (hover: none) {
+  .seqnotes-copy-button { opacity: 1; }
+  /* Always shown: room for it at the end of the lines, which could not be read under it. */
+  .seqnotes-code > pre { padding-right: 38px; }
+}
+@media print {
+  .seqnotes-copy-button { display: none; }
+}
 
 /* Images open in the zoom overlay on click. */
 .seqnotes-zoomable { cursor: zoom-in; }

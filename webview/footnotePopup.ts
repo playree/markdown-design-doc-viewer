@@ -2,6 +2,7 @@
  * Shows the note of a footnote reference (`[^1]`) in a popup while the pointer is on it or it has the focus,
  * shared by the preview (`preview.ts`) and exported HTML (`export.ts`).
  */
+import { COPY_BUTTON } from './codeCopy';
 import { elementById } from './linking';
 
 /** Delay before showing the popup on hover, so that passing over a reference does not flash it. */
@@ -76,8 +77,8 @@ export function setupFootnotePopup(root: HTMLElement, handleLink: (href: string)
     }
     hide();
     const note = item.cloneNode(true) as Element;
-    // A copy without its listeners: no zoom buttons, nor images that look zoomable.
-    note.querySelectorAll('.footnote-backref, .seqnotes-zoom-button').forEach((el) => el.remove());
+    // A copy without its listeners: no zoom or copy buttons, nor images that look zoomable.
+    note.querySelectorAll(`.footnote-backref, .seqnotes-zoom-button, .${COPY_BUTTON}`).forEach((el) => el.remove());
     note.querySelectorAll('.seqnotes-zoomable').forEach((image) => {
       image.classList.remove('seqnotes-zoomable');
       for (const attr of ['tabindex', 'role', 'aria-label']) {

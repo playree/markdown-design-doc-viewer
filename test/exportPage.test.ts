@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { exportLinks, updateExportLinks } from '../src/export/exportLinks';
-import { documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap } from '../src/export/exportPage';
+import { controlTitles, documentTitle, exportDiff, exportFileName, exportPage, imagePath, imageType, isExternalUrl, parseForExport, renderDiffForExport, renderForExport, sharedAssets, stripSourceMap } from '../src/export/exportPage';
 import { formatMessage, type Translate } from '../src/shared/l10n';
 import { createMarkdown } from '../src/markdown/render';
 import { attachTraceSources } from '../src/markdown/traceability';
@@ -257,6 +257,14 @@ describe('exportPage', () => {
     expect(html).not.toContain('data-seqnotes-diff-close-title');
     expect(html).not.toContain('&lt;p&gt;x');
     expect(page()).not.toContain('data-seqnotes-diff');
+  });
+
+  it('gives the texts of the buttons to the script in the language of the page', () => {
+    const settings = { limitContentWidth: true, stickyTableHeader: true, tableTreeHighlight: true, splitMinWidth: 1000, toc: false };
+    const t: Translate = (message) => ({ 'Copy code': 'コードをコピー', Copied: 'コピーしました', 'Show details': '詳細を表示' })[message] ?? message;
+    const html = exportPage({ lang: 'ja', title: 'A', body: '', styles: [], script: '', settings, controlTitles: controlTitles(t) });
+    expect(html).toContain(' data-seqnotes-copy-code-title="コードをコピー" data-seqnotes-copy-code-done-title="コピーしました"');
+    expect(html).toContain(' data-seqnotes-details-show-title="詳細を表示"');
   });
 
   it('applies the settings to the body', () => {
