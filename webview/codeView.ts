@@ -14,6 +14,8 @@ const LINES_ADDED = 'seqnotes-code-lines-added';
 const WHITESPACE_ADDED = 'seqnotes-code-whitespace-added';
 /** The words a comparison put back in the code (diff.ts), which are not in its lines. */
 const DELETED = 'del.seqnotes-diff-del';
+/** What only the previous version has in a comparison (diffRender.ts, diff.ts): its code has no line in the current one. */
+const PREVIOUS = '[data-seqnotes-diff="deleted"], .seqnotes-diff-old-diagram';
 /** Put numbers before fixed-width runs and before spaces, whose relative positioning would anchor the number inside the code. */
 const LINE_ANCHORS = '.seqnotes-cols, .seqnotes-box, .seqnotes-code-space';
 
@@ -176,7 +178,7 @@ export function createCodeView(el: HTMLElement, titles: DOMStringMap, saved?: Co
     for (const { key, shown, added, add } of toggles) {
       if (state[key]) {
         for (const pre of blocks) {
-          if (!pre.classList.contains(added)) {
+          if (!pre.classList.contains(added) && !(key === 'lineNumbers' && pre.closest(PREVIOUS))) {
             pre.classList.add(added);
             add(pre);
           }

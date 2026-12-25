@@ -728,7 +728,10 @@ div.seqnotes-code { min-width: 0; }
 .seqnotes-code:hover > .seqnotes-code-buttons button,
 .seqnotes-code-buttons button:focus-visible { pointer-events: auto; }
 /* Below one another in a block narrower than them, the one that copies the code at the top. */
-div.seqnotes-code > .seqnotes-code-buttons { flex-wrap: wrap-reverse; justify-content: flex-end; max-width: calc(100% - 8px); }
+.seqnotes-code > .seqnotes-code-buttons { flex-wrap: wrap-reverse; justify-content: flex-end; align-content: flex-end; max-width: calc(100% - 8px); }
+/* In the <pre>, which scrolls: cut at its height, or they would make it longer, and longer again as they follow its scroll. */
+pre.seqnotes-code > .seqnotes-code-buttons { width: max-content; max-width: 100%; max-height: calc(100% - 8px); overflow: hidden; }
+pre.seqnotes-code > .seqnotes-code-buttons button:focus-visible { outline-offset: -1px; }
 .seqnotes-code-buttons button[aria-pressed="true"] { color: var(--seqnotes-accent); border-color: var(--seqnotes-accent); }
 pre.seqnotes-code > :is(.seqnotes-code-buttons, .seqnotes-copy-source) { transform: var(--seqnotes-code-offset); }
 /* Show the selected text for manual copying only if both clipboard methods failed. */
