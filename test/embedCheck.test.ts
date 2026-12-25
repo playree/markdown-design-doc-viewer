@@ -53,7 +53,7 @@ describe('checkDesignDoc', () => {
   const examples = globSync('examples/**/*.md', { cwd: ROOT }).sort();
 
   it('finds the examples', () => {
-    expect(examples).toContain('examples/link-checks.md');
+    expect(examples).toContain(join('examples', 'link-checks.md'));
     expect(examples).toContain(join('examples', 'rules', 'basic-design.md'));
   });
 

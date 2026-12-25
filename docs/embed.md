@@ -203,7 +203,7 @@ const warnings = issues.filter((issue) => issue.severity === 'warning');
 
 - The files the document refers to are not read. The links of the parts of its [wireframes](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.md) and the processes of its source ledgers ([traceability](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.md)) are not checked, whereas the viewer warns of them.
 - Mermaid does not read the diagrams: a syntax error in one is not reported.
-- It is synchronous: the server does nothing else meanwhile. Some unusual documents take much more time or memory than others of the same size (a table with `level=` whose rows go thousands of levels deep, for example, can use up the memory of the process). For documents written by people you do not trust, limit their size and run it in a worker with a time and memory limit (`resourceLimits` of `node:worker_threads`).
+- The check runs synchronously and blocks the calling thread. Some unusual documents take much more time or memory than others of the same size (a table with `level=` whose rows go thousands of levels deep, for example, can use up the memory of the process). For untrusted documents, limit the input size and run the check in a worker thread. Use the `resourceLimits` option of `node:worker_threads` to limit the JavaScript heap. To enforce a time limit, set a timer in the parent thread and call `worker.terminate()` if the check times out.
 
 ## Styles
 
