@@ -182,22 +182,64 @@ const ARROWS = [
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
 
-const MESSAGE_RE = new RegExp(
-  '^\\s*([^:]+?)\\s*(?:\\(\\)\\s*)?(' + ARROWS.map(escapeRegExp).join('|') + ')(?:\\s*\\(\\))?\\s*[+-]?\\s*([^:]+?)\\s*:(.*)$',
-);
+/** An arrow with something after it: `->` of `A->>` when the statement ends there. */
+const ARROW_RE = new RegExp(`(?:${ARROWS.map(escapeRegExp).join('|')})(?=[^])`, 'g');
+/** What may be written between an arrow and its participant: a central connection (`()`), an activation (`+` / `-`). */
+const AFTER_ARROW_RE = /(?:\s*\(\))?\s*[+-]?\s*/y;
 
-export const REF_RE = /^\s*%%\s*@ref\s+(.+?)\s*$/;
-const REF_PAIR_RE = /^\s*%%\s*@ref-pair\s+(.+?)\s*$/;
+/**
+ * Reads a statement `<from><arrow><to>:<label>`, as this pattern does (with the arrows for `->`, and the participants trimmed):
+ * `^\s*([^:]+?)\s*(?:\(\)\s*)?(->)(?:\s*\(\))?\s*[+-]?\s*([^:]+?)\s*:(.*)$`
+ * Not with the pattern, which tries every way to share a run of spaces among its parts: a line with thousands of
+ * spaces would take minutes.
+ */
+export function readArrow(statement: string): { from: string; to: string; label: string } | undefined {
+  const colon = statement.indexOf(':');
+  const label = statement.slice(colon + 1);
+  if (colon < 0 || /[\n\r\u2028\u2029]/.test(label)) {
+    return undefined;
+  }
+  const head = statement.slice(0, colon);
+  const start = head.search(/\S/);
+  if (start < 0) {
+    return undefined;
+  }
+  ARROW_RE.lastIndex = start + 1;
+  let arrow = ARROW_RE.exec(head);
+  if (!arrow && start > 0) {
+    // Only an arrow without a participant before it, in an indented line.
+    ARROW_RE.lastIndex = start;
+    arrow = ARROW_RE.exec(head);
+  }
+  if (!arrow) {
+    return undefined;
+  }
+  let from = head.slice(start, arrow.index).trimEnd();
+  if (from.length > 2 && from.endsWith('()')) {
+    from = from.slice(0, -2).trimEnd();
+  }
+  const after = head.slice(arrow.index + arrow[0].length);
+  AFTER_ARROW_RE.lastIndex = 0;
+  AFTER_ARROW_RE.exec(after);
+  // Without a participant, the last sign is taken as one.
+  const to = after.slice(AFTER_ARROW_RE.lastIndex).trimEnd() || (/(?:\(\)|[+-])$/.exec(after)?.[0] ?? '');
+  return { from, to, label };
+}
+
+// The patterns below read a text up to the spaces at the end of the line as `\S(?:.*\S)?`, not as `.+?` before `\s*$`,
+// which looks for the end of the line again from each space of a run in the text. `|\s$` is a text of spaces only.
+export const REF_RE = /^\s*%%\s*@ref\s+(\S(?:.*\S)?|\s$)\s*$/;
+const REF_PAIR_RE = /^\s*%%\s*@ref-pair\s+(\S(?:.*\S)?|\s$)\s*$/;
 
 export const LINK_HEADINGS_RE = /^\s*%%\s*@link-headings\s*$/;
 
-export const ANCHOR_RE = /^\s*%%\s*@anchor\s+(.+?)\s*$/;
+export const ANCHOR_RE = /^\s*%%\s*@anchor\s+(\S(?:.*\S)?|\s$)\s*$/;
 
-export const GOTO_RE = /^\s*%%\s*@goto\s+(.+?)\s*$/;
+export const GOTO_RE = /^\s*%%\s*@goto\s+(\S(?:.*\S)?|\s$)\s*$/;
 
 /** A declaration of a participant: `participant A`, `actor A as Alice`, `create participant A`, `participant A@{`. */
-const PARTICIPANT_RE = /^\s*(?:create\s+)?(?:participant|actor)\s+(.+?)\s*$/i;
-const PARTICIPANT_ALIAS_RE = /^(.+?)\s+as\s+(.*)$/i;
+const PARTICIPANT_RE = /^\s*(?:create\s+)?(?:participant|actor)\s+(\S(?:.*\S)?|\s$)\s*$/i;
+const PARTICIPANT_ALIAS_RE = /^(\S+(?:\s+\S+)*?)\s+as\s+(.*)$/i;
 /**
  * The `alias` of the metadata of a participant (`@{ "type": "actor", "alias": "Name" }`, or `alias: Name` on its own line),
  * read as YAML with Mermaid's own reader.
@@ -228,11 +270,11 @@ function participantDisplay(id: string, as: string | undefined, metadata: string
 const AFTER_METADATA_AS_RE = /^\s+as\s+(.*)$/i;
 
 /** A note: `Note over A: text`, `Note right of A: text`, `Note over A,B: text`. */
-const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):(.*)$/i;
+const NOTE_RE = /^\s*note\s+(?:left\s+of|right\s+of|over)\s+([^\s:][^:]*|\s):(.*)$/i;
 
 /** The lines that open a block (ended by `end`), and those that start another section of one, with their condition. */
-const BLOCK_OPEN_RE = /^\s*(alt|opt|loop|par|par_over|critical|break|rect|box)(?:\s+(.*?))?\s*$/i;
-const BLOCK_SECTION_RE = /^\s*(else|and|option)(?:\s+(.*?))?\s*$/i;
+const BLOCK_OPEN_RE = /^\s*(alt|opt|loop|par|par_over|critical|break|rect|box)(?:\s+(\S(?:.*\S)?))?\s*$/i;
+const BLOCK_SECTION_RE = /^\s*(else|and|option)(?:\s+(\S(?:.*\S)?))?\s*$/i;
 const BLOCK_END_RE = /^\s*end\s*$/i;
 /** The start of a line of a block, after whose keyword a hash starts a comment (Mermaid reads the rest up to `#`). */
 const BLOCK_LINE_RE = /^\s*(?:(?:alt|opt|loop|par|par_over|critical|break|rect|box|else|and|option)\b|end\s*$)/i;
@@ -332,7 +374,7 @@ function* statementsOf(line: string, state: { inBlock: boolean }): Generator<{ t
     const text = opensBlock ? line.slice(offset, contentStart) + (AFTER_METADATA_AS_RE.test(afterBlock) ? afterBlock : '') : line.slice(offset, match?.index);
     if (text.trim()) {
       // A hash-prefixed arrow label can be the text of a linked heading.
-      const hashLabel = match?.[0] === '#' && MESSAGE_RE.exec(text)?.[4].trim() === '';
+      const hashLabel = match?.[0] === '#' && readArrow(text)?.label.trim() === '';
       yield { text: hashLabel ? line.slice(offset) : text, offset, ...(metadata !== undefined ? { metadata } : {}) };
     }
     if (match?.[0] !== ';') {
@@ -357,7 +399,7 @@ export function autonumberStartRange(line: string, offset = 0): { start: number;
 export const roundNumber = (n: number): number => Math.round(n * 100) / 100;
 
 // A keyword must be followed by whitespace or the line end. Metadata such as `link A: …` has its colon before
-// any arrow in the text, so MESSAGE_RE already skips it and can still read an arrow from a participant named `Link`.
+// any arrow in the text, so `readArrow` already skips it and can still read an arrow from a participant named `Link`.
 const NON_MESSAGE_KEYWORDS = /^\s*(note|participant|actor|create|destroy|alt|else|opt|loop|par|and|critical|option|break|rect|box|end|activate|deactivate|autonumber|title)(?=\s|$)/i;
 
 /** Index of the first line after a leading `---` YAML frontmatter block (0 if there is none). */
@@ -439,8 +481,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       pendingGoto = undefined;
     }
   };
-  /** The displayed conditions of the sections so far, for `SequenceAnchor.occurrence`. */
-  const conditions: string[] = [];
+  /** The number of sections so far with each displayed condition, for `SequenceAnchor.occurrence`. */
+  const conditions = new Map<string, number>();
   /** Adds the label of a section that starts on `line`, if it has one. */
   const sectionLabel = (keyword: string, condition: string | undefined, line: number): void => {
     // mermaid draws no condition for a section without one, which then cannot be found in its drawing.
@@ -450,8 +492,8 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
       return;
     }
     const key = compactLabel(withoutLabelFormatting(condition));
-    const occurrence = conditions.filter((c) => c === key).length;
-    conditions.push(key);
+    const occurrence = conditions.get(key) ?? 0;
+    conditions.set(key, occurrence + 1);
     const name = pendingAnchor?.name ?? labelOfCondition(condition);
     if (name !== undefined) {
       const block = openBlocks.at(-1);
@@ -588,13 +630,11 @@ export function parseSequence(source: string, firstLine: number): ParsedSequence
     if (NON_MESSAGE_KEYWORDS.test(raw)) {
       return;
     }
-    const m = MESSAGE_RE.exec(raw);
-    if (!m) {
+    const arrow = readArrow(raw);
+    if (!arrow) {
       return;
     }
-    const from = m[1].trim();
-    const to = m[3].trim();
-    const label = m[4];
+    const { from, to, label } = arrow;
     // The label runs to the end of the statement.
     const labelStart = raw.length - label.length + (label.length - label.trimStart().length);
     const message: SequenceMessage = { index: messages.length, line, text: label.trim(), from, to, textFromLineEnd: fromLineEnd - labelStart };

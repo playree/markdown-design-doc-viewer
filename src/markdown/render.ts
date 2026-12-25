@@ -1,5 +1,4 @@
 import markdownit, { type Env, type MarkdownIt, type Token } from 'markdown-it';
-import footnote from 'markdown-it-footnote';
 import { formatMessage, type Translate } from '../shared/l10n';
 import { diagramKindName, diagramWording, groupWording, noteJumpWording, rowWording, type MermaidKind } from '../diagrams/diagramWording';
 import { diagramTitle } from '../diagrams/diagramTitle';
@@ -7,6 +6,7 @@ import { DEFAULT_MESSAGE_WRAP_WIDTH, wrapSequenceMessages } from '../diagrams/se
 import { ATTR_RE, decodeAttribute, RAW_TEXT, RENDERED_HTML } from './htmlTags';
 import { headingText, isMermaidFence, linkDiagrams, markDiagramGaps, type DiagramInfo, type DiagramKind, type LinkedAnchor } from './linker';
 import { columnBoundaries, findDetailRanges, omitDetailRanges, type DetailRange } from './detail';
+import { footnotes } from './footnotes';
 import { markdownExtras } from './markdownExtras';
 import { HEADING_ID_PREFIX, reserveHeadingId, slugify } from '../shared/slug';
 import { localLink } from '../shared/documentLinks';
@@ -392,7 +392,7 @@ function resourceLinks(md: MarkdownIt): void {
 
 export function createMarkdown(): MarkdownIt {
   const md = markdownit({ html: true, linkify: true });
-  md.use(footnote).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(referenceDefinitionLines).use(traceability).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
+  md.use(footnotes).use(markdownExtras).use(tableOptions).use(wireframes).use(headingIds).use(referenceDefinitionLines).use(traceability).use(sourceLines).use(mermaidFence).use(wireframeBlock).use(resourceLinks);
   return md;
 }
 
