@@ -15,8 +15,7 @@
  *
  * `createDesignDocList` shows a list of design documents in the same way, as high as the list.
  */
-import ja from '../l10n/bundle.l10n.ja.json';
-import { formatMessage, translatorFor, type Translate } from '../src/shared/l10n';
+import type { Translate } from '../src/shared/l10n';
 import { WEBVIEW_TITLES, type DiagramLook, type DiffView, type FromWebview, type WebviewState } from '../src/shared/protocol';
 import { renderDiff } from '../src/diff/diffRender';
 import { detailsTitles, documentTitle, exportDiff, exportPage, renderDiffForExport, renderForExport } from '../src/export/exportPage';
@@ -28,6 +27,7 @@ import { parseRulesConfig, RULES_CONFIG_FILE, type RulesConfig } from '../src/ru
 import { createPreview } from '../webview/preview';
 import { elementScrollHost, writeTitles } from '../webview/viewerContext';
 import { designDocListHtml, type DesignDocListContent } from './designDocList';
+import { translator } from './translator';
 
 export type { DiagramLook };
 export type { DesignDocListContent, DesignDocListDocument } from './designDocList';
@@ -144,11 +144,6 @@ let viewers = 0;
 /** The language of the texts of a viewer: `lang`, or that of the browser. */
 function langOf(lang: ViewerOptions['lang']): 'en' | 'ja' {
   return lang ?? (navigator.language.toLowerCase().startsWith('ja') ? 'ja' : 'en');
-}
-
-/** The translation of the texts into `lang`. */
-function translator(lang: 'en' | 'ja'): Translate {
-  return lang === 'ja' ? translatorFor(ja) : formatMessage;
 }
 
 /** Resolves `path` from `baseUrl`, or undefined when it is not a URL. */

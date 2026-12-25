@@ -175,6 +175,36 @@ setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 | `omitDetails` | `false` | Leaves the ranges of the detailed design (`<!-- detail -->`) and the columns of tables with `detail=` out of the file, rather than folding them, as `--no-details` of the command line: their headings are not in its table of contents, and the arrows and Markdown links to them are no longer linked. `showDetails` has no effect with it. Not with `compareWith` (`exportHtml` rejects). |
 | `diagramLook`, `splitMinWidth`, `toc`, `limitContentWidth`, `stickyTableHeader`, `tableTreeHighlight`, `showDetails`, `frontMatter`, `headingNumbers`, `messageWrapWidth` | as for the viewer | As for the viewer (see [Options](#options)), for the exported file. |
 
+## Checking documents on a server
+
+`checkDesignDoc` returns the problems of a design document without showing it, for a server that stores the documents, for instance, to tell their author (or an AI assistant) what to fix. It runs in Node: it uses neither the document of a page nor mermaid.
+
+```ts
+import { checkDesignDoc } from 'markdown-design-doc-viewer-embed/check';
+
+const issues = checkDesignDoc(markdown, { lang: 'en' });
+// [{ line: 11, severity: 'warning', message: 'The table options are not followed by a table.' }, …]
+const warnings = issues.filter((issue) => issue.severity === 'warning');
+```
+
+`checkDesignDoc(markdown, options)` returns an array, sorted by line (empty without any problem):
+
+| Property | |
+| --- | --- |
+| `line` | The line of the Markdown, 0-based as in the rest of the API. |
+| `message` | What the problem is. |
+| `severity` | `'warning'` for what the viewer shows above the document, `'info'` for the others, such as the arrows and headings without a link, which the viewer marks where they are. |
+| `rule` | Only for what breaks the rules of `config`: the ID of the rule (`config` for an error of the rules themselves). The viewer shows it after the message. |
+
+| Option | Default | |
+| --- | --- | --- |
+| `lang` | `'en'` | `'en'` or `'ja'`: the language of the messages. Unlike that of the viewer, it does not depend on the environment. |
+| `config` | | The [team rules](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/team-rules.md) the document is checked with, as for the viewer. |
+
+- The files the document refers to are not read. The links of the parts of its [wireframes](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/wireframes.md) and the processes of its source ledgers ([traceability](https://github.com/playree/markdown-design-doc-viewer/blob/main/docs/traceability.md)) are not checked, whereas the viewer warns of them.
+- Mermaid does not read the diagrams: a syntax error in one is not reported.
+- The check runs synchronously and blocks the calling thread. Some unusual documents take much more time or memory than others of the same size (a table with `level=` whose rows go thousands of levels deep, for example, can use up the memory of the process). For untrusted documents, limit the input size and run the check in a worker thread. Use the `resourceLimits` option of `node:worker_threads` to limit the JavaScript heap. To enforce a time limit, set a timer in the parent thread and call `worker.terminate()` if the check times out.
+
 ## Styles
 
 `viewer.css` has the styles of the viewer, all under its element (`.seqnotes-viewer`), with the colors of its light and dark themes. Import it as is, **not in a cascade layer** (such as `@import "…" layer(components)`): the styles of the elements of the document (headings, lists, tables...) have no specificity (`:where()`), and the viewer gives back the defaults of the browser that a CSS reset in a layer takes away (such as the preflight of Tailwind CSS v4, in its layer `base`): they win over it because they are not in a layer. The global styles of your page for elements outside a layer (`h1 { … }`, or a reset such as Tailwind CSS v3's preflight or normalize.css) still apply in the viewer.

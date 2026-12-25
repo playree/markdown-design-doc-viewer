@@ -125,7 +125,7 @@ export function headingIdBase(token: Token): string {
 
 function headingIds(md: MarkdownIt): void {
   md.core.ruler.push('seqnotes_heading_ids', (state) => {
-    const used = new Set<string>();
+    const used = new Map<string, number>();
     const tokens = state.tokens;
     for (let i = 0; i < tokens.length; i++) {
       if (tokens[i].type !== 'heading_open') {

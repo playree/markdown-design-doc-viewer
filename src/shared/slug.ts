@@ -13,13 +13,21 @@ export function slugify(text: string): string {
   return slug || 'section';
 }
 
-/** Allocates a heading id in document order, including collisions with an already suffixed slug. */
-export function reserveHeadingId(base: string, used: Set<string>): string {
+/**
+ * Allocates a heading id in document order, including collisions with an already suffixed slug. `used` has the ids
+ * allocated so far, each with the next suffix to try when it is the base of another heading: those before it are taken
+ * (ids are only added), and trying them again for each heading would take quadratic time with many equal headings.
+ */
+export function reserveHeadingId(base: string, used: Map<string, number>): string {
   let id = base;
-  for (let n = 1; used.has(id); n++) {
-    id = `${base}-${n}`;
+  let n = used.get(base);
+  if (n !== undefined) {
+    do {
+      id = `${base}-${n++}`;
+    } while (used.has(id));
+    used.set(base, n);
   }
-  used.add(id);
+  used.set(id, 1);
   return id;
 }
 

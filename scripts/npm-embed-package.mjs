@@ -1,7 +1,6 @@
 /**
- * Prepares the npm package of the embeddable viewer (embed/: `createViewer`, `DesignDocViewer` for React, and
- * `exportHtml`) in
- * .work/npm-embed, to be packed or published from there:
+ * Prepares the npm package of the embeddable viewer (embed/: `createViewer`, `DesignDocViewer` for React,
+ * `exportHtml` and `checkDesignDoc`) in .work/npm-embed, to be packed or published from there:
  *
  *   pnpm npm:embed-package && npm publish .work/npm-embed
  *
@@ -37,6 +36,7 @@ const MODULES = [
   { file: 'index.js', source: 'embed/viewer.ts', exportPath: '.' },
   { file: 'react.js', source: 'embed/react.tsx', exportPath: './react' },
   { file: 'export.js', source: 'embed/export.ts', exportPath: './export' },
+  { file: 'check.js', source: 'embed/check.ts', exportPath: './check' },
 ];
 const STYLES = 'viewer.css';
 /** The module of the Agent Skill, written here (not built by esbuild), and its types. */
@@ -198,6 +198,12 @@ for (const [to, from] of FILES.filter(([to]) => to.startsWith('README'))) {
 // As on a server: without a document (mermaid and React come from the node_modules of the repository).
 for (const module of MODULES) {
   await import(pathToFileURL(join(OUT, module.file)).href);
+}
+// The one that runs there: a table option without a table is warned of.
+const { checkDesignDoc } = await import(pathToFileURL(join(OUT, 'check.js')).href);
+const issues = checkDesignDoc('# A\n\n<!-- table: merge=a,b -->\n');
+if (issues.length !== 1 || issues[0].line !== 2 || issues[0].severity !== 'warning') {
+  throw new Error(`check.js: unexpected issues ${JSON.stringify(issues)}.`);
 }
 const { agentSkill } = await import(pathToFileURL(join(OUT, SKILL.file)).href);
 if (agentSkill.revision !== skill.revision || JSON.stringify(agentSkill.files) !== JSON.stringify(skill.files)) {

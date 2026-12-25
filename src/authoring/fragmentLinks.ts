@@ -76,7 +76,7 @@ function imageSources(tokens: Token[]): string[] {
 function targetsOf(anchors: Anchor[], newBases?: Map<number, string>): Targets {
   const byId = new Map<string, Anchor>();
   const headingIds = new Map<number, string>();
-  const used = new Set<string>();
+  const used = new Map<string, number>();
   for (const original of anchors) {
     let anchor = original;
     if (anchor.kind === 'heading') {

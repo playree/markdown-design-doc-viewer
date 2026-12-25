@@ -4,6 +4,8 @@ This changelog covers the extension, the command line and the embeddable viewer 
 
 ## Unreleased
 
+- The embeddable viewer has a new module, `markdown-design-doc-viewer-embed/check`, whose `checkDesignDoc(markdown, { lang, config })` returns the warnings the viewer shows above a design document (and the arrows and headings without a link), with their lines. It runs in Node, without a document or Mermaid, for a server that stores design documents. See [Checking documents on a server](docs/embed.md#checking-documents-on-a-server).
+- Documents with thousands of headings of the same text are no longer slow to check and render (it took seconds). The ids of the headings are unchanged.
 - On Windows, `export --shared-assets` on the command line no longer fails with `EPERM` when several exports write to the same `--out-dir` at the same time. Replacing an exported HTML file also waits a moment (up to about a second) when another program has the file open.
 
 ## 1.7.1

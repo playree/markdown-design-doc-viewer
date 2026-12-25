@@ -111,6 +111,8 @@ function embedOptions() {
     { ...modules, entryPoints: { react: 'embed/react.tsx' }, plugins: [viewerOfIndex], banner: { js: "'use client';" } },
     // exportHtml, with the styles and script of the exported page, which the viewer (index.js) does not carry.
     { ...modules, entryPoints: { export: 'embed/export.ts' }, plugins: [viewerOfIndex, exportAssets] },
+    // checkDesignDoc, for a server: on its own, without index.js, which imports mermaid.
+    { ...modules, entryPoints: { check: 'embed/check.ts' } },
     {
       ...common,
       entryPoints: { viewer: 'embed/viewer.css' },

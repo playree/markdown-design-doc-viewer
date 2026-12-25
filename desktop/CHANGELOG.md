@@ -2,6 +2,10 @@
 
 The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
+## Unreleased
+
+- Documents with thousands of headings of the same text are no longer slow to show (it took seconds). The ids of the headings are unchanged.
+
 ## 1.0.0
 
 - The first version submitted to the Microsoft Store, for Windows: the Store signs the app and updates it. It can be installed from there once Microsoft has approved it. The installers attached to the release stay, and are still not signed.

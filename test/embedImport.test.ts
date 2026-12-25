@@ -25,4 +25,9 @@ describe('embedded viewer on a server', () => {
     const exported = await import('../embed/export');
     expect(typeof exported.exportHtml).toBe('function');
   });
+
+  it('runs checkDesignDoc without a document', async () => {
+    const { checkDesignDoc } = await import('../embed/check');
+    expect(checkDesignDoc('# A')).toEqual([]);
+  });
 });
