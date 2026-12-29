@@ -682,13 +682,14 @@ struct Listed {
 
 /// Whether a change of `path` changed the list of the sidebar, as it is now: a Markdown file or a folder listed that is
 /// no longer there, or one that is there but not listed, in the folders listed. Also a folder listed created again
-/// (removed and created meanwhile), whose watch on Linux was that of the folder removed, a Markdown file listed
-/// replaced by a folder, and a symbolic link listed (replaced: the sidebar shows the path of its target). Not a file
-/// saved by an editor that writes another file and renames it to it (still a file), nor the files of other types, nor
-/// the folders it skips or did not look into (`MAX_DEPTH`, `MAX_ENTRIES`), whose changes may be many.
+/// (removed and created meanwhile, which macOS may tell only as removed, without the changes of its files), whose watch
+/// on Linux was that of the folder removed, a Markdown file listed replaced by a folder, and a symbolic link listed
+/// (replaced: the sidebar shows the path of its target). Not a file saved by an editor that writes another file and
+/// renames it to it (still a file), nor the files of other types, nor the folders it skips or did not look into
+/// (`MAX_DEPTH`, `MAX_ENTRIES`), whose changes may be many.
 fn changes_list(listed: &Listed, kind: &EventKind, path: &Path) -> bool {
     if listed.folders.contains(path) {
-        return matches!(kind, EventKind::Create(_)) || !path.exists();
+        return matches!(kind, EventKind::Create(_) | EventKind::Remove(_)) || !path.exists();
     }
     if listed.files.contains(path) {
         return !path.is_file() || path.is_symlink();
@@ -1775,6 +1776,13 @@ mod tests {
             std::fs::remove_file(&file).unwrap();
             assert!(told(&changes, FolderChange::List), "removed");
         }
+        {
+            let (_watcher, changes) = watch_listed(&dir);
+            settle(&changes);
+            std::fs::remove_dir_all(&sub).unwrap();
+            std::fs::create_dir(&sub).unwrap();
+            assert!(told(&changes, FolderChange::List), "a subfolder made again without its file");
+        }
         let (_watcher, changes) = watch_listed(&dir);
         settle(&changes);
         std::fs::remove_dir_all(&dir).unwrap();
@@ -1787,18 +1795,25 @@ mod tests {
     #[test]
     fn watch_fails_over_the_limit_of_macos_without_ending_the_other_watches() {
         let _alone = WATCHING.write().unwrap_or_else(PoisonError::into_inner);
-        // The limit of an app started from the Finder.
-        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
-        let lowered = libc::rlimit { rlim_cur: 256, ..limit };
-        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lowered) }, 0);
-
         let dir = watched_dir("watch-limit");
         let file = |i: usize| dir.join(i.to_string()).join("a.md");
         for i in 0..100 {
             std::fs::create_dir_all(dir.join(i.to_string())).unwrap();
             std::fs::write(file(i), "# A").unwrap();
         }
+        // The first watch of a process that tells a change raises its limit: before it is lowered.
+        {
+            let (_watcher, changes) = watch_document(&file(0)).unwrap();
+            settle(&changes);
+            std::fs::write(file(0), "# A, first").unwrap();
+            assert!(changes.recv_timeout(TOLD_WITHIN).is_ok());
+        }
+        // The limit an app started from the Finder has first.
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
+        let lowered = libc::rlimit { rlim_cur: 256, ..limit };
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lowered) }, 0);
+
         let mut watches = Vec::new();
         let refused = (0..100).find(|&i| match watch_document(&file(i)) {
             Ok(watch) => {
