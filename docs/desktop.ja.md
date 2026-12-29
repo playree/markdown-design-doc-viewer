@@ -8,20 +8,24 @@
 
 ## インストール
 
-[デスクトップアプリのリリース](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true)（タグ `desktop-vX.Y.Z`。Pre-release と付いたものはリリース候補です）の最新のものから、お使いの OS のインストーラをダウンロードします。
+Windows では、[Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr) からインストールします。Store がアプリに署名し、更新も行います。新しいバージョンは Microsoft の承認の後に Store に出るので、下のリリースより遅れることがあります。
+
+macOS・Linux と、Store を使わない Windows では、[デスクトップアプリのリリース](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true)（タグ `desktop-vX.Y.Z`。Pre-release と付いたものはリリース候補です）の最新のものから、お使いの OS のインストーラをダウンロードします。
 
 | OS | ファイル |
 | --- | --- |
-| Windows | `Markdown.Design.Doc.Viewer_<バージョン>_x64-setup.exe`（または `.msi`） |
+| Windows（Store を使わない場合） | `Markdown.Design.Doc.Viewer_<バージョン>_x64-setup.exe`（または `.msi`） |
 | macOS（Apple シリコン） | `Markdown.Design.Doc.Viewer_<バージョン>_aarch64.dmg` |
 | macOS（Intel） | `Markdown.Design.Doc.Viewer_<バージョン>_x64.dmg` |
 | Linux | `.deb`（Debian・Ubuntu）、`.rpm`（Fedora など）または `.AppImage` |
+
+Windows でインストーラ版から Store 版に移るときは、先にインストーラ版をアンインストールします。そのまま入れると、両方がインストールされた状態になります。
 
 アプリのバージョンは、拡張機能・コマンドラインとは別です。変更点は[変更履歴](../desktop/CHANGELOG.md)（英語）にあります。
 
 ### 署名がないことによる警告
 
-インストーラにはまだ署名がないため、初回に OS が警告を出します。
+リリースのインストーラにはまだ署名がないため、初回に OS が警告を出します（署名のある Microsoft Store 版では出ません）。
 
 - **Windows**: SmartScreen の「Windows によって PC が保護されました」が出たら、**詳細情報** → **実行** を押します。
 - **macOS**: 「悪質なソフトウェアかどうかを Apple で確認できないため、開けません」（または「壊れているため開けません」）と出たら、**システム設定** > **プライバシーとセキュリティ** を開き、アプリについてのメッセージの横の **このまま開く** を押します。ボタンが出ない場合は、ターミナルで隔離属性を外します。
@@ -39,10 +43,10 @@ Markdown ファイル（`.md`、`.markdown`）を次のどれかで開きます�
 - **ファイル** > **開く...**（Ctrl+O、macOS では ⌘O）、またはファイルを開いていないときに出るボタン
 - ウィンドウへのドラッグ&ドロップ
 - ファイルマネージャ: エクスプローラー（Windows）・Finder（macOS）でファイルを右クリックし、**プログラムから開く**（macOS では **このアプリケーションで開く**）> **Markdown Design Doc Viewer**。Linux ではファイルマネージャの **別のアプリケーションで開く**
-- コマンドライン: `markdown-design-doc-viewer docs/login.md`（Windows ではインストール先の `markdown-design-doc-viewer.exe`）
+- コマンドライン: `markdown-design-doc-viewer docs/login.md`（Windows でこのコマンドを使えるのは Store 版です。インストーラ版ではインストール先の `markdown-design-doc-viewer.exe` を実行します）
 - **ファイル** > **最近開いたファイル**、またはファイルを開いていないときに出る一覧
 
-インストーラは、アプリを `.md`・`.markdown` を開けるアプリに加えます（既定のアプリにはしません）。ダブルクリックでアプリで開くには、既定のアプリにします: **プログラムから開く** > **別のプログラムを選択** で **常に使う**（Windows）、**情報を見る** > **このアプリケーションで開く** > **すべてを変更...**（macOS）、ファイルのプロパティ（Linux）。AppImage は（インストールしないので）加えられません。
+インストーラと Store は、アプリを `.md`・`.markdown` を開けるアプリに加えます（既定のアプリにはしません）。ダブルクリックでアプリで開くには、既定のアプリにします: **プログラムから開く** > **別のプログラムを選択** で **常に使う**（Windows）、**情報を見る** > **このアプリケーションで開く** > **すべてを変更...**（macOS）、ファイルのプロパティ（Linux）。AppImage は（インストールしないので）加えられません。
 
 アプリの起動中にファイルマネージャやコマンドラインからファイルを開くと、新しいウィンドウで開きます。そのファイルを表示しているウィンドウがあれば、そのウィンドウを前面に出します。ファイルを表示していないウィンドウがあれば、そこで開きます。**ファイル** > **開く...**、ドラッグ&ドロップ、リンクでは、そのウィンドウで開きます。**ファイル** > **閉じる**（Ctrl+W、⌘W）でウィンドウを閉じ、最後のウィンドウを閉じるとアプリが終了します。**ファイル** > **終了**（macOS ではアプリのメニューの **終了**）ですべてのウィンドウを閉じます。
 

@@ -54,3 +54,5 @@ Release を続けて作ると、release.yml は同じグループの実行を順
    - 初回の提出では、掲載情報（英語・日本語）・スクリーンショット・年齢区分も入力する。制限付きの機能 `runFullTrust` を使う理由には、デスクトップアプリ（Win32）であり、利用者が開いた文書のフォルダの監視と Git の実行を行うことを書く。
 
 README・docs/desktop.md・ランディングページ（site/）はデスクトップの Release の一覧（`releases?q=desktop`）にリンクしている。`q=desktop-v` では Release の検索に何も出ない（`desktop-` や `desktop-v0` なら出る）ので使わない。ノートも検索するので、拡張の Release のノートに desktop という語があるとそれも一覧に出る。タグの形を変えるならリンクも直す。
+
+同じ場所と desktop/CHANGELOG.md は、Windows の入手先として Microsoft Store のページ（https://apps.microsoft.com/detail/9p9n1qj43tvr 。Store ID の URL）にもリンクしている。バージョンを上げても URL は変わらないので、リリースごとに直す必要はない。

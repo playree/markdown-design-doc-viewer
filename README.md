@@ -327,9 +327,9 @@ The guide also tells the assistant to read the diagnostics of the file. Agents t
 
 ## Desktop app
 
-The preview also comes as a desktop app for Windows, macOS and Linux, to read design documents without VS Code. It shows a document like the preview of the extension, updates it when the file is saved, exports it to the same HTML file as the extension, and compares it with its Git history. It has its own version and releases: download the installer from the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true).
+The preview also comes as a desktop app for Windows, macOS and Linux, to read design documents without VS Code. It shows a document like the preview of the extension, updates it when the file is saved, exports it to the same HTML file as the extension, and compares it with its Git history. It has its own version and releases. On Windows, install it from the [Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr), which also keeps it up to date. On macOS and Linux, or on Windows without the Store, download the installer from the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true).
 
-The installers are not signed yet. See [the desktop app's guide](docs/desktop.md) for the warnings of the system on the first launch, and its usage.
+The installers of the releases are not signed yet (the app of the Store is). See [the desktop app's guide](docs/desktop.md) for the warnings of the system on their first launch, and the usage of the app.
 
 ## Command line (CI)
 
