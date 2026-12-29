@@ -1,6 +1,6 @@
 # Changelog of the desktop app
 
-The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
+The desktop app has its own version, apart from the extension and the command line (their changes are in [CHANGELOG.md](../CHANGELOG.md)). For Windows, it is on the [Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr). Its installers are attached to the [releases of the desktop app](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true) (tagged `desktop-vX.Y.Z`).
 
 ## Unreleased
 
@@ -12,7 +12,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## 1.0.0
 
-- The first version submitted to the Microsoft Store, for Windows: the Store signs the app and updates it. It can be installed from there once Microsoft has approved it. The installers attached to the release stay, and are still not signed.
+- The first version on the [Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr), for Windows: the Store signs the app and updates it. The installers attached to the release stay, and are still not signed.
 - Updated Tauri to 2.13 and the other Rust dependencies.
 - The MSI installer writes its registry values for the computer (`HKEY_LOCAL_MACHINE`) instead of the user who installs it, so that they are removed when another user uninstalls the app.
 
