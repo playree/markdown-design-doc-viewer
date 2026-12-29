@@ -14,7 +14,7 @@ on:
         type: string
         required: true
       release:
-        description: 公開するインストーラを作る（キャッシュを使わず、clippy とライセンスの検査を行わない）
+        description: 公開するインストーラを作る（キャッシュを使わず、clippy・テストとライセンスの検査を行わない）
         type: boolean
         required: true
 
@@ -75,7 +75,7 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      # tauri.conf.json の frontendDist（desktop/dist）がないと Rust のコンパイルが通らないので、clippy の前に作る
+      # tauri.conf.json の frontendDist（desktop/dist）がないと Rust のコンパイルが通らないので、clippy とテストの前に作る
       - if: ${{ !inputs.release }}
         run: pnpm desktop:build
 
@@ -83,6 +83,11 @@ jobs:
       - if: ${{ !inputs.release && matrix.name != 'macos-x64' }}
         working-directory: desktop/src-tauri
         run: cargo clippy --all-targets --locked -- -D warnings
+
+      # ファイルの監視のテストは、OS ごとに違う実際のイベントで確かめる
+      - if: ${{ !inputs.release && matrix.name != 'macos-x64' }}
+        working-directory: desktop/src-tauri
+        run: cargo test --locked
 
       # インストーラに入れる Rust のクレートのライセンス（ThirdPartyLicenses.txt）が Cargo.lock と合っていること
       - if: ${{ !inputs.release && runner.os == 'Linux' }}

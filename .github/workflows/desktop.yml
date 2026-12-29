@@ -1,7 +1,7 @@
 name: Desktop
 
 # デスクトップアプリ（desktop/、Tauri 2）のインストーラ（署名なし）を、リリースと同じ OS・ターゲットでビルドし、成果物としてアップロードする。
-# ビルドの手順は desktop-build.yml にあり、リリース（desktop-release.yml）と共通。ここではキャッシュを使い、cargo clippy と
+# ビルドの手順は desktop-build.yml にあり、リリース（desktop-release.yml）と共通。ここではキャッシュを使い、cargo clippy・cargo test と
 # ThirdPartyLicenses.txt の検査（Linux だけ）も行う。
 # 時間がかかるので手動実行（Actions の Run workflow、または gh workflow run desktop.yml --ref <ブランチ>）だけにしている。
 # OS を選んで実行できる（gh では -f platform=windows など。既定は全部。macos は Apple シリコン用と Intel 用の両方で、macos-aarch64・macos-x64 で片方だけにできる）。

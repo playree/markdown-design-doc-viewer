@@ -20,10 +20,14 @@ tauri = { version = "2.13", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2.9"
 tauri-plugin-opener = "2.7"
 tauri-plugin-single-instance = "2.5"
-notify = "8.2.2"
-notify-debouncer-full = "0.7"
+notify = "9.0.1"
+notify-debouncer-full = "0.8"
 serde = { version = "1", features = ["derive"] }
 dunce = "1"
+
+# For the test of the limit of the watches.
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+libc = "0.2"
 
 [profile.release]
 codegen-units = 1

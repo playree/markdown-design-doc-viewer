@@ -9,6 +9,8 @@ The desktop app has its own version, apart from the extension and the command li
 - Documents with thousands of headings of the same text are no longer slow to show (it took seconds). The ids of the headings are unchanged.
 - Some unusual documents no longer take seconds or minutes to show, or use up the memory: tables with `level=` whose rows go thousands of levels deep, long runs of spaces in a line of a sequence diagram, thousands of links in a line of a flowchart, and thousands of footnotes or `alt` sections.
 - The tree of a table with `level=` has up to 50 levels. The deeper rows are shown at the 50th, with a warning.
+- Updated `notify`, which follows the changes of the files, to 9.0.1. On Windows, the changes are still followed after too many of them at once, instead of no longer being followed.
+- The app tells that the document is missing also when its whole folder is removed (e.g. by git in a terminal).
 
 ## 1.0.0
 
