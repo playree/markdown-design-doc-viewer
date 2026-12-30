@@ -1633,8 +1633,14 @@ void appWindow.listen<string>('document-changed', (event) => {
 });
 
 // The file the document is compared with.
-void appWindow.listen<string>('compared-changed', (event) => {
-  if (event.payload === comparison?.file) {
+void appWindow.listen<[string, boolean]>('compared-changed', ({ payload: [path, rewatch] }) => {
+  if (path !== comparison?.file) {
+    return;
+  }
+  if (rewatch) {
+    // A replacement folder can already be readable by the time the event arrives.
+    followCompared();
+  } else {
     void readCompared();
   }
 });
