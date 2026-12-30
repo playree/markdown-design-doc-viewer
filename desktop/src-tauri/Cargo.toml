@@ -35,3 +35,10 @@ lto = true
 opt-level = "s"
 panic = "abort"
 strip = true
+
+# notify 9.0.1 with the fix of a crash on macOS (https://github.com/notify-rs/notify/issues/1143): a watch started when
+# the process has no more open files left freed its context twice. To be removed with the first version that has it.
+# notify-types too, which notify takes from its own repository: else its types are not those of notify-debouncer-full.
+[patch.crates-io]
+notify = { git = "https://github.com/notify-rs/notify", rev = "f5147e4dd0a57f526a1351e616ade02a38e9efdf" }
+notify-types = { git = "https://github.com/notify-rs/notify", rev = "f5147e4dd0a57f526a1351e616ade02a38e9efdf" }

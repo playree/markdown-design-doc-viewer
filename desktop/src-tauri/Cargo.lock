@@ -2011,8 +2011,7 @@ checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 [[package]]
 name = "notify"
 version = "9.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e881f5cf1b314c98756a76a7e169f7108228ab74654c749b1c7bcf9127ce257f"
+source = "git+https://github.com/notify-rs/notify?rev=f5147e4dd0a57f526a1351e616ade02a38e9efdf#f5147e4dd0a57f526a1351e616ade02a38e9efdf"
 dependencies = [
  "bitflags",
  "inotify",
@@ -2045,8 +2044,7 @@ dependencies = [
 [[package]]
 name = "notify-types"
 version = "2.3.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbd044e85df3d939d8e32a1c35a3b737c7d0a4eeb7acd737bd207644e00f4e5f"
+source = "git+https://github.com/notify-rs/notify?rev=f5147e4dd0a57f526a1351e616ade02a38e9efdf#f5147e4dd0a57f526a1351e616ade02a38e9efdf"
 dependencies = [
  "bitflags",
 ]
