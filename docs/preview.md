@@ -43,7 +43,7 @@ The preview follows VS Code's color theme by default. The button in the preview'
 - The differences follow the edits of the document and of the other file, saved or not.
 - The comparison with Git history needs Git (the one of the setting `git.path`, or on the PATH).
 - The images and wireframes of the deleted and old blocks are looked up from the folder of the document: those of a file in another folder may not be shown when their paths are relative.
-- In the desktop app, use the **History** tab of the sidebar to compare with Git history.
+- In the desktop app, use the **History** tab of the sidebar to compare with Git history, and **File** > **Compare with Another File...** to compare with another file.
 
 ## HTML export
 

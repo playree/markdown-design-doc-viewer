@@ -327,7 +327,7 @@ AI アシスタント（Claude Code、GitHub Copilot、Cursor など）にこの
 
 ## デスクトップアプリ
 
-プレビューは Windows・macOS・Linux のデスクトップアプリとしても使え、VS Code がなくても設計書を読めます。表示は拡張機能のプレビューと同じで、ファイルを保存すると表示を更新します。拡張機能と同じ HTML へのエクスポートや、Git の履歴との比較もできます。アプリは拡張機能とは別のバージョンでリリースしています。Windows では [Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr) からインストールしてください（更新も Store が行います）。macOS・Linux と、Store を使わない Windows では、[デスクトップアプリのリリース](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true)からインストーラをダウンロードしてください。
+プレビューは Windows・macOS・Linux のデスクトップアプリとしても使え、VS Code がなくても設計書を読めます。表示は拡張機能のプレビューと同じで、ファイルを保存すると表示を更新します。拡張機能と同じ HTML へのエクスポートや、Git の履歴・別のファイルとの比較もできます。アプリは拡張機能とは別のバージョンでリリースしています。Windows では [Microsoft Store](https://apps.microsoft.com/detail/9p9n1qj43tvr) からインストールしてください（更新も Store が行います）。macOS・Linux と、Store を使わない Windows では、[デスクトップアプリのリリース](https://github.com/playree/markdown-design-doc-viewer/releases?q=desktop&expanded=true)からインストーラをダウンロードしてください。
 
 リリースのインストーラにはまだ署名がありません（Store 版は署名されています）。インストーラ版の初回起動時に出る OS の警告への対処と、アプリの使い方は [デスクトップアプリの説明](docs/desktop.ja.md) を参照してください。
 

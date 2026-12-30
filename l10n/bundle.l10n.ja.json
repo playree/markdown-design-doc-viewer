@@ -159,6 +159,7 @@
   "&File": "ファイル(&F)",
   "&Open...": "開く(&O)...",
   "&Reload": "再読み込み(&R)",
+  "Compare with &Another File...": "別のファイルと比較(&A)...",
   "&Export as HTML...": "HTML にエクスポート(&E)...",
   "Export as HTML without &Details...": "詳細設計を除いて HTML にエクスポート(&D)...",
   "&Close": "閉じる(&C)",
