@@ -950,6 +950,8 @@ async function compareWith(revision: Revision): Promise<void> {
 function setComparison(next: Comparison | undefined): void {
   const followed = comparison?.file !== undefined;
   comparison = next;
+  clearTimeout(comparedRetry);
+  comparedLost = false;
   sidebar.setComparedRevision(next?.hash);
   if (next?.file !== undefined) {
     followCompared();
@@ -962,6 +964,13 @@ function setComparison(next: Comparison | undefined): void {
 let following: Promise<void> = Promise.resolve();
 /** Numbers the reads of the file compared with, so that an older answer does not replace a newer one. */
 let comparedReads = 0;
+/** The number of the last read of it that succeeded. */
+let comparedShown = 0;
+/** The file compared with could not be read: read again until it can, then followed again (its folder may have been removed and added back). */
+let comparedLost = false;
+let comparedRetry: ReturnType<typeof setTimeout> | undefined;
+/** How long after a file compared with could not be read it is read again. */
+const COMPARED_RETRY_MS = 2000;
 
 /** Follows the file the document is compared with, if any, and reads it again: it may have changed before it was followed. */
 function followCompared(): void {
@@ -984,11 +993,27 @@ async function readCompared(): Promise<void> {
   const read = ++comparedReads;
   // The last content stays when the file was removed or is being written.
   const source = await invoke<OpenedDocument>('read_document', { path: compared.file }).then((file) => file.text, () => undefined);
-  if (comparison !== compared || read !== comparedReads || source === undefined || source === compared.source) {
+  if (comparison !== compared) {
     return;
   }
-  compared.source = source;
-  render();
+  if (source === undefined) {
+    comparedLost = true;
+    clearTimeout(comparedRetry);
+    comparedRetry = setTimeout(() => void readCompared(), COMPARED_RETRY_MS);
+    return;
+  }
+  if (read < comparedShown) {
+    return;
+  }
+  comparedShown = read;
+  if (comparedLost) {
+    comparedLost = false;
+    followCompared();
+  }
+  if (source !== compared.source) {
+    compared.source = source;
+    render();
+  }
 }
 
 /** Asks for another Markdown file, and shows the differences of the document from it (File > Compare with Another File...). */
