@@ -322,7 +322,7 @@ async function openNow(path: string, { fragment, keepFolder = false, remember = 
   missing = undefined;
   listShown = false;
   // Another document: shown alone, with its own history.
-  const compared = pendingRevision ?? comparison;
+  const compared = pendingComparison ?? comparison;
   if (compared && compared.path !== doc.path) {
     // Rendered below.
     stopComparing(false);
@@ -703,8 +703,11 @@ let historyOf: string | undefined;
 let historySeq = 0;
 /** Numbers the commits chosen, so that the last one is compared with. */
 let compareSeq = 0;
-/** The commit chosen last, while its content is being read (`git_show`): chosen again, it is not compared with. */
-let pendingRevision: { path: string; hash: string } | undefined;
+/**
+ * What was chosen last to compare the document `path` with, while its content is being read: a commit (`git_show`),
+ * which chosen again is not compared with, or a file (without `hash`).
+ */
+let pendingComparison: { path: string; hash?: string } | undefined;
 
 /** What an error of `git_log` or `git_show` (`GitError` in lib.rs) says for the document `name`. */
 function gitErrorText(error: unknown, name: string): string {
@@ -909,13 +912,13 @@ async function compareWith(revision: Revision): Promise<void> {
     return;
   }
   // The commit being read, or else the one compared with.
-  const chosen = pendingRevision ?? comparison;
+  const chosen = pendingComparison ?? comparison;
   if (chosen?.path === doc.path && chosen.hash === revision.hash) {
     stopComparing();
     return;
   }
   const seq = ++compareSeq;
-  pendingRevision = { path: doc.path, hash: revision.hash };
+  pendingComparison = { path: doc.path, hash: revision.hash };
   sidebar.setComparedRevision(revision.hash);
   let source: string | undefined;
   let failure: unknown;
@@ -928,7 +931,7 @@ async function compareWith(revision: Revision): Promise<void> {
   if (seq !== compareSeq || current?.path !== doc.path) {
     return;
   }
-  pendingRevision = undefined;
+  pendingComparison = undefined;
   if (source === undefined) {
     // The commit compared with before, if any, stays.
     sidebar.setComparedRevision(comparison?.hash);
@@ -966,7 +969,10 @@ let following: Promise<void> = Promise.resolve();
 let comparedReads = 0;
 /** The number of the last read of it that succeeded. */
 let comparedShown = 0;
-/** The file compared with could not be read: read again until it can, then followed again (its folder may have been removed and added back). */
+/**
+ * The file compared with could not be read or followed: read again until it can, then followed again (its folder may
+ * have been removed and added back).
+ */
 let comparedLost = false;
 let comparedRetry: ReturnType<typeof setTimeout> | undefined;
 /** How long after a file compared with could not be read it is read again. */
@@ -980,7 +986,13 @@ function followCompared(): void {
   }
   following = following
     .then(() => invoke<void>('watch_compared', { path }))
-    .catch((error: unknown) => console.error(error))
+    .catch((error: unknown) => {
+      console.error(error);
+      // Followed once it can be read, also when that is right now (just added back).
+      if (comparison?.file === path) {
+        comparedLost = true;
+      }
+    })
     .then(() => readCompared());
 }
 
@@ -1035,7 +1047,7 @@ async function compareWithFile(): Promise<void> {
   }
   // In place of a commit being read.
   const seq = ++compareSeq;
-  pendingRevision = undefined;
+  pendingComparison = { path: doc.path };
   let file: OpenedDocument | undefined;
   let failure: unknown;
   try {
@@ -1046,6 +1058,7 @@ async function compareWithFile(): Promise<void> {
   if (seq !== compareSeq || current?.path !== doc.path) {
     return;
   }
+  pendingComparison = undefined;
   if (!file || file.path === doc.path) {
     // What it was compared with before, if anything, stays.
     sidebar.setComparedRevision(comparison?.hash);
@@ -1067,7 +1080,7 @@ async function compareWithFile(): Promise<void> {
  */
 function stopComparing(rerender = true): void {
   ++compareSeq;
-  pendingRevision = undefined;
+  pendingComparison = undefined;
   sidebar.setComparedRevision(undefined);
   if (comparison) {
     setComparison(undefined);
