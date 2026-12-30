@@ -20,7 +20,9 @@ use std::time::{Duration, Instant};
 
 use notify::event::ModifyKind;
 use notify::{EventKind, RecommendedWatcher, RecursiveMode};
-use notify_debouncer_full::{new_debouncer, new_debouncer_opt, DebounceEventResult, Debouncer, NoCache, RecommendedCache};
+use notify_debouncer_full::{
+    new_debouncer, new_debouncer_opt, Config, DebounceEventResult, Debouncer, NoCache, RecommendedCache,
+};
 use serde::Serialize;
 use tauri::ipc::Response;
 use tauri::{AppHandle, Emitter, Manager, RunEvent, State, WebviewWindow, WebviewWindowBuilder, Window, WindowEvent};
@@ -62,7 +64,9 @@ const OPENED_EXTENSIONS: &[&str] = &[
 /// The watcher of the folder of the file a window shows, by window label. It stops when it is dropped: when its
 /// window opens another file or is closed.
 #[derive(Default)]
-struct Watches(Mutex<HashMap<String, Debouncer<RecommendedWatcher, RecommendedCache>>>);
+struct Watches(Mutex<HashMap<String, DocumentWatcher>>);
+
+type DocumentWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 
 /// The watcher of the folders the sidebar of a window lists, by window label. It stops when it is dropped: when the
 /// window lists them again, lists another folder or is closed.
@@ -327,7 +331,13 @@ async fn open_document(
     let path = PathBuf::from(&document.path);
     // Before taking the lock, which the other windows (and their closing, on the main thread) wait for. The changes of
     // the previous file are no longer followed, even if the new watch fails; its watcher stops once the lock is released.
-    let _previous = match watch(&window, &path) {
+    let changed = {
+        let (app, label, target) = (window.app_handle().clone(), window.label().to_string(), document.path.clone());
+        move || {
+            let _ = app.emit_to(label.as_str(), "document-changed", &target);
+        }
+    };
+    let _previous = match watch(&path, changed) {
         Ok(watcher) => insert_for(&window, &watches.0, watcher),
         // Shown without following its changes (e.g. no more inotify watches, or a share that cannot be watched).
         Err(error) => {
@@ -385,23 +395,23 @@ fn read(requested: &str, given: &[String]) -> Result<Document, String> {
     })
 }
 
-/// Watches the folder of the file, and tells the window when the file changes.
-fn watch(window: &Window, path: &Path) -> Result<Debouncer<RecommendedWatcher, RecommendedCache>, String> {
+/// Watches the folder of the file, and calls `on_change` when the file changes.
+fn watch(path: &Path, on_change: impl Fn() + Send + 'static) -> Result<DocumentWatcher, String> {
     let dir = path.parent().ok_or("The file has no folder.")?;
-    let app = window.app_handle().clone();
-    let label = window.label().to_string();
-    let target = to_string(path);
+    let folder = dir.to_path_buf();
     let name = path.file_name().map(ToOwned::to_owned);
     let mut debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
         // After an error or events missed (`need_rescan`), the file is read again: it may have changed.
         let changed = result.map_or(true, |events| {
             events.iter().any(|event| {
+                // The folder itself removed or renamed: the debouncer then drops the events of the files in it.
+                let gone = matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
                 event.need_rescan()
-                    || (!matches!(event.kind, EventKind::Access(_)) && event.paths.iter().any(|p| p.file_name() == name.as_deref()))
+                    || event.paths.iter().any(|p| p.file_name() == name.as_deref() || (gone && *p == folder))
             })
         });
         if changed {
-            let _ = app.emit_to(label.as_str(), "document-changed", &target);
+            on_change();
         }
     })
     .map_err(|e| e.to_string())?;
@@ -428,7 +438,21 @@ async fn open_folder(
     // missed: the changes before the scan ends make the sidebar list the folder again. Before taking the lock, which
     // the other windows (and their closing, on the main thread) wait for.
     let listed = Arc::new(Mutex::new(None));
-    let watcher = watch_folder(&window, &root, Arc::clone(&listed));
+    let changed = {
+        let (app, label, target) = (window.app_handle().clone(), window.label().to_string(), to_string(&root));
+        move |change| {
+            let event = match change {
+                // The scan is dropped, so that the list of the design documents scans the folder again.
+                FolderChange::List => {
+                    app.state::<Scans>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(&label);
+                    "folder-changed"
+                }
+                FolderChange::File => "folder-file-changed",
+            };
+            let _ = app.emit_to(label.as_str(), event, &target);
+        }
+    };
+    let watcher = watch_folder(&root, Arc::clone(&listed), changed);
     let (watcher, tree, scan, complete) = scan_watching(root.clone(), watcher).await?;
     *listed.lock().unwrap_or_else(PoisonError::into_inner) = Some(Listed {
         folders: scan.folders.iter().cloned().collect(),
@@ -658,13 +682,14 @@ struct Listed {
 
 /// Whether a change of `path` changed the list of the sidebar, as it is now: a Markdown file or a folder listed that is
 /// no longer there, or one that is there but not listed, in the folders listed. Also a folder listed created again
-/// (removed and created meanwhile), whose watch on Linux was that of the folder removed, a Markdown file listed
-/// replaced by a folder, and a symbolic link listed (replaced: the sidebar shows the path of its target). Not a file
-/// saved by an editor that writes another file and renames it to it (still a file), nor the files of other types, nor
-/// the folders it skips or did not look into (`MAX_DEPTH`, `MAX_ENTRIES`), whose changes may be many.
+/// (removed and created meanwhile, which macOS may tell only as removed, without the changes of its files), whose watch
+/// on Linux was that of the folder removed, a Markdown file listed replaced by a folder, and a symbolic link listed
+/// (replaced: the sidebar shows the path of its target). Not a file saved by an editor that writes another file and
+/// renames it to it (still a file), nor the files of other types, nor the folders it skips or did not look into
+/// (`MAX_DEPTH`, `MAX_ENTRIES`), whose changes may be many.
 fn changes_list(listed: &Listed, kind: &EventKind, path: &Path) -> bool {
     if listed.folders.contains(path) {
-        return matches!(kind, EventKind::Create(_)) || !path.exists();
+        return matches!(kind, EventKind::Create(_) | EventKind::Remove(_)) || !path.exists();
     }
     if listed.files.contains(path) {
         return !path.is_file() || path.is_symlink();
@@ -687,16 +712,25 @@ fn changes_listed_file(listed: &Listed, path: &Path) -> bool {
     listed.files.contains(path) && path.is_file()
 }
 
-/// Watches `root` for the sidebar of the window, and tells it when its list changed (`folder-changed`: `changes_list`
-/// of `listed`, once the folder is scanned, or `may_change_list` before), or may have (an error, or events missed), or
-/// else when a file listed changed (`folder-file-changed`). Without the cache of file ids of the debouncer, which would
-/// read all the folders below `root` (the renames are not followed: the folder is listed again). The scan is dropped
-/// when the list changes (`Scans`), so that the list of the design documents scans the folder again.
-fn watch_folder(window: &Window, root: &Path, listed: Arc<Mutex<Option<Listed>>>) -> Result<FolderWatcher, String> {
-    let app = window.app_handle().clone();
-    let label = window.label().to_string();
+/// What changed in the folder the sidebar lists (`watch_folder`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FolderChange {
+    /// Its list, or it may have (an error, or events missed): `folder-changed`.
+    List,
+    /// A file listed, not the list: `folder-file-changed`.
+    File,
+}
+
+/// Watches `root` for the sidebar, and calls `on_change` when its list changed (`changes_list` of `listed`, once the
+/// folder is scanned, or `may_change_list` before), or may have, or else when a file listed changed. Without the cache
+/// of file ids of the debouncer, which would read all the folders below `root` (the renames are not followed: the
+/// folder is listed again).
+fn watch_folder(
+    root: &Path,
+    listed: Arc<Mutex<Option<Listed>>>,
+    on_change: impl Fn(FolderChange) + Send + 'static,
+) -> Result<FolderWatcher, String> {
     let root_path = root.to_path_buf();
-    let target = to_string(root);
     let handler = move |result: DebounceEventResult| {
         let (list_changed, file_changed) = match result {
             Err(_) => (true, false),
@@ -714,22 +748,26 @@ fn watch_folder(window: &Window, root: &Path, listed: Arc<Mutex<Option<Listed>>>
                 });
                 let file_changed = listed.as_ref().is_some_and(|listed| {
                     events.iter().any(|event| {
-                        matches!(event.kind, EventKind::Any | EventKind::Create(_) | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Data(_) | ModifyKind::Any))
-                            && event.paths.iter().any(|path| changes_listed_file(listed, path))
+                        matches!(
+                            event.kind,
+                            // Removed and made again at once, a file may be told only as removed (macOS).
+                            EventKind::Any
+                                | EventKind::Create(_)
+                                | EventKind::Remove(_)
+                                | EventKind::Modify(ModifyKind::Name(_) | ModifyKind::Data(_) | ModifyKind::Any)
+                        ) && event.paths.iter().any(|path| changes_listed_file(listed, path))
                     })
                 });
                 (list_changed, file_changed)
             }
         };
         if list_changed {
-            app.state::<Scans>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(&label);
-            let _ = app.emit_to(label.as_str(), "folder-changed", &target);
+            on_change(FolderChange::List);
         } else if file_changed {
-            let _ = app.emit_to(label.as_str(), "folder-file-changed", &target);
+            on_change(FolderChange::File);
         }
     };
-    let mut debouncer = new_debouncer_opt(DEBOUNCE, None, handler, NoCache, notify::Config::default())
-        .map_err(|e| e.to_string())?;
+    let mut debouncer = new_debouncer_opt(Config::default().with_timeout(DEBOUNCE), handler, NoCache).map_err(|e| e.to_string())?;
     debouncer.watch(root, ROOT_WATCH).map_err(|e| e.to_string())?;
     Ok(debouncer)
 }
@@ -1495,6 +1533,7 @@ fn on_run_event(_app: &AppHandle, _event: RunEvent) {}
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::RwLock;
 
     fn record(hash: &str, path: Option<&str>) -> String {
         let path = path.map(|path| format!("\n{path}\0")).unwrap_or_default();
@@ -1593,6 +1632,210 @@ mod tests {
         long.resize(HEAD_BYTES as usize - 1, b'a');
         long.extend("あ".as_bytes());
         assert_eq!(read_head(&file("long.md", &long)).map(|head| head.len()), Some(HEAD_BYTES as usize - 1));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Held by the tests of the watches, alone by the one of the limit that all the watches of the process share (macOS).
+    static WATCHING: RwLock<()> = RwLock::new(());
+
+    /// How long a change may take to be told, on a busy machine.
+    const TOLD_WITHIN: Duration = Duration::from_secs(10);
+
+    /// How long no change must be told: well over `DEBOUNCE`.
+    const QUIET: Duration = Duration::from_millis(1500);
+
+    /// A new folder, without symbolic links (as the documents and the folders are watched).
+    fn watched_dir(name: &str) -> PathBuf {
+        let dir = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("mddv-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// Waits until no change is told any more: those of the files made before the watch may come late (macOS).
+    fn settle<T>(changes: &Receiver<T>) {
+        while changes.recv_timeout(QUIET).is_ok() {}
+    }
+
+    fn watch_document(path: &Path) -> Result<(DocumentWatcher, Receiver<()>), String> {
+        let (sender, changes) = mpsc::channel();
+        let watcher = watch(path, move || {
+            let _ = sender.send(());
+        })?;
+        Ok((watcher, changes))
+    }
+
+    /// The folder watched and listed, as by `open_folder`.
+    fn watch_listed(root: &Path) -> (FolderWatcher, Receiver<FolderChange>) {
+        let (sender, changes) = mpsc::channel();
+        let listed = Arc::new(Mutex::new(None));
+        let watcher = watch_folder(root, Arc::clone(&listed), move |change| {
+            let _ = sender.send(change);
+        });
+        let (watcher, _, scan, complete) = tauri::async_runtime::block_on(scan_watching(root.to_path_buf(), watcher)).unwrap();
+        assert!(complete);
+        *listed.lock().unwrap() =
+            Some(Listed { folders: scan.folders.into_iter().collect(), files: scan.files.into_iter().collect() });
+        (watcher.unwrap(), changes)
+    }
+
+    /// Whether `expected` is told, maybe after other changes.
+    fn told(changes: &Receiver<FolderChange>, expected: FolderChange) -> bool {
+        let end = Instant::now() + TOLD_WITHIN;
+        while let Ok(change) = changes.recv_timeout(end.saturating_duration_since(Instant::now())) {
+            if change == expected {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn watch_tells_the_changes_of_the_document() {
+        let _watching = WATCHING.read().unwrap_or_else(PoisonError::into_inner);
+        let dir = watched_dir("watch-document");
+        let file = dir.join("a.md");
+        std::fs::write(&file, "# A").unwrap();
+        let (_watcher, changes) = watch_document(&file).unwrap();
+        settle(&changes);
+
+        std::fs::write(&file, "# A, written in place").unwrap();
+        assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "written in place");
+        settle(&changes);
+
+        // As some editors save.
+        std::fs::write(dir.join("a.tmp"), "# A, replaced").unwrap();
+        std::fs::rename(dir.join("a.tmp"), &file).unwrap();
+        assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "replaced");
+        settle(&changes);
+
+        std::fs::write(dir.join("b.md"), "# B").unwrap();
+        assert!(changes.recv_timeout(QUIET).is_err(), "another file");
+
+        std::fs::remove_file(&file).unwrap();
+        assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "removed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn watch_tells_that_the_folder_of_the_document_is_gone() {
+        let _watching = WATCHING.read().unwrap_or_else(PoisonError::into_inner);
+        let dir = watched_dir("watch-gone");
+        let docs = dir.join("docs");
+        for gone in ["removed", "renamed"] {
+            std::fs::create_dir_all(&docs).unwrap();
+            let file = docs.join("a.md");
+            std::fs::write(&file, "# A").unwrap();
+            let (_watcher, changes) = watch_document(&file).unwrap();
+            settle(&changes);
+            if gone == "removed" {
+                std::fs::remove_dir_all(&docs).unwrap();
+            } else {
+                std::fs::rename(&docs, dir.join("moved")).unwrap();
+            }
+            // Windows does not tell that the folder watched was renamed.
+            if gone == "removed" || !cfg!(windows) {
+                assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "{gone}");
+            }
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn watch_folder_tells_the_changes_of_the_list_and_of_its_files() {
+        let _watching = WATCHING.read().unwrap_or_else(PoisonError::into_inner);
+        let dir = watched_dir("watch-folder");
+        let sub = dir.join("docs").join("api");
+        let skipped = dir.join("node_modules");
+        std::fs::create_dir_all(&sub).unwrap();
+        std::fs::create_dir_all(&skipped).unwrap();
+        let file = sub.join("a.md");
+        std::fs::write(&file, "# A").unwrap();
+        {
+            let (_watcher, changes) = watch_listed(&dir);
+            settle(&changes);
+
+            std::fs::write(&file, "# A, written in place").unwrap();
+            assert_eq!(changes.recv_timeout(TOLD_WITHIN), Ok(FolderChange::File), "written in place");
+            settle(&changes);
+
+            // As git does when it switches the branch.
+            std::fs::remove_file(&file).unwrap();
+            std::fs::write(&file, "# A, made again").unwrap();
+            assert!(told(&changes, FolderChange::File), "made again");
+            settle(&changes);
+
+            std::fs::write(skipped.join("b.md"), "# B").unwrap();
+            std::fs::write(sub.join("b.txt"), "B").unwrap();
+            assert!(changes.recv_timeout(QUIET).is_err(), "not listed");
+
+            std::fs::write(sub.join("b.md"), "# B").unwrap();
+            assert!(told(&changes, FolderChange::List), "added");
+            settle(&changes);
+
+            std::fs::remove_file(&file).unwrap();
+            assert!(told(&changes, FolderChange::List), "removed");
+        }
+        {
+            let (_watcher, changes) = watch_listed(&dir);
+            settle(&changes);
+            std::fs::remove_dir_all(&sub).unwrap();
+            std::fs::create_dir(&sub).unwrap();
+            assert!(told(&changes, FolderChange::List), "a subfolder made again without its file");
+        }
+        let (_watcher, changes) = watch_listed(&dir);
+        settle(&changes);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(told(&changes, FolderChange::List), "the folder removed");
+    }
+
+    /// macOS: the watches are refused when they take too many of the open files the process may have. The commands then show
+    /// the document or the folder without following its changes.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn watch_fails_over_the_limit_of_macos_without_ending_the_other_watches() {
+        let _alone = WATCHING.write().unwrap_or_else(PoisonError::into_inner);
+        let dir = watched_dir("watch-limit");
+        let file = |i: usize| dir.join(i.to_string()).join("a.md");
+        for i in 0..100 {
+            std::fs::create_dir_all(dir.join(i.to_string())).unwrap();
+            std::fs::write(file(i), "# A").unwrap();
+        }
+        // The first watch of a process that tells a change raises its limit: before it is lowered.
+        {
+            let (_watcher, changes) = watch_document(&file(0)).unwrap();
+            settle(&changes);
+            std::fs::write(file(0), "# A, first").unwrap();
+            assert!(changes.recv_timeout(TOLD_WITHIN).is_ok());
+        }
+        // The limit an app started from the Finder has first.
+        let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        assert_eq!(unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) }, 0);
+        let lowered = libc::rlimit { rlim_cur: 256, ..limit };
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &lowered) }, 0);
+
+        let mut watches = Vec::new();
+        let refused = (0..100).find(|&i| match watch_document(&file(i)) {
+            Ok(watch) => {
+                watches.push(watch);
+                false
+            }
+            Err(_) => true,
+        });
+        // How many depends on the depth of the folders: each one takes more open files the deeper it is.
+        let refused = refused.expect("no watch was refused");
+        assert!(watches.len() > 1, "{refused}");
+        assert!(watch_folder(file(refused).parent().unwrap(), Arc::default(), |_| {}).is_err());
+
+        // Once another window is closed.
+        watches.pop();
+        assert!(watch_document(&file(refused)).is_ok());
+
+        assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) }, 0);
+        settle(&watches[0].1);
+        std::fs::write(file(0), "# A, changed").unwrap();
+        assert!(watches[0].1.recv_timeout(TOLD_WITHIN).is_ok());
+        drop(watches);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }
