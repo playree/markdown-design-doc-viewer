@@ -1,9 +1,9 @@
 /**
  * The desktop app's side of the preview, in place of the extension host (Preview in src/extension/previewPanel.ts): opens a
  * Markdown file through the Rust commands (src-tauri/src/lib.rs), renders it with `renderDocument` and sends it to
- * the webview, and follows its changes. Also the sidebar of the files of its folder and of its git history, with
- * which it is compared (`renderDiff`) (sidebar.ts), the menu, the files opened recently, the dropped files, the theme,
- * the settings (settingsDialog.ts) and the HTML export.
+ * the webview, and follows its changes. Also the sidebar of the files of its folder and of its git history
+ * (sidebar.ts), its comparison with a commit of that history or with another file (`renderDiff`), the menu, the files
+ * opened recently, the dropped files, the theme, the settings (settingsDialog.ts) and the HTML export.
  *
  * Each window of the app runs its own copy: the app opens a window for each file given to it while it runs.
  */
@@ -12,7 +12,7 @@ import { CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu } from '@tau
 import { getCurrentWebview } from '@tauri-apps/api/webview';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { ask, message, open } from '@tauri-apps/plugin-dialog';
-import { renderDiff } from '../src/diff/diffRender';
+import { parseRevision, renderDiff } from '../src/diff/diffRender';
 import { documentInfo, indexBody, isDesignDocSource, NO_DESIGN_DOCS, type IndexEntry } from '../src/export/exportIndex';
 import { exportLinks } from '../src/export/exportLinks';
 import { markdownLinkPaths } from '../src/shared/documentLinks';
@@ -70,8 +70,23 @@ let pendingFragment: { path: string; fragment: string } | undefined;
 let rendering: Promise<void> = Promise.resolve();
 /** A render is waiting for the one under way: it takes the state of then, so that the others asked meanwhile are not needed. */
 let renderWaiting = false;
-/** The commit of the document it is compared with (chosen in the History tab), whose differences are shown. */
-let comparison: { path: string; hash: string; label: string; exportLabel: string; source: string } | undefined;
+
+/** What the document `path` is compared with: a commit of it (`hash`), or another file (`file`). */
+interface Comparison {
+  path: string;
+  /** The commit, chosen in the History tab. */
+  hash?: string;
+  /** The path of the file, as chosen (File > Compare with Another File...): followed, `source` is read again when it changes. */
+  file?: string;
+  /** What it is compared with, for the preview and for the exported HTML (translated). */
+  label: string;
+  exportLabel: string;
+  /** The content of the document in the commit, or of the file. */
+  source: string;
+}
+
+/** What the document is compared with, whose differences are shown (`setComparison`). */
+let comparison: Comparison | undefined;
 /** Whether the window shows the list of the design documents of the folder (View > Design Docs) in place of a document. */
 let listShown = false;
 /**
@@ -118,7 +133,7 @@ export function onWebviewMessage(message: FromWebview): void {
   switch (message.type) {
     case 'ready':
       ready = true;
-      updateExportItem();
+      updateDocumentItems();
       render();
       break;
     case 'openLink':
@@ -217,18 +232,19 @@ async function renderNow(): Promise<void> {
   // Parsed once: for its wireframes, and rendered with their files when it is shown alone.
   const env: RenderEnv = { ...base };
   const tokens = md.parse(doc.text, env);
+  // Rendered again when it changes meanwhile.
+  const compared = comparison?.path === doc.path ? comparison : undefined;
+  const before = compared && { source: compared.source, parsed: parseRevision(md, compared.source, t) };
   const [wireframes, traceSources, rules] = await Promise.all([
-    readWireframes(doc, wireframeSources(tokens)),
+    readWireframes(doc, wireframeSources(tokens, ...(compared?.file !== undefined && before ? [before.parsed.tokens] : []))),
     readTraceSources(doc, traceSourcePaths(tokens)),
     readRulesConfig(doc),
   ]);
-  // Also the changes of the file made meanwhile.
-  const compared = comparison?.path === doc.path ? comparison : undefined;
   let html: string;
   let diff: DiffView | undefined;
-  if (compared) {
-    // Parsed again with the revision, with an env of its own (the footnotes of a parse are kept in it).
-    const result = renderDiff(md, compared.source, doc.text, { ...base, wireframes, traceSources, rules });
+  if (compared && before) {
+    // The document is parsed again, with an env of its own (the footnotes of a parse are kept in it).
+    const result = renderDiff(md, before.source, doc.text, { ...base, wireframes, traceSources, rules }, { before: before.parsed });
     html = result.html;
     diff = { label: compared.label, old: result.old, stats: result.stats };
   } else {
@@ -306,7 +322,7 @@ async function openNow(path: string, { fragment, keepFolder = false, remember = 
   missing = undefined;
   listShown = false;
   // Another document: shown alone, with its own history.
-  const compared = pendingRevision ?? comparison;
+  const compared = pendingComparison ?? comparison;
   if (compared && compared.path !== doc.path) {
     // Rendered below.
     stopComparing(false);
@@ -318,7 +334,7 @@ async function openNow(path: string, { fragment, keepFolder = false, remember = 
     // Not reopened by a reload of the page.
   }
   empty.hidden = true;
-  updateExportItem();
+  updateDocumentItems();
   void appWindow.setTitle(`${doc.name} — ${APP_NAME}`);
   if (!keepFolder && !(folder && isInside(folder, doc.path))) {
     setFolder(doc.dir);
@@ -367,7 +383,7 @@ function reopen(path: string): Promise<void> {
         await showError(t('Could not open {0}.', path), failure);
         return;
       }
-      updateExportItem();
+      updateDocumentItems();
       render();
     })
     .catch((error: unknown) => console.error(error));
@@ -643,7 +659,7 @@ async function showDesignDocs(): Promise<void> {
     // Opened again by a reload of the page.
   }
   empty.hidden = true;
-  updateExportItem();
+  updateDocumentItems();
   sidebar.setCurrent(undefined);
   void appWindow.setTitle(`${t('Design Docs')} — ${APP_NAME}`);
   void loadHistory();
@@ -687,8 +703,11 @@ let historyOf: string | undefined;
 let historySeq = 0;
 /** Numbers the commits chosen, so that the last one is compared with. */
 let compareSeq = 0;
-/** The commit chosen last, while its content is being read (`git_show`): chosen again, it is not compared with. */
-let pendingRevision: { path: string; hash: string } | undefined;
+/**
+ * What was chosen last to compare the document `path` with, while its content is being read: a commit (`git_show`),
+ * which chosen again is not compared with, or a file (without `hash`).
+ */
+let pendingComparison: { path: string; hash?: string } | undefined;
 
 /** What an error of `git_log` or `git_show` (`GitError` in lib.rs) says for the document `name`. */
 function gitErrorText(error: unknown, name: string): string {
@@ -844,8 +863,9 @@ async function switchBranch(name: string, remote: boolean): Promise<void> {
     t('Switching to {0}...', name),
     () => invoke('git_switch', { name, remote }),
     async () => {
-      // Another version of the document: no longer compared with a commit of the other branch. Unless another
-      // document was opened meanwhile, which stays as it is (its history and branches are read again).
+      // Another version of the document: no longer compared with a commit of the other branch, or with a file, which
+      // may be of the other branch too. Unless another document was opened meanwhile, which stays as it is (its
+      // history and branches are read again).
       if (current?.path === doc.path) {
         stopComparing(false);
       }
@@ -878,6 +898,8 @@ async function pull(): Promise<void> {
 /** Shows the document again after git changed the files (`reopen`), then its folder, history and branches. */
 async function reopenAfterGit(path: string): Promise<void> {
   await reopen(path);
+  // Its folder may have been removed and added back too.
+  followCompared();
   void listFolder(true);
   await loadHistory(true);
 }
@@ -890,13 +912,13 @@ async function compareWith(revision: Revision): Promise<void> {
     return;
   }
   // The commit being read, or else the one compared with.
-  const chosen = pendingRevision ?? comparison;
+  const chosen = pendingComparison ?? comparison;
   if (chosen?.path === doc.path && chosen.hash === revision.hash) {
     stopComparing();
     return;
   }
   const seq = ++compareSeq;
-  pendingRevision = { path: doc.path, hash: revision.hash };
+  pendingComparison = { path: doc.path, hash: revision.hash };
   sidebar.setComparedRevision(revision.hash);
   let source: string | undefined;
   let failure: unknown;
@@ -909,7 +931,7 @@ async function compareWith(revision: Revision): Promise<void> {
   if (seq !== compareSeq || current?.path !== doc.path) {
     return;
   }
-  pendingRevision = undefined;
+  pendingComparison = undefined;
   if (source === undefined) {
     // The commit compared with before, if any, stays.
     sidebar.setComparedRevision(comparison?.hash);
@@ -917,26 +939,151 @@ async function compareWith(revision: Revision): Promise<void> {
     return;
   }
   const date = formatRevisionDate(revision.date, lang);
-  comparison = {
+  setComparison({
     path: doc.path,
     hash: revision.hash,
     label: t('Compared with {0}: {1} ({2})', revision.shortHash, revision.subject, date),
     exportLabel: t('Compared with the version of {0}', date),
     source,
-  };
+  });
+  render();
+}
+
+/** Changes what the document is compared with (to be rendered), and follows the changes of its file, if it is one. */
+function setComparison(next: Comparison | undefined): void {
+  const followed = comparison?.file !== undefined;
+  comparison = next;
+  clearTimeout(comparedRetry);
+  comparedLost = false;
+  sidebar.setComparedRevision(next?.hash);
+  if (next?.file !== undefined) {
+    followCompared();
+  } else if (followed) {
+    following = following.then(() => invoke<void>('unwatch_compared')).catch((error: unknown) => console.error(error));
+  }
+}
+
+/** Follows one file at a time, so that the Rust side follows the last one compared with. */
+let following: Promise<void> = Promise.resolve();
+/** Numbers the reads of the file compared with, so that an older answer does not replace a newer one. */
+let comparedReads = 0;
+/** The number of the last read of it that succeeded. */
+let comparedShown = 0;
+/**
+ * The file compared with could not be read or followed: read again until it can, then followed again (its folder may
+ * have been removed and added back).
+ */
+let comparedLost = false;
+let comparedRetry: ReturnType<typeof setTimeout> | undefined;
+/** How long after a file compared with could not be read it is read again. */
+const COMPARED_RETRY_MS = 2000;
+
+/** Follows the file the document is compared with, if any, and reads it again: it may have changed before it was followed. */
+function followCompared(): void {
+  const path = comparison?.file;
+  if (path === undefined) {
+    return;
+  }
+  following = following
+    .then(() => invoke<void>('watch_compared', { path }))
+    .catch((error: unknown) => {
+      console.error(error);
+      // Followed once it can be read, also when that is right now (just added back).
+      if (comparison?.file === path) {
+        comparedLost = true;
+      }
+    })
+    .then(() => readCompared());
+}
+
+/** Reads the file the document is compared with again, and renders the differences again if it changed. */
+async function readCompared(): Promise<void> {
+  const compared = comparison;
+  if (compared?.file === undefined) {
+    return;
+  }
+  const read = ++comparedReads;
+  // The last content stays when the file was removed or is being written.
+  const source = await invoke<OpenedDocument>('read_document', { path: compared.file }).then((file) => file.text, () => undefined);
+  if (comparison !== compared) {
+    return;
+  }
+  if (source === undefined) {
+    comparedLost = true;
+    clearTimeout(comparedRetry);
+    comparedRetry = setTimeout(() => void readCompared(), COMPARED_RETRY_MS);
+    return;
+  }
+  if (read < comparedShown) {
+    return;
+  }
+  comparedShown = read;
+  if (comparedLost) {
+    comparedLost = false;
+    followCompared();
+  }
+  if (source !== compared.source) {
+    compared.source = source;
+    render();
+  }
+}
+
+/** Asks for another Markdown file, and shows the differences of the document from it (File > Compare with Another File...). */
+async function compareWithFile(): Promise<void> {
+  const doc = current;
+  if (!doc) {
+    return;
+  }
+  const path = await open({
+    title: t('Select a file to compare the document with'),
+    multiple: false,
+    directory: false,
+    defaultPath: doc.dir,
+    filters: [{ name: 'Markdown', extensions: ['md', 'markdown'] }],
+  });
+  // Unless another document was opened meanwhile.
+  if (typeof path !== 'string' || current?.path !== doc.path) {
+    return;
+  }
+  // In place of a commit being read.
+  const seq = ++compareSeq;
+  pendingComparison = { path: doc.path };
+  let file: OpenedDocument | undefined;
+  let failure: unknown;
+  try {
+    file = await invoke<OpenedDocument>('read_document', { path });
+  } catch (error) {
+    failure = error;
+  }
+  if (seq !== compareSeq || current?.path !== doc.path) {
+    return;
+  }
+  pendingComparison = undefined;
+  if (!file || file.path === doc.path) {
+    // What it was compared with before, if anything, stays.
+    sidebar.setComparedRevision(comparison?.hash);
+    if (file) {
+      await message(t('Select a file other than the document to compare it with.'), { title: APP_NAME, kind: 'info' });
+    } else {
+      await message(t('Could not read {0}: {1}', splitPath(path).name, reason(failure)), { title: APP_NAME, kind: 'error' });
+    }
+    return;
+  }
+  const label = t('Compared with {0}', splitPath(path).name);
+  setComparison({ path: doc.path, file: path, label, exportLabel: label, source: file.text });
   render();
 }
 
 /**
  * Shows the document alone again (rendered when `rerender`): the commit chosen again, the bar of the differences
- * closed, or another document opened. A commit being read is then not compared with.
+ * closed, another document opened, or the branch switched. A commit being read is then not compared with.
  */
 function stopComparing(rerender = true): void {
   ++compareSeq;
-  pendingRevision = undefined;
+  pendingComparison = undefined;
   sidebar.setComparedRevision(undefined);
   if (comparison) {
-    comparison = undefined;
+    setComparison(undefined);
     if (rerender) {
       render();
     }
@@ -957,12 +1104,21 @@ let exporting = false;
 let exportItem: MenuItem | undefined;
 /** File > Export as HTML without Details..., enabled with `exportItem`. */
 let exportWithoutDetailsItem: MenuItem | undefined;
+/** File > Compare with Another File..., enabled when the window shows a document. */
+let compareItem: MenuItem | undefined;
 
-function canExport(): boolean {
-  return ready && current !== undefined && missing !== current.path && !exporting;
+/** Whether the window shows a document, which is not missing. */
+function showsDocument(): boolean {
+  return current !== undefined && missing !== current.path;
 }
 
-function updateExportItem(): void {
+function canExport(): boolean {
+  return ready && showsDocument() && !exporting;
+}
+
+/** Enables the items of the menu for the document of the window. */
+function updateDocumentItems(): void {
+  void compareItem?.setEnabled(showsDocument());
   void exportItem?.setEnabled(canExport());
   void exportWithoutDetailsItem?.setEnabled(canExport());
 }
@@ -1059,7 +1215,7 @@ async function linkedDesignDocs(doc: OpenedDocument, tokens: Parameters<typeof m
 
 /**
  * Asks where to export the document, and writes its HTML file there. Returns that file, or undefined when canceled. Without
- * the ranges of the detailed design (`omitDetails`), it is exported without the differences of the commit it is compared with.
+ * the ranges of the detailed design (`omitDetails`), it is exported without the differences from what it is compared with.
  */
 async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<string | undefined> {
   // Chosen in a dialog of the app (not of the webview), which writes only to that file (write_export, open_export).
@@ -1069,15 +1225,17 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
     return undefined;
   }
   const tokens = md.parse(doc.text, {});
+  // With the differences from the commit or the file it is compared with, if any, as the window shows it.
+  const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
+  // Of now: the file is read again when it changes.
+  const before = compared && { source: compared.source, tokens: md.parse(compared.source, {}) };
   const [wireframes, traceSources] = await Promise.all([
-    readWireframes(doc, wireframeSources(tokens)),
+    readWireframes(doc, wireframeSources(tokens, ...(compared?.file !== undefined && before ? [before.tokens] : []))),
     readTraceSources(doc, traceSourcePaths(tokens)),
   ]);
-  // With the differences from the commit it is compared with, if any, as the window shows it.
-  const compared = comparison?.path === doc.path && !omitDetails ? comparison : undefined;
   // The links to other design docs (also those of the deleted blocks) lead to the files they would be exported to by
   // default (next to them), and the other local links to their files, from the folder of the exported file.
-  const designDocs = await linkedDesignDocs(doc, compared ? [...tokens, ...md.parse(compared.source, {})] : tokens);
+  const designDocs = await linkedDesignDocs(doc, before ? [...tokens, ...before.tokens] : tokens);
   const links = exportLinks((linked) =>
     designDocs.has(linked) ? exportedDocumentLink(doc.dir, target, linked) : relativeLink(target, resolveDocumentPath(doc.dir, linked)));
   const env = { t, ...renderSettings(), wireframes, traceSources, resolveLink: links.resolveLink };
@@ -1085,8 +1243,8 @@ async function writeExport(doc: OpenedDocument, omitDetails: boolean): Promise<s
   let html: string;
   let title: string;
   let diff: DiffView | undefined;
-  if (compared) {
-    const result = await renderDiffForExport(md, compared.source, doc.text, env, image);
+  if (compared && before) {
+    const result = await renderDiffForExport(md, before.source, doc.text, env, image);
     html = result.html;
     title = documentTitle(md, doc.text, doc.name);
     diff = { label: compared.exportLabel, old: result.old, stats: result.stats };
@@ -1120,7 +1278,7 @@ async function exportHtml(omitDetails = false): Promise<void> {
     return;
   }
   exporting = true;
-  updateExportItem();
+  updateDocumentItems();
   let target: string | undefined;
   try {
     target = await writeExport(doc, omitDetails);
@@ -1128,7 +1286,7 @@ async function exportHtml(omitDetails = false): Promise<void> {
     await message(t('Could not export the design doc: {0}', reason(error)), { title: APP_NAME, kind: 'error' });
   } finally {
     exporting = false;
-    updateExportItem();
+    updateDocumentItems();
   }
   if (!target) {
     return;
@@ -1373,6 +1531,7 @@ async function setUpMenu(): Promise<void> {
   const separator = () => PredefinedMenuItem.new({ item: 'Separator' });
   exportItem = await MenuItem.new({ text: label('&Export as HTML...'), enabled: canExport(), action: () => void exportHtml() });
   exportWithoutDetailsItem = await MenuItem.new({ text: label('Export as HTML without &Details...'), enabled: canExport(), action: () => void exportHtml(true) });
+  compareItem = await MenuItem.new({ text: label('Compare with &Another File...'), enabled: showsDocument(), action: () => void compareWithFile() });
   const listed = recentFiles;
   recentMenu = await Submenu.new({ text: label('Open Recen&t'), items: await recentMenuItems() });
   if (recentFiles !== listed) {
@@ -1392,6 +1551,7 @@ async function setUpMenu(): Promise<void> {
         action: () => {
           void reload(true);
           void loadHistory(true);
+          followCompared();
           // The folder too, whose changes may not all have been followed; the list of the design documents from it.
           void listFolder(true).then(() => {
             if (listShown) {
@@ -1400,6 +1560,7 @@ async function setUpMenu(): Promise<void> {
           });
         },
       }),
+      compareItem,
       await separator(),
       exportItem,
       exportWithoutDetailsItem,
@@ -1481,6 +1642,19 @@ async function setUpMenu(): Promise<void> {
 void appWindow.listen<string>('document-changed', (event) => {
   if (event.payload === current?.path) {
     void reload(false);
+  }
+});
+
+// The file the document is compared with.
+void appWindow.listen<[string, boolean]>('compared-changed', ({ payload: [path, rewatch] }) => {
+  if (path !== comparison?.file) {
+    return;
+  }
+  if (rewatch) {
+    // A replacement folder can already be readable by the time the event arrives.
+    followCompared();
+  } else {
+    void readCompared();
   }
 });
 

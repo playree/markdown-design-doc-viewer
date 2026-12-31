@@ -66,6 +66,11 @@ const OPENED_EXTENSIONS: &[&str] = &[
 #[derive(Default)]
 struct Watches(Mutex<HashMap<String, DocumentWatcher>>);
 
+/// The watcher of the folder of the file each window compares its document with (`watch_compared`), by window label. It
+/// stops when it is dropped: when the window compares it with another file or no longer does, or is closed.
+#[derive(Default)]
+struct ComparedWatches(Mutex<HashMap<String, DocumentWatcher>>);
+
 type DocumentWatcher = Debouncer<RecommendedWatcher, RecommendedCache>;
 
 /// The watcher of the folders the sidebar of a window lists, by window label. It stops when it is dropped: when the
@@ -293,9 +298,11 @@ fn is_closed(window: &Window) -> bool {
     window.state::<Windows>().0.lock().unwrap_or_else(PoisonError::into_inner).closed.contains(window.label())
 }
 
-/// The file the window opens first (given to the launch, or by `open_paths`), if any.
+/// The file the window opens first (given to the launch, or by `open_paths`), if any. Asked by its page when it starts:
+/// also when it is reloaded (F5), after which its document is no longer compared.
 #[tauri::command]
-fn initial_path(window: Window, windows: State<'_, Windows>) -> Option<String> {
+fn initial_path(window: Window, windows: State<'_, Windows>, compared: State<'_, ComparedWatches>) -> Option<String> {
+    unwatch_compared(window.clone(), compared);
     let mut state = windows.0.lock().unwrap_or_else(PoisonError::into_inner);
     state.started.insert(window.label().to_string());
     state.pending.get(window.label()).cloned()
@@ -333,7 +340,7 @@ async fn open_document(
     // the previous file are no longer followed, even if the new watch fails; its watcher stops once the lock is released.
     let changed = {
         let (app, label, target) = (window.app_handle().clone(), window.label().to_string(), document.path.clone());
-        move || {
+        move |_| {
             let _ = app.emit_to(label.as_str(), "document-changed", &target);
         }
     };
@@ -346,6 +353,39 @@ async fn open_document(
         }
     };
     Ok(document)
+}
+
+/// Follows the changes of the Markdown file `path` the document of the window is compared with (`compared-changed`, with
+/// `path` as given and whether to watch again), in place of the previous file. It is read by `read_document`.
+#[tauri::command]
+async fn watch_compared(window: Window, watches: State<'_, ComparedWatches>, path: String) -> Result<(), String> {
+    let real = dunce::canonicalize(&path).map_err(|e| e.to_string())?;
+    // As `read`: also a link named like a Markdown file.
+    if !has_extension(Path::new(&path), MARKDOWN_EXTENSIONS) && !has_extension(&real, MARKDOWN_EXTENSIONS) {
+        return Err("Not a Markdown file.".to_string());
+    }
+    let changed = {
+        let (app, label) = (window.app_handle().clone(), window.label().to_string());
+        move |rewatch| {
+            let _ = app.emit_to(label.as_str(), "compared-changed", (&path, rewatch));
+        }
+    };
+    // As `open_document`: the previous watcher stops once the lock is released, and the file is compared with without
+    // following its changes when it cannot be watched.
+    let _previous = match watch(&real, changed) {
+        Ok(watcher) => insert_for(&window, &watches.0, watcher),
+        Err(error) => {
+            eprintln!("Could not watch {}: {error}", real.display());
+            watches.0.lock().unwrap_or_else(PoisonError::into_inner).remove(window.label())
+        }
+    };
+    Ok(())
+}
+
+/// Stops following the file the document of the window was compared with.
+#[tauri::command]
+fn unwatch_compared(window: Window, watches: State<'_, ComparedWatches>) {
+    let _previous = watches.0.lock().unwrap_or_else(PoisonError::into_inner).remove(window.label());
 }
 
 /// Ends the app, with all its windows (File > Exit).
@@ -395,23 +435,22 @@ fn read(requested: &str, given: &[String]) -> Result<Document, String> {
     })
 }
 
-/// Watches the folder of the file, and calls `on_change` when the file changes.
-fn watch(path: &Path, on_change: impl Fn() + Send + 'static) -> Result<DocumentWatcher, String> {
+/// Calls `on_change` with true if the watch itself may be lost, even if the file is already back.
+fn watch(path: &Path, on_change: impl Fn(bool) + Send + 'static) -> Result<DocumentWatcher, String> {
     let dir = path.parent().ok_or("The file has no folder.")?;
     let folder = dir.to_path_buf();
     let name = path.file_name().map(ToOwned::to_owned);
     let mut debouncer = new_debouncer(DEBOUNCE, None, move |result: DebounceEventResult| {
-        // After an error or events missed (`need_rescan`), the file is read again: it may have changed.
-        let changed = result.map_or(true, |events| {
-            events.iter().any(|event| {
-                // The folder itself removed or renamed: the debouncer then drops the events of the files in it.
-                let gone = matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
-                event.need_rescan()
-                    || event.paths.iter().any(|p| p.file_name() == name.as_deref() || (gone && *p == folder))
-            })
+        let Ok(events) = result else {
+            return on_change(true);
+        };
+        // Check the whole batch for a lost folder before handling ordinary saves.
+        let rewatch = events.iter().any(|event| {
+            let gone = matches!(event.kind, EventKind::Remove(_) | EventKind::Modify(ModifyKind::Name(_)));
+            event.need_rescan() || (gone && event.paths.contains(&folder))
         });
-        if changed {
-            on_change();
+        if rewatch || events.iter().flat_map(|event| &event.paths).any(|p| p.file_name() == name.as_deref()) {
+            on_change(rewatch);
         }
     })
     .map_err(|e| e.to_string())?;
@@ -1451,6 +1490,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .manage(Watches::default())
+        .manage(ComparedWatches::default())
         .manage(FolderWatches::default())
         .manage(Scans::default())
         .manage(AllowedImages::default())
@@ -1468,6 +1508,8 @@ pub fn run() {
             exit,
             open_document,
             read_document,
+            watch_compared,
+            unwatch_compared,
             open_folder,
             close_folder,
             read_design_docs,
@@ -1494,6 +1536,7 @@ pub fn run() {
                 // First, so that a command that ends meanwhile does not keep its state (`insert_for`).
                 window.state::<Windows>().0.lock().unwrap_or_else(PoisonError::into_inner).closed.insert(label.to_string());
                 window.state::<Watches>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
+                window.state::<ComparedWatches>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
                 window.state::<FolderWatches>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
                 window.state::<Scans>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
                 window.state::<ExportTargets>().0.lock().unwrap_or_else(PoisonError::into_inner).remove(label);
@@ -1657,10 +1700,10 @@ mod tests {
         while changes.recv_timeout(QUIET).is_ok() {}
     }
 
-    fn watch_document(path: &Path) -> Result<(DocumentWatcher, Receiver<()>), String> {
+    fn watch_document(path: &Path) -> Result<(DocumentWatcher, Receiver<bool>), String> {
         let (sender, changes) = mpsc::channel();
-        let watcher = watch(path, move || {
-            let _ = sender.send(());
+        let watcher = watch(path, move |rewatch| {
+            let _ = sender.send(rewatch);
         })?;
         Ok((watcher, changes))
     }
@@ -1700,7 +1743,7 @@ mod tests {
         settle(&changes);
 
         std::fs::write(&file, "# A, written in place").unwrap();
-        assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "written in place");
+        assert_eq!(changes.recv_timeout(TOLD_WITHIN), Ok(false), "written in place");
         settle(&changes);
 
         // As some editors save.
@@ -1714,6 +1757,31 @@ mod tests {
 
         std::fs::remove_file(&file).unwrap();
         assert!(changes.recv_timeout(TOLD_WITHIN).is_ok(), "removed");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn watch_follows_saves_after_the_folder_is_replaced() {
+        let _watching = WATCHING.read().unwrap_or_else(PoisonError::into_inner);
+        let dir = watched_dir("watch-replaced");
+        let docs = dir.join("docs");
+        let file = docs.join("draft.md");
+        std::fs::create_dir(&docs).unwrap();
+        std::fs::write(&file, "# A").unwrap();
+        let (watcher, changes) = watch_document(&file).unwrap();
+        settle(&changes);
+
+        std::fs::remove_dir_all(&docs).unwrap();
+        std::fs::create_dir(&docs).unwrap();
+        std::fs::write(&file, "# B").unwrap();
+        let end = Instant::now() + TOLD_WITHIN;
+        while !changes.recv_timeout(end.saturating_duration_since(Instant::now())).expect("watch again") {}
+        let (next, changes) = watch_document(&file).unwrap();
+        drop(watcher);
+        settle(&changes);
+        std::fs::write(&file, "# C").unwrap();
+        assert_eq!(changes.recv_timeout(TOLD_WITHIN), Ok(false), "saved in the new folder");
+        drop(next);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

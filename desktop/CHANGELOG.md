@@ -4,6 +4,7 @@ The desktop app has its own version, apart from the extension and the command li
 
 ## Unreleased
 
+- **File** > **Compare with Another File...** compares the document with another Markdown file, such as an earlier design document, one written by AI or a revised copy: the differences are shown as those from a commit of the **History** tab, with the name of the file in the bar at the bottom, and follow the changes of both files. While comparing, **File** > **Export as HTML...** writes the differences too. See [Usage](../docs/desktop.md#usage).
 - Code blocks have a button that copies their code, shown at the top right corner while hovering them, also in exported HTML. If automatic copying fails, the code is selected for manual copying.
 - Two more buttons on the code blocks show and hide the line numbers, and the marks of the spaces, tabs and line breaks (also of the fullwidth spaces), in all the code blocks of the document at once, also in exported HTML. They are not copied with the code. The app remembers what is shown for the next launch.
 - Documents with thousands of headings of the same text are no longer slow to show (it took seconds). The ids of the headings are unchanged.
