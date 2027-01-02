@@ -146,6 +146,12 @@ jobs:
             echo "::error::Secrets of the environment desktop-signing are missing: ${missing[*]}"
             exit 1
           fi
+          # Tauri は証明書の組織名（個人の証明書では氏名）だけもログに出す。secret のマスクは全体が一致するときだけなので、名前の部分も伏せる
+          if ! [[ "$APPLE_SIGNING_IDENTITY" =~ ^Developer\ ID\ Application:\ (.+)\ \([A-Z0-9]+\)$ ]]; then
+            echo "::error::APPLE_SIGNING_IDENTITY must be 'Developer ID Application: <name> (<team ID>)'."
+            exit 1
+          fi
+          echo "::add-mask::${BASH_REMATCH[1]}"
           export APPLE_API_KEY_PATH="$RUNNER_TEMP/apple-api-key.p8"
           trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
           (umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")

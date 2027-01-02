@@ -63,13 +63,13 @@ macOS のアプリは、Apple Developer Program の Developer ID で署名し、
 | --- | --- |
 | `APPLE_CERTIFICATE` | Developer ID Application 証明書と秘密鍵の .p12 を base64 にしたもの |
 | `APPLE_CERTIFICATE_PASSWORD` | .p12 のパスワード（空にしない） |
-| `APPLE_SIGNING_IDENTITY` | 証明書の名前（`Developer ID Application: 名前 (チーム ID)`）。名前を含むので、公開されるログで伏せるために secret にする（アプリの署名からは誰でも読める） |
+| `APPLE_SIGNING_IDENTITY` | 証明書の名前（`Developer ID Application: 名前 (チーム ID)`）。名前を含むので、公開されるログで伏せるために secret にする（名前だけの部分もワークフローがマスクする。アプリの署名からは誰でも読める） |
 | `APPLE_API_ISSUER` | App Store Connect の API キー（チームのキー、ロール Developer）の Issuer ID |
 | `APPLE_API_KEY` | API キーの Key ID |
 | `APPLE_API_KEY_P8` | API キーの .p8 の中身 |
 
 - .p12 を OpenSSL 3 で作るときは `openssl pkcs12 -export -legacy` にする（既定の暗号化では macOS のキーチェーンに読み込めないことがある）。
-- 鍵は、依存のコードを実行する step（`pnpm install`、`tauri build --no-bundle`）には渡さず、`tauri bundle` を実行する step にだけ渡す。Environment の secrets は、呼び出し側のワークフローが各段で `secrets: inherit` を付けないと空文字になる（エラーは出ない）ので、呼び出しを増やすときは付ける。
+- 鍵は、依存のコードを実行する step（`pnpm install`、`tauri build --no-bundle`）には渡さず、`tauri bundle` を実行する step にだけ渡す。ただし同じランナーなので、先に実行した悪意のある依存が後の step に細工することまでは防げない（疑いがあれば、証明書と API キーを失効させて作り直す）。Environment の secrets は、呼び出し側のワークフローが各段で `secrets: inherit` を付けないと空文字になる（エラーは出ない）ので、呼び出しを増やすときは付ける。
 - Tauri は公証の設定が足りないと警告だけで続行するので、ワークフローで .dmg の中のアプリを `codesign`・`stapler`・`spctl` で調べ、公証されていなければ失敗にする。
 - 失敗したときは、証明書の期限と失効、API キーの失効、Apple Developer Program の更新と規約への同意（規約が変わると、同意するまで公証できない）を確かめ、「Re-run failed jobs」でやり直す。初めての公証は数時間かかることがある。
 
