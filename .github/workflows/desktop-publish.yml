@@ -24,6 +24,9 @@ jobs:
     with:
       platform: ${{ inputs.platform }}
       release: true
+      sign: true
+    # macOS の署名の鍵（Environment desktop-signing の secrets）を desktop-build.yml で使うため
+    secrets: inherit
 
   # build ジョブのインストーラを Release に添付する。Release に書き込むので contents: write にし、
   # checkout も依存のインストールもしない（ファイル名の空白は GitHub がアップロード時に . に置き換える）
