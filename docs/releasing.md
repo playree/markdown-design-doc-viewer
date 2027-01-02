@@ -68,6 +68,7 @@ macOS のアプリは、Apple Developer Program の Developer ID で署名し、
 | `APPLE_API_KEY` | API キーの Key ID |
 | `APPLE_API_KEY_P8` | API キーの .p8 の中身 |
 
+- 証明書（中間証明書は G2 Sub-CA を選ぶ）の有効期間は 1 年なので、期限の前に作り直し、`APPLE_CERTIFICATE`・`APPLE_CERTIFICATE_PASSWORD` を更新する（名前が変わったときは `APPLE_SIGNING_IDENTITY` も）。
 - .p12 を OpenSSL 3 で作るときは `openssl pkcs12 -export -legacy` にする（既定の暗号化では macOS のキーチェーンに読み込めないことがある）。
 - 鍵は、依存のコードを実行する step（`pnpm install`、`tauri build --no-bundle`）には渡さず、`tauri bundle` を実行する step にだけ渡す。ただし同じランナーなので、先に実行した悪意のある依存が後の step に細工することまでは防げない（疑いがあれば、証明書と API キーを失効させて作り直す）。Environment の secrets は、呼び出し側のワークフローが各段で `secrets: inherit` を付けないと空文字になる（エラーは出ない）ので、呼び出しを増やすときは付ける。
 - Tauri は公証の設定が足りないと警告だけで続行するので、ワークフローで .dmg の中のアプリを `codesign`・`stapler`・`spctl` で調べ、公証されていなければ失敗にする。
