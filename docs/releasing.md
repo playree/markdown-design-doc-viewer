@@ -40,11 +40,11 @@ Release を続けて作ると、release.yml は同じグループの実行を順
 
 ## デスクトップアプリ
 
-1. desktop/src-tauri/tauri.conf.json の `version` を上げ、[desktop/CHANGELOG.md](../desktop/CHANGELOG.md) の `Unreleased` をそのバージョンにして、PR で main に入れる（Cargo.toml の version は使わないので 0.0.0 のまま）。Release を作る前に、main で desktop.yml を手動実行して、3 つの OS でビルドできることを確かめる（リリースと同じ desktop-build.yml でビルドする）。macOS のジョブは、GitHub のランナーが足りずに始まらないまま失敗することがある（注釈に「The job was not acquired by Runner of type hosted」と出る）。そのときは「Re-run failed jobs」でやり直すか、`gh workflow run desktop.yml -f platform=macos` で macOS だけ（`macos-aarch64`・`macos-x64` なら片方だけ）実行する。
+1. desktop/src-tauri/tauri.conf.json の `version` を上げ、[desktop/CHANGELOG.md](../desktop/CHANGELOG.md) の `Unreleased` をそのバージョンにして、PR で main に入れる（Cargo.toml の version は使わないので 0.0.0 のまま）。Release を作る前に、main で desktop.yml を手動実行して、3 つの OS でビルドできることを確かめる（リリースと同じ desktop-build.yml でビルドする）。macOS のジョブは、GitHub のランナーが足りずに始まらないまま失敗することがある（注釈に「The job was not acquired by Runner of type hosted」と出る）。そのときは「Re-run failed jobs」でやり直すか、`gh workflow run desktop.yml -f platform=macos` で macOS だけ（`macos-aarch64`・`macos-x64` なら片方だけ）実行する。macOS の署名と公証も確かめるには、main で `-f platform=macos -f sign=true` を付けて実行する（後述）。
 2. main から GitHub Release（タグ `desktop-vX.Y.Z`、タイトルは「Desktop app X.Y.Z」）を作る。「Set as latest release」は外す（README などは `releases/latest` で拡張の Release を指し、Agent Skill の zip もそこからダウンロードさせているため）。[.github/workflows/desktop-release.yml](../.github/workflows/desktop-release.yml) が次を行う。release.yml・pages.yml はこのタグでは動かない。
    - タグのコミットが main にあること、タグと tauri.conf.json の `version` が一致することを確かめる。
    - その Release が Latest になっていたら、拡張の Release（タグ `vX.Y.Z`、プレリリースを除く）のうちバージョンが最も大きいものを Latest に戻す（上の確認が失敗しても行う）。
-   - インストーラ（Windows の .msi と NSIS の .exe、macOS の Apple シリコン用と Intel 用の .dmg、Linux の .deb・.rpm・.AppImage）を環境（Windows・Linux・macOS の Apple シリコン用・Intel 用）ごとにビルドし、できたものから Release に添付する。環境ごとに独立しているので、1 つが失敗してもほかのインストーラは添付される。macOS のランナーが足りないときなど、失敗したものがあれば、実行のページの「Re-run failed jobs」でそれだけやり直す（すべてのインストーラがそろったことを Release で確かめる）。署名はまだしていない。ビルド（desktop-build.yml を `release: true` で呼ぶ。ほかのワークフローが書いたキャッシュを使わない）は依存のコードを実行するので読み取りの権限だけで行い、成果物を受け取った別のジョブ（[desktop-publish.yml](../.github/workflows/desktop-publish.yml) の `upload`、checkout も依存のインストールもしない）が書き込みの権限で添付する。MSI は Tauri が数字だけのバージョンしか作れない（`-rc.1` などのプレリリースや `+build.1` などのビルドメタデータでは失敗する）ので、プレリリースかビルドメタデータがあるときの Windows は NSIS だけにする（desktop-build.yml で判定するので desktop.yml も同じ）。
+   - インストーラ（Windows の .msi と NSIS の .exe、macOS の Apple シリコン用と Intel 用の .dmg、Linux の .deb・.rpm・.AppImage）を環境（Windows・Linux・macOS の Apple シリコン用・Intel 用）ごとにビルドし、できたものから Release に添付する。環境ごとに独立しているので、1 つが失敗してもほかのインストーラは添付される。macOS のランナーが足りないときなど、失敗したものがあれば、実行のページの「Re-run failed jobs」でそれだけやり直す（すべてのインストーラがそろったことを Release で確かめる）。macOS の .dmg は署名と公証を行い（後述）、Windows・Linux のインストーラには署名しない。ビルド（desktop-build.yml を `release: true` で呼ぶ。ほかのワークフローが書いたキャッシュを使わない）は依存のコードを実行するので読み取りの権限だけで行い、成果物を受け取った別のジョブ（[desktop-publish.yml](../.github/workflows/desktop-publish.yml) の `upload`、checkout も依存のインストールもしない）が書き込みの権限で添付する。MSI は Tauri が数字だけのバージョンしか作れない（`-rc.1` などのプレリリースや `+build.1` などのビルドメタデータでは失敗する）ので、プレリリースかビルドメタデータがあるときの Windows は NSIS だけにする（desktop-build.yml で判定するので desktop.yml も同じ）。
    - 1.0.0 以降の `X.Y.Z` では、Microsoft Store に出す MSIX も作り、ワークフローの成果物 `desktop-msix` にする（後述）。署名がなく利用者はインストールできないので、Release には添付しない。
    - Release を続けて作ると、desktop-release.yml も release.yml と同じように `queue: max` で最大 100 件の実行を待機させ、同じグループの実行を順次処理する。
 3. Microsoft Store に出す（1.0.0 以降の `X.Y.Z` だけ）。desktop-release.yml の実行のページから成果物 `desktop-msix` をダウンロードし、その .msix を Partner Center（https://partner.microsoft.com/dashboard ）のアプリの新しい提出にアップロードする（成果物の保存期間のうちに行う）。Store が認定の後に署名して配信する。
@@ -52,6 +52,29 @@ Release を続けて作ると、release.yml は同じグループの実行を順
    - AppxManifest.xml の `Identity` の `Name`・`Publisher` と `PublisherDisplayName` は、Partner Center がアプリに割り当てた値（製品 ID のページ。秘密ではない）で、変えると Store が受け付けない。アプリの Store ID は `9P9N1QJ43TVR`。Release の前に実行する desktop.yml でも MSIX を作るので、成果物 `desktop-msix` ができることを確かめる。
    - リリースでは、MSIX を作れなくてもインストーラは Release に添付する（ワークフローは成功し、エラーの注釈が付く）。成果物 `desktop-msix` がなければ、注釈を確かめて直す。
    - 初回の提出では、掲載情報（英語・日本語）・スクリーンショット・年齢区分も入力する。制限付きの機能 `runFullTrust` を使う理由には、デスクトップアプリ（Win32）であり、利用者が開いた文書のフォルダの監視と Git の実行を行うことを書く。
+
+### macOS の署名と公証
+
+macOS のアプリは、Apple Developer Program の Developer ID で署名し、Apple の公証を受ける（ダウンロードして開いても Gatekeeper の警告が出ない）。desktop-build.yml を `sign: true` で呼ぶと行い、リリースでは常に、desktop.yml では `-f sign=true` を付けたときだけ行う。
+
+鍵は GitHub の Environment `desktop-signing` の secrets にだけ置く。デプロイ元（Deployment branches and tags）をブランチ `main` とタグ `desktop-v*` に制限しているので、ほかのブランチで `sign=true` にすると macOS のジョブは失敗する。Environment がない状態で実行すると GitHub が制限のないものを自動で作るので、作り直すときは先に制限を付けてから secrets を登録する。
+
+| secret | 内容 |
+| --- | --- |
+| `APPLE_CERTIFICATE` | Developer ID Application 証明書と秘密鍵の .p12 を base64 にしたもの |
+| `APPLE_CERTIFICATE_PASSWORD` | .p12 のパスワード（空にしない） |
+| `APPLE_SIGNING_IDENTITY` | 証明書の名前（`Developer ID Application: 名前 (チーム ID)`）。名前を含むので、公開されるログで伏せるために secret にする（名前だけの部分もワークフローがマスクする。アプリの署名からは誰でも読める） |
+| `APPLE_API_ISSUER` | App Store Connect の API キー（チームのキー、ロール Developer）の Issuer ID |
+| `APPLE_API_KEY` | API キーの Key ID |
+| `APPLE_API_KEY_P8` | API キーの .p8 の中身 |
+
+- 証明書（中間証明書は G2 Sub-CA を選ぶ）の有効期間は 1 年なので、期限の前に作り直し、`APPLE_CERTIFICATE`・`APPLE_CERTIFICATE_PASSWORD` を更新する（名前が変わったときは `APPLE_SIGNING_IDENTITY` も）。
+- .p12 を OpenSSL 3 で作るときは `openssl pkcs12 -export -legacy` にする（既定の暗号化では macOS のキーチェーンに読み込めないことがある）。
+- 鍵は、依存のコードを実行する step（`pnpm install`、`tauri build --no-bundle`）には渡さず、`tauri bundle` を実行する step にだけ渡す。ただし同じランナーなので、先に実行した悪意のある依存が後の step に細工することまでは防げない（疑いがあれば、証明書と API キーを失効させて作り直す）。Environment の secrets は、呼び出し側のワークフローが各段で `secrets: inherit` を付けないと空文字になる（エラーは出ない）ので、呼び出しを増やすときは付ける。
+- Tauri は公証の設定が足りないと警告だけで続行するので、ワークフローで .dmg の中のアプリを `codesign`・`stapler`・`spctl` で調べ、公証されていなければ失敗にする。
+- 失敗したときは、証明書の期限と失効、API キーの失効、Apple Developer Program の更新と規約への同意（規約が変わると、同意するまで公証できない）を確かめ、「Re-run failed jobs」でやり直す。初めての公証は数時間かかることがある。
+
+### リンク
 
 README・docs/desktop.md・ランディングページ（site/）はデスクトップの Release の一覧（`releases?q=desktop`）にリンクしている。`q=desktop-v` では Release の検索に何も出ない（`desktop-` や `desktop-v0` なら出る）ので使わない。ノートも検索するので、拡張の Release のノートに desktop という語があるとそれも一覧に出る。タグの形を変えるならリンクも直す。
 

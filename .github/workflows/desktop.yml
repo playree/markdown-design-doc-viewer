@@ -1,10 +1,11 @@
 name: Desktop
 
-# デスクトップアプリ（desktop/、Tauri 2）のインストーラ（署名なし）を、リリースと同じ OS・ターゲットでビルドし、成果物としてアップロードする。
+# デスクトップアプリ（desktop/、Tauri 2）のインストーラを、リリースと同じ OS・ターゲットでビルドし、成果物としてアップロードする。
 # ビルドの手順は desktop-build.yml にあり、リリース（desktop-release.yml）と共通。ここではキャッシュを使い、cargo clippy・cargo test と
 # ThirdPartyLicenses.txt の検査（Linux だけ）も行う。
 # 時間がかかるので手動実行（Actions の Run workflow、または gh workflow run desktop.yml --ref <ブランチ>）だけにしている。
 # OS を選んで実行できる（gh では -f platform=windows など。既定は全部。macos は Apple シリコン用と Intel 用の両方で、macos-aarch64・macos-x64 で片方だけにできる）。
+# 既定では署名しない。-f sign=true で macOS の署名と公証も確かめる（鍵の Environment desktop-signing の制限で、main からだけ実行できる）。
 # desktop/src-tauri・Tauri の設定・依存を変えた PR のブランチと、リリースの前の main で実行する。
 # Web 側（pnpm desktop:build）は ci.yml の build ジョブで毎回確かめる。
 
@@ -16,6 +17,10 @@ on:
         type: choice
         options: [all, windows, linux, macos, macos-aarch64, macos-x64]
         default: all
+      sign:
+        description: macOS のアプリに署名して公証する（main だけ）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -42,3 +47,6 @@ jobs:
     with:
       platform: ${{ matrix.platform }}
       release: false
+      sign: ${{ inputs.sign }}
+    # macOS の署名の鍵（Environment desktop-signing の secrets）を desktop-build.yml で使うため
+    secrets: inherit

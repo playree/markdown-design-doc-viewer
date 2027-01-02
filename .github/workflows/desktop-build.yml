@@ -1,9 +1,12 @@
 name: Desktop build
 
-# デスクトップアプリ（desktop/、Tauri 2）のインストーラを 1 つの環境（入力 platform。OS と、macOS では CPU）でビルドし、成果物（desktop-<名前>）としてアップロードする（署名なし）。
+# デスクトップアプリ（desktop/、Tauri 2）のインストーラを 1 つの環境（入力 platform。OS と、macOS では CPU）でビルドし、成果物（desktop-<名前>）としてアップロードする。
 # macOS のランナーは不足してジョブが始まらないことがあるので、呼び出しを環境ごとに分け（macOS も Apple シリコン用と Intel 用に分ける）、ほかのビルドとリリースを巻き込まない。
 # desktop.yml（手動実行）と desktop-publish.yml（リリース。desktop-release.yml が呼ぶ）から呼ぶ。片方だけ直してリリースでだけ失敗することがないよう、ビルドの手順はここにだけ書く。
 # リリースのビルド（release: true）は公開するインストーラを作るので、ほかのワークフローが書いたキャッシュを使わない。
+# 署名するのは macOS だけ（sign: true のとき。Developer ID の署名と公証）。Windows・Linux のインストーラには署名しない。
+# 署名の鍵は Environment desktop-signing（main とタグ desktop-v* からだけ使える）の secrets にあり、署名の step にだけ渡す（docs/releasing.md）。
+# Environment の secrets も、呼び出し側が各段で secrets: inherit を付けないと空文字になる（エラーは出ない）。
 # サードパーティのアクションは、どちらのビルドでもコミットで固定する。
 
 on:
@@ -17,6 +20,10 @@ on:
         description: 公開するインストーラを作る（キャッシュを使わず、clippy・テストとライセンスの検査を行わない）
         type: boolean
         required: true
+      sign:
+        description: macOS のアプリに署名して公証する（ほかの環境では何もしない。キャッシュを使わない）
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,6 +43,10 @@ jobs:
             || ''
           ) }}
     runs-on: ${{ matrix.os }}
+    # 署名しないときは空文字（Environment なし）。deployment: false でデプロイの記録を残さない
+    environment:
+      name: ${{ inputs.sign && startsWith(inputs.platform, 'macos') && 'desktop-signing' || '' }}
+      deployment: false
     steps:
       # pnpm install（依存のスクリプト）やビルドからジョブのトークンを読めないよう、checkout に残さない
       - uses: actions/checkout@v7
@@ -51,12 +62,12 @@ jobs:
       # pnpm のバージョンは package.json の packageManager から読む
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
 
-      # リリースではキャッシュを使わない（自動のキャッシュも切る）
+      # リリースと署名するビルドではキャッシュを使わない（自動のキャッシュも切る）
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: ${{ !inputs.release && 'pnpm' || '' }}
-          package-manager-cache: ${{ !inputs.release }}
+          cache: ${{ !inputs.release && !inputs.sign && 'pnpm' || '' }}
+          package-manager-cache: ${{ !inputs.release && !inputs.sign }}
 
       # ランナーに入っている rustup で最新の stable にする
       - run: rustup update stable && rustup default stable
@@ -67,7 +78,7 @@ jobs:
       - if: ${{ !inputs.release }}
         run: rustup component add clippy
 
-      - if: ${{ !inputs.release }}
+      - if: ${{ !inputs.release && !inputs.sign }}
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: desktop/src-tauri
@@ -99,15 +110,74 @@ jobs:
       # tauri build（beforeBuildCommand で pnpm desktop:build）。--target を付けると target/<ターゲット>/release/bundle/ に出力される。
       # MSI（WiX）のバージョンは数字だけなので、Tauri はプレリリース・ビルドメタデータ（+ から後ろ。こちらを先に使う）が数字だけ（65535 以下）のときしか作れない。
       # 0.2.0-rc.1 や 0.2.0+build.1 では失敗するので、プレリリースかビルドメタデータがあるときの Windows は NSIS（setup.exe）だけにする（数字だけなら作れるが、判定を簡単にするため区別しない）。
-      # アプリのバージョンは拡張の package.json ではなく tauri.conf.json のもの
+      # アプリのバージョンは拡張の package.json ではなく tauri.conf.json のもの。
+      # macOS で署名するときは、依存のコード（esbuild、Rust のビルドスクリプト）を実行するここでは .app・.dmg を作らず、鍵を渡す次の step で作る
       - shell: bash
         env:
           TARGET: ${{ matrix.target }}
+          # SIGN という名前にしない（AppImage を作る linuxdeploy-plugin-appimage が、値によらず GPG で署名しようとして失敗する）
+          MACOS_SIGN: ${{ inputs.sign }}
         run: |
           args=()
           if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
           if [ "$RUNNER_OS" = Windows ] && [[ "$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')" == *[-+]* ]]; then args+=(--bundles nsis); fi
+          if [ "$RUNNER_OS" = macOS ] && [ "$MACOS_SIGN" = true ]; then args+=(--no-bundle); fi
           pnpm desktop:bundle "${args[@]}"
+
+      # ビルド済みのアプリから .app・.dmg を作る（tauri bundle はビルドも beforeBuildCommand も行わない）。
+      # Tauri が環境変数の証明書を一時的なキーチェーンに入れ、.app の署名（hardened runtime）・公証・staple と、.dmg の署名を行う。
+      # 値が足りないと、Tauri は署名や公証を飛ばして成功するので、先に確かめる
+      - name: Sign and notarize (macOS)
+        if: ${{ inputs.sign && runner.os == 'macOS' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          missing=()
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_P8; do
+            if [ -z "${!name}" ]; then missing+=("$name"); fi
+          done
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::Secrets of the environment desktop-signing are missing: ${missing[*]}"
+            exit 1
+          fi
+          # Tauri は証明書の組織名（個人の証明書では氏名）だけもログに出す。secret のマスクは全体が一致するときだけなので、名前の部分も伏せる
+          if ! [[ "$APPLE_SIGNING_IDENTITY" =~ ^Developer\ ID\ Application:\ (.+)\ \([A-Z0-9]+\)$ ]]; then
+            echo "::error::APPLE_SIGNING_IDENTITY must be 'Developer ID Application: <name> (<team ID>)'."
+            exit 1
+          fi
+          echo "::add-mask::${BASH_REMATCH[1]}"
+          export APPLE_API_KEY_PATH="$RUNNER_TEMP/apple-api-key.p8"
+          trap 'rm -f "$APPLE_API_KEY_PATH"' EXIT
+          (umask 077 && printf '%s\n' "$APPLE_API_KEY_P8" > "$APPLE_API_KEY_PATH")
+          unset APPLE_API_KEY_P8
+          pnpm tauri bundle --target "$TARGET"
+
+      # 利用者が受け取る .dmg の中のアプリを調べる（Tauri は staple の失敗をエラーにしない）
+      - name: Check the signature (macOS)
+        if: ${{ inputs.sign && runner.os == 'macOS' }}
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          volume="$RUNNER_TEMP/dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$volume" "desktop/src-tauri/target/$TARGET/release/bundle/dmg/"*.dmg
+          trap 'hdiutil detach "$volume" -force' EXIT
+          app="$volume/$(node -p 'require("./desktop/src-tauri/tauri.conf.json").productName').app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          xcrun stapler validate "$app"
+          assessment=$(spctl --assess --type execute -vv "$app" 2>&1) || { echo "$assessment"; echo "::error::Gatekeeper does not accept the app."; exit 1; }
+          echo "$assessment"
+          if ! grep -qx 'source=Notarized Developer ID' <<< "$assessment"; then
+            echo "::error::The app is not notarized."
+            exit 1
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
