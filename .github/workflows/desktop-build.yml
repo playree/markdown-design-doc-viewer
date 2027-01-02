@@ -115,12 +115,13 @@ jobs:
       - shell: bash
         env:
           TARGET: ${{ matrix.target }}
-          SIGN: ${{ inputs.sign }}
+          # SIGN という名前にしない（AppImage を作る linuxdeploy-plugin-appimage が、値によらず GPG で署名しようとして失敗する）
+          MACOS_SIGN: ${{ inputs.sign }}
         run: |
           args=()
           if [ -n "$TARGET" ]; then args+=(--target "$TARGET"); fi
           if [ "$RUNNER_OS" = Windows ] && [[ "$(node -p 'require("./desktop/src-tauri/tauri.conf.json").version')" == *[-+]* ]]; then args+=(--bundles nsis); fi
-          if [ "$RUNNER_OS" = macOS ] && [ "$SIGN" = true ]; then args+=(--no-bundle); fi
+          if [ "$RUNNER_OS" = macOS ] && [ "$MACOS_SIGN" = true ]; then args+=(--no-bundle); fi
           pnpm desktop:bundle "${args[@]}"
 
       # ビルド済みのアプリから .app・.dmg を作る（tauri bundle はビルドも beforeBuildCommand も行わない）。
